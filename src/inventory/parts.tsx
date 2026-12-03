@@ -42,9 +42,9 @@ export function PageLoader({ children }: { children: string }) {
   </div>;
 }
 
-export function InventoryFrame({ title, eyebrow = "Inventory Bot", backTo = "/dashboard", pulledAt, source, children }: { title: string; eyebrow?: string; backTo?: string; pulledAt?: string; source?: "xpress" | "mim"; children: ReactNode }) {
+export function InventoryFrame({ title, eyebrow = "Inventory Bot", backTo = "/dashboard", pulledAt, source, className, children }: { title: string; eyebrow?: string; backTo?: string; pulledAt?: string; source?: "xpress" | "mim"; className?: string; children: ReactNode }) {
   return <PageShell title={title} eyebrow={eyebrow} appId="inventoryBot" back backTo={backTo}>
-    <div className="xb">
+    <div className={className ? `xb ${className}` : "xb"}>
       {pulledAt !== undefined && <p className="xb-pull">{pulledLabel(pulledAt || "", source)}</p>}
       {children}
     </div>

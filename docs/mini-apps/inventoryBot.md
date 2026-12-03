@@ -4,7 +4,7 @@ Assigned staff and super admins. Routes under `/inventory-bot`. Do not change st
 
 ## Screens
 
-`src/inventory/InventoryApp.tsx`. The tab bar (`InventoryTabs` in `InvXpressPage.tsx`) is Inventory Xpress, Xpress Tickets, and Product Usage.
+`src/inventory/InventoryApp.tsx`. The tab bar (`InventoryTabs` in `InvXpressPage.tsx`) is Inventory Xpress, Xpress Tickets, Product Usage, and MIM Inventory.
 
 | Path | Screen |
 | --- | --- |
@@ -12,6 +12,7 @@ Assigned staff and super admins. Routes under `/inventory-bot`. Do not change st
 | `/inventory-bot/wells` | Same page, wells view |
 | `/inventory-bot/usage` and `/inventory-bot/usage/:productKey` | Product Usage (`ProductUsagePage.tsx`) |
 | `/inventory-bot/tickets` | Xpress Tickets rig board (`RigBoard.tsx`) |
+| `/inventory-bot/mim-inventory` | MIM Inventory (`MimInventoryPage.tsx`): UniqEnergy stock at MIM warehouse PR PREMIUM OILFIELD SERVICES, quantities only, no tickets. Empty state until the first pull |
 | `/inventory-bot/rig/:rigKey` | One rig (`RigPage.tsx`) |
 | `/inventory-bot/rig/:rigKey/merge` | Merge a rig (`RigPickPage.tsx`, mode `merge`) |
 | `/inventory-bot/rig/:rigKey/pair/:rowId` | Pair a row (mode `pair`) |
@@ -20,7 +21,7 @@ Assigned staff and super admins. Routes under `/inventory-bot`. Do not change st
 | `/inventory-bot/mim/well/:cardId` | One MIM card (`WellPage.tsx`) |
 | `/inventory-bot/mim/move/:ticketId` | Move a MIM ticket (`MovePage.tsx`) |
 
-Inventory Xpress and Product Usage read the published Firestore documents in the browser. Every other screen goes through a callable. Ticket PDFs open from Storage (`src/inventory/ticketPdf.ts`).
+Inventory Xpress, Product Usage, and MIM Inventory read the published Firestore documents in the browser. Every other screen goes through a callable. Ticket PDFs open from Storage (`src/inventory/ticketPdf.ts`).
 
 ## Firestore
 
@@ -28,6 +29,7 @@ One top-level collection, `inventoryBot`, document `main`, then subcollections. 
 
 - `inventoryBot/main/meta/invXpress` and `.../invXpress/parts/{n}` — Inventory Xpress result. Header keeps `summary`. When the JSON would pass 700 KB, `chunks` is the part count and `products`, `wells`, and `groups` move to `parts`.
 - `inventoryBot/main/meta/productUsage` and `.../productUsage/parts/{n}` — Product Usage result, same split.
+- `inventoryBot/main/mim/latest` and `.../latest/history/{YYYY-MM-DD_HHMM}` — MIM Inventory. Fields: `version`, `collectedAt`, `asOf`, `shippedSince`, `company`, `warehouse`, `allWarehouses`, `summary` (`products`, `available`, `allocated`, `inTransit`, `shipped`, `negatives`), `rows` (`key`, `name`, `pack`, `code`, `unitWeight`, `qtyPal`, `available` = MIM OnHand-Alloc, `allocated`, `inTransit`, `shipped` = Shipped DT-CT). No prices. Written from the box by `/workspace/inventory-bot/mim/parse_mim.py` from a saved MIM Inventory page.
 
 Other paths the functions and scripts use (closed to the browser):
 
@@ -51,7 +53,7 @@ Other paths the functions and scripts use (closed to the browser):
 
 ## Code
 
-- Frontend: `src/inventory/` (`InventoryApp.tsx`, `InvXpressPage.tsx`, `ProductUsagePage.tsx`, `RigBoard.tsx`, `RigPage.tsx`, `RigPickPage.tsx`, `XpressBoard.tsx`, `WellPage.tsx`, `MovePage.tsx`, `invXpress.ts`, `productUsage.ts`, `ticketPdf.ts`, `rigData.tsx`, `boardState.tsx`).
+- Frontend: `src/inventory/` (`InventoryApp.tsx`, `InvXpressPage.tsx`, `ProductUsagePage.tsx`, `MimInventoryPage.tsx`, `mimInventory.ts`, `RigBoard.tsx`, `RigPage.tsx`, `RigPickPage.tsx`, `XpressBoard.tsx`, `WellPage.tsx`, `MovePage.tsx`, `invXpress.ts`, `productUsage.ts`, `ticketPdf.ts`, `rigData.tsx`, `boardState.tsx`).
 - Callables in `functions/inventory-functions.js`, each `requireMiniApp(request, "inventoryBot")`: `inventoryBotXpressBoard`, `inventoryBotRecomputeXref`, `inventoryBotMimBoard`, `inventoryBotMoveTicket`, `inventoryBotLinkAppWell`, `inventoryBotOpenXpressWell`, `inventoryBotOpenMimWell`, `inventoryBotRequestWellRefresh`, `inventoryBotSaveCorrection`, `inventoryBotUndoCorrection`, `inventoryBotOpenAppWell`, `inventoryBotGrokSort`.
 - Pure matchers: `functions/inventoryBot/` (`invXpress.js`, `productUsage.js`, `xrefMatch.js`, `rigMatch.js`, `xpressBoard.js`, `uniquem.js`, `mirrorUsage.js`). `inventoryBotMimBoard` and `inventoryBotGrokSort` use the `XAI_API_KEY` secret.
 
