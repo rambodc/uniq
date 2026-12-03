@@ -48,6 +48,15 @@ service cloud.firestore {
       allow read: if canReadInventoryBot();
       allow write: if false;
     }
+    // MIM Inventory tab: the latest MIM pull and its dated copies.
+    match /inventoryBot/main/mim/latest {
+      allow read: if canReadInventoryBot();
+      allow write: if false;
+    }
+    match /inventoryBot/main/mim/latest/history/{runId} {
+      allow read: if canReadInventoryBot();
+      allow write: if false;
+    }
 
     // Builder conversations. Super admins may read them. The browser cannot write them; Cloud Functions use the Admin SDK.
     function isSuperAdmin() {
