@@ -8,7 +8,7 @@ Assigned staff and super admins. Routes under `/inventory-bot`. Do not change st
 
 | Path | Screen |
 | --- | --- |
-| `/inventory-bot` | Inventory Xpress count (`InvXpressPage.tsx`). A warehouse below zero is listed in red in the product breakdown and is not subtracted from the totals. |
+| `/inventory-bot` | Inventory Xpress count (`InvXpressPage.tsx`). A warehouse below zero is listed in red and is subtracted from the warehouse totals. A product whose net warehouse total is 0 or below still appears in the lists. |
 | `/inventory-bot/wells` | Same page, wells view |
 | `/inventory-bot/usage` and `/inventory-bot/usage/:productKey` | Product Usage (`ProductUsagePage.tsx`) |
 | `/inventory-bot/tickets` | Xpress Tickets rig board (`RigBoard.tsx`) |

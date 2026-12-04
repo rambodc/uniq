@@ -12,7 +12,15 @@ function qty(value: number) {
 }
 
 function warehouseShown(house: InvPackRow["byWarehouse"][number]) {
-  return house.signedInStock != null && house.signedInStock < 0 ? house.signedInStock : house.units;
+  return house.signedInStock ?? house.units;
+}
+
+function inWarehouse(row: InvPackRow) {
+  return row.byWarehouse.length > 0;
+}
+
+function negClass(value: number) {
+  return value < 0 ? "ix-neg" : "";
 }
 
 function clock(value: string) {
@@ -131,17 +139,17 @@ function CountView({ data }: { data: InvXpressResult }) {
   const needle = query.trim().toLowerCase();
   const filtered = useMemo(() => units.filter((row) => {
     if (needle && !`${row.name} ${row.pack} ${row.xpressNames.join(" ")}`.toLowerCase().includes(needle)) return false;
-    if (chip === "both") return row.warehouses > 0 && row.wells > 0;
-    if (chip === "warehouses") return row.warehouses > 0;
-    if (chip === "wells") return row.wells > 0 && row.warehouses <= 0;
+    if (chip === "both") return inWarehouse(row) && row.wells > 0;
+    if (chip === "warehouses") return inWarehouse(row);
+    if (chip === "wells") return row.wells > 0 && !inWarehouse(row);
     return true;
   }), [units, needle, chip]);
   const ordered = useMemo(() => filtered.slice().sort((a, b) => compareRows(a, b, sort.key, sort.dir)), [filtered, sort]);
   const shown = showAll || needle ? ordered : ordered.slice(0, 12);
   const showCommitted = chip === "warehouses";
-  const both = units.filter((row) => row.warehouses > 0 && row.wells > 0).length;
-  const onlyWh = units.filter((row) => row.warehouses > 0).length;
-  const onlyWells = units.filter((row) => row.wells > 0 && row.warehouses <= 0).length;
+  const both = units.filter((row) => inWarehouse(row) && row.wells > 0).length;
+  const onlyWh = units.filter((row) => inWarehouse(row)).length;
+  const onlyWells = units.filter((row) => row.wells > 0 && !inWarehouse(row)).length;
   const { warehouses: wh, wells, total } = data.summary;
 
   return <>
@@ -149,9 +157,9 @@ function CountView({ data }: { data: InvXpressResult }) {
     <div className="ix-cards">
       <section className="ix-card c1">
         <div className="ix-hd"><span className="ix-bub"><WarehouseIcon /></span> Xpress warehouses</div>
-        <div className="ix-big">{qty(wh.units)}<span> units</span></div>
+        <div className="ix-big"><span className={negClass(wh.units)}>{qty(wh.units)}</span><span> units</span></div>
         <div className="ix-sub">In stock · {wh.productCount} products · {wh.warehouseCount} warehouses</div>
-        <div className="ix-kv"><div>In stock<b>{qty(wh.units)}</b></div><div>Committed<b>{qty(wh.committed)}</b></div><div>Available<b>{qty(wh.available)}</b></div></div>
+        <div className="ix-kv"><div>In stock<b className={negClass(wh.units)}>{qty(wh.units)}</b></div><div>Committed<b>{qty(wh.committed)}</b></div><div>Available<b className={negClass(wh.available)}>{qty(wh.available)}</b></div></div>
         <div className="ix-transit"><TruckIcon /><div>On the way in (In Transit): <b>{qty(wh.inTransit)} units</b> — not counted until it arrives</div></div>
       </section>
       <section className="ix-card c2">
@@ -164,13 +172,13 @@ function CountView({ data }: { data: InvXpressResult }) {
       </section>
       <section className="ix-card c3">
         <div className="ix-hd"><span className="ix-bub"><StackIcon /></span> Total chemical inventory</div>
-        <div className="ix-big">{qty(total.units)}<span> units</span></div>
+        <div className="ix-big"><span className={negClass(total.units)}>{qty(total.units)}</span><span> units</span></div>
         <div className="ix-sub">Warehouses + active wells · {total.productCount} products</div>
-        <div className="ix-eq"><span>{qty(wh.units)} in warehouses</span>+<span>{qty(wells.units)} at wells</span></div>
+        <div className="ix-eq"><span className={negClass(wh.units)}>{qty(wh.units)} in warehouses</span>+<span>{qty(wells.units)} at wells</span></div>
         <p className="ix-foot">Each product is counted per pack size — 40 kg Barite and 25 kg Barite stay separate.</p>
       </section>
     </div>
-    <p className="ix-note"><InfoIcon /> Counted at a well = Xpress deliveries to that rig’s active wells + transfers in from outside the rig − returns to Xpress − transfers out to other rigs. Usage is not subtracted. Transfers between wells on the same rig cancel. A product line below zero is shown as zero. A warehouse below zero is listed in red and is not subtracted from the total.</p>
+    <p className="ix-note"><InfoIcon /> Counted at a well = Xpress deliveries to that rig’s active wells + transfers in from outside the rig − returns to Xpress − transfers out to other rigs. Usage is not subtracted. Transfers between wells on the same rig cancel. A product line below zero is shown as zero. A warehouse below zero is listed in red and is subtracted from the warehouse total.</p>
     <div className="ix-bar">
       <div><h2>By product</h2><p>Units in each product’s pack size. Click a column title to sort.</p></div>
       <input className="xb-search" aria-label="Search product" placeholder="Search product…" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -202,7 +210,7 @@ function CountView({ data }: { data: InvXpressResult }) {
       </button>
       <span>{namesOpen ? "Hide" : "Review"}</span>
     </div>
-    {namesOpen && <div className="ix-names">{data.unlinked.length ? data.unlinked.slice().sort((a, b) => compareProductName(a.name, b.name, a.pack, b.pack)).map((row) => <div key={`${row.name}-${row.pack}`}><span>{row.name}</span><b>{qty(row.units)}</b></div>) : <p>Every Xpress name on the latest snapshot matches an app product.</p>}</div>}
+    {namesOpen && <div className="ix-names">{data.unlinked.length ? data.unlinked.slice().sort((a, b) => compareProductName(a.name, b.name, a.pack, b.pack)).map((row) => <div key={`${row.name}-${row.pack}`}><span>{row.name}</span><b className={negClass(row.units)}>{qty(row.units)}</b></div>) : <p>Every Xpress name on the latest snapshot matches an app product.</p>}</div>}
   </>;
 }
 
@@ -211,15 +219,15 @@ function ProductRows({ row, open, wellsOpen, showCommitted = false, onToggle, on
   return <>
     <tr className={open ? "open" : ""}>
       <td><button type="button" className="ix-name" aria-expanded={open} onClick={onToggle}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />} {row.name} <span className="ix-pack">{row.pack}</span></button></td>
-      <td><b>{qty(row.warehouses)}</b></td>
+      <td><b className={negClass(row.warehouses)}>{qty(row.warehouses)}</b></td>
       {showCommitted && <td><b>{qty(row.committed)}</b></td>}
-      {showCommitted && <td><b>{qty(row.available)}</b></td>}
+      {showCommitted && <td><b className={negClass(row.available)}>{qty(row.available)}</b></td>}
       <td><b>{qty(row.wells)}</b></td>
-      <td className="tot"><b>{qty(row.total)}</b></td>
+      <td className="tot"><b className={negClass(row.total)}>{qty(row.total)}</b></td>
     </tr>
     {open && <tr className="ix-detail"><td colSpan={showCommitted ? 6 : 4}><div className="ix-split">
       <div>
-        <h4><WarehouseIcon /> In Xpress warehouses · {qty(row.warehouses)}</h4>
+        <h4><WarehouseIcon /> In Xpress warehouses · <span className={negClass(row.warehouses)}>{qty(row.warehouses)}</span></h4>
         {row.byWarehouse.map((house) => {
           const shown = warehouseShown(house);
           return <div key={house.code} className="ix-li"><span>{house.code}</span><b className={shown < 0 ? "ix-neg" : ""}>{qty(shown)}</b></div>;

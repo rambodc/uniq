@@ -4,8 +4,9 @@
  * Active wells (status starts with "active", including active-pause) are counted per rig group:
  * deliveries + transfers in from outside the group − returns − transfers out of the group.
  * Transfers inside the group cancel, so product used on an older pad well still counts.
- * A negative product line is floored at 0 in the totals. The warehouse breakdown still
- * lists the signed in-stock value as signedInStock. Pack "1 L" is kept out of the unit total.
+ * Warehouse totals use the signed in-stock value, so a negative warehouse is subtracted.
+ * Available is signed warehouses minus committed and may be negative. Well lines are still
+ * floored at 0. The warehouse breakdown lists signedInStock. Pack "1 L" is kept out of the unit total.
  * Names link on an exact normalised match or a manual override. Fuzzy pairs are not linked. */
 
 import { nameNorm, codeNorm } from "./engine.js";
@@ -409,31 +410,28 @@ export function buildInvXpress(input = {}) {
         }
       }
       for (const piece of pieces) {
-        const skipTotals = piece.inStock <= 0 && piece.inTransit <= 0 && piece.committed <= 0;
-        if (skipTotals && piece.inStock >= 0) continue;
+        if (piece.inStock === 0 && piece.inTransit <= 0 && piece.committed <= 0) continue;
         const { row, resolved } = bucketFor(piece.name, piece.code, piece.productId, piece.pack);
-        const inStock = roundQty(Math.max(0, piece.inStock));
-        if (!skipTotals) {
-          row.warehouses = roundQty(row.warehouses + inStock);
-          row.committed = roundQty(row.committed + Math.max(0, piece.committed));
-          row.inTransit = roundQty(row.inTransit + Math.max(0, piece.inTransit));
-          if (!resolved.product) {
-            const name = String(piece.name).trim();
-            const entry = unlinkedNames.get(name) || { name, pack: row.pack, units: 0 };
-            entry.units = roundQty(entry.units + inStock);
-            entry.pack = row.pack;
-            unlinkedNames.set(name, entry);
-          }
+        const signed = roundQty(piece.inStock);
+        row.warehouses = roundQty(row.warehouses + signed);
+        row.committed = roundQty(row.committed + Math.max(0, piece.committed));
+        row.inTransit = roundQty(row.inTransit + Math.max(0, piece.inTransit));
+        if (!resolved.product) {
+          const name = String(piece.name).trim();
+          const entry = unlinkedNames.get(name) || { name, pack: row.pack, units: 0 };
+          entry.units = roundQty(entry.units + signed);
+          entry.pack = row.pack;
+          unlinkedNames.set(name, entry);
         }
         row.xpressNames.add(String(piece.name).trim());
         const cell = row.byWarehouse.get(code) || { code, name: warehouseName, units: 0, signedInStock: 0 };
-        if (!skipTotals) cell.units = roundQty(cell.units + inStock);
-        cell.signedInStock = roundQty((cell.signedInStock || 0) + piece.inStock);
+        cell.units = roundQty((cell.units || 0) + signed);
+        cell.signedInStock = roundQty((cell.signedInStock || 0) + signed);
         row.byWarehouse.set(code, cell);
       }
     }
   }
-  for (const row of whBuckets.values()) row.available = roundQty(Math.max(0, row.warehouses - row.committed));
+  for (const row of whBuckets.values()) row.available = roundQty(row.warehouses - row.committed);
 
   const activeWells = (input.wells || []).filter(isActiveInventoryWell);
   const activeIds = new Set(activeWells.map((well) => String(well.id)));
@@ -700,8 +698,9 @@ export function buildInvXpress(input = {}) {
     const seed = wh || {};
     const sample = wellViews.flatMap((well) => well.products).find((row) => row.key === key);
     const litre = Boolean(seed.litre || sample?.litre);
-    const warehousesUnits = seed.warehouses || 0;
-    if (warehousesUnits <= 0 && wellUnits <= 0 && !(seed.inTransit > 0)) continue;
+    const warehousesUnits = seed.warehouses ?? 0;
+    const hasWarehouse = (seed.byWarehouse?.size || 0) > 0;
+    if (!hasWarehouse && wellUnits <= 0 && !(seed.inTransit > 0)) continue;
     products.push({
       key,
       name: seed.name || sample?.name || key,
@@ -714,7 +713,7 @@ export function buildInvXpress(input = {}) {
       wells: wellUnits,
       total: roundQty(warehousesUnits + wellUnits),
       committed: seed.committed || 0,
-      available: seed.available || 0,
+      available: seed.available ?? 0,
       inTransit: seed.inTransit || 0,
       xpressNames: [...(seed.xpressNames || [])].sort(),
       byWarehouse: [...(seed.byWarehouse?.values() || [])].sort((a, b) => b.units - a.units || (a.signedInStock || 0) - (b.signedInStock || 0) || a.code.localeCompare(b.code)),
@@ -733,7 +732,7 @@ export function buildInvXpress(input = {}) {
       committed: sumBy(units, "committed"),
       available: sumBy(units, "available"),
       inTransit: sumBy(units, "inTransit"),
-      productCount: units.filter((row) => row.warehouses > 0).length,
+      productCount: units.filter((row) => row.byWarehouse.length > 0).length,
       warehouseCount: warehouses.length,
     },
     wells: {
@@ -752,13 +751,13 @@ export function buildInvXpress(input = {}) {
     },
     total: {
       units: roundQty(sumBy(units, "warehouses") + sumBy(units, "wells")),
-      productCount: units.filter((row) => row.warehouses + row.wells > 0).length,
+      productCount: units.filter((row) => row.byWarehouse.length > 0 || row.wells > 0).length,
     },
     litres: {
       warehouseUnits: sumBy(litres, "warehouses"),
       wellUnits: sumBy(litres, "wells"),
       total: roundQty(sumBy(litres, "warehouses") + sumBy(litres, "wells")),
-      productCount: litres.filter((row) => row.warehouses + row.wells > 0).length,
+      productCount: litres.filter((row) => row.byWarehouse.length > 0 || row.wells > 0).length,
     },
   };
 
