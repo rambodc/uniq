@@ -76,7 +76,7 @@ test("warehouse count ignores transit, MIM, packaging, and keeps pack sizes apar
   assert.equal(forty.byWarehouse.find((row) => row.code === "CANNK").units, 100);
   assert.equal(twenty.warehouses, 10);
   assert.equal(twenty.available, 9);
-  for (const row of result.products) assert.equal(row.available, Math.max(0, row.warehouses - row.committed));
+  for (const row of result.products) assert.equal(row.available, row.warehouses - row.committed);
   assert.equal(result.products.some((row) => /drum|pallet/i.test(row.name)), false);
   assert.equal(result.unlinked.length, 0);
 });
@@ -117,7 +117,7 @@ test("a rig group counts deliveries once when pad wells transfer between themsel
   assert.equal(result.wells.some((row) => row.id === "test"), false);
 });
 
-test("negative warehouse lines appear as signedInStock and do not change totals", () => {
+test("negative warehouse lines are subtracted from totals and net-zero products stay listed", () => {
   const result = buildInvXpress({
     products,
     stock: [
@@ -133,31 +133,41 @@ test("negative warehouse lines appear as signedInStock and do not change totals"
       stock([
         { name: "SAWDUST", unit: "7.3 kg", committed: 0, available: 13 },
         { name: "ALPINE SPOTTING BEADS (22.68KG)", unit: "22.68 kg", committed: 0, available: -2 },
+        { name: "BARITE", unit: "25 kg", committed: 0, available: 3 },
       ], { warehouseCode: "GP", warehouseName: "GP" }),
+      stock([
+        { name: "BARITE", unit: "25 kg", committed: 0, available: -3 },
+      ], { warehouseCode: "SBBRK", warehouseName: "Smithbrook" }),
     ],
   });
-  const barite = result.products.find((row) => row.name === "Barite");
-  assert.equal(barite.warehouses, 100);
-  assert.equal(barite.available, 100);
+  const barite = result.products.find((row) => row.name === "Barite" && row.pack === "40 kg");
+  assert.equal(barite.warehouses, 75);
+  assert.equal(barite.available, 75);
   const cannk = barite.byWarehouse.find((row) => row.code === "CANNK");
   const tbar = barite.byWarehouse.find((row) => row.code === "TBAR");
   assert.equal(cannk.units, 100);
   assert.equal(cannk.signedInStock, 100);
-  assert.equal(tbar.units, 0);
+  assert.equal(tbar.units, -25);
   assert.equal(tbar.signedInStock, -25);
   const sawdust = result.products.find((row) => row.name === "Sawdust");
-  assert.equal(sawdust.warehouses, 13);
+  assert.equal(sawdust.warehouses, 5);
   assert.equal(sawdust.committed, 9);
-  assert.equal(sawdust.available, 4);
+  assert.equal(sawdust.available, -4);
   const sawTbar = sawdust.byWarehouse.find((row) => row.code === "TBAR");
-  assert.equal(sawTbar.units, 0);
+  assert.equal(sawTbar.units, -8);
   assert.equal(sawTbar.signedInStock, -8);
-  assert.equal(result.products.some((row) => /empty drums|msds|alpine/i.test(row.name)), false);
-  assert.equal(result.summary.warehouses.units, 113);
-  assert.equal(result.summary.warehouses.available, 104);
-  assert.equal(result.summary.warehouses.productCount, 2);
-  assert.equal(result.summary.total.units, 113);
-  assert.equal(result.summary.total.productCount, 2);
+  const alpine = result.products.find((row) => /alpine/i.test(row.name));
+  assert.equal(alpine.warehouses, -2);
+  assert.equal(alpine.available, -2);
+  const netZero = result.products.find((row) => row.name === "Barite" && row.pack === "25 kg");
+  assert.equal(netZero.warehouses, 0);
+  assert.equal(netZero.byWarehouse.length, 2);
+  assert.equal(result.products.some((row) => /empty drums|msds/i.test(row.name)), false);
+  assert.equal(result.summary.warehouses.units, 78);
+  assert.equal(result.summary.warehouses.available, 69);
+  assert.equal(result.summary.warehouses.productCount, 4);
+  assert.equal(result.summary.total.units, 78);
+  assert.equal(result.summary.total.productCount, 4);
 });
 
 test("usage on an older well still counts, and a negative product line floors at zero", () => {
