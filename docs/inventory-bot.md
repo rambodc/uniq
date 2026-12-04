@@ -32,7 +32,7 @@ Inputs, all already in Firestore:
 | `meta/invXpressLinks` | Optional manual map. `{ "xpress": { "WAREHOUSE NAME": "productId" }, "app": { "App spelling": "productId" } }`. A value may be a product id or a canonical product name. |
 | `meta/appReportSync` | Copied onto the result as `syncStatus` and `reportsSyncedAt`. |
 
-Packaging and fees are dropped: empty drums and totes, pallets, MSDS books, shrink and stretch wrap, C-U charges, Envirobags, tote or pallet recycling, and ATP tests. A pack note such as `40/PALLET` does not match.
+Packaging and fees are dropped: empty drums and totes, pallets, MSDS books, shrink and stretch wrap, C-U charges, Envirobags, tote or pallet recycling, and ATP tests. A pack note such as `40/PALLET` does not match. A warehouse with negative in-stock is listed on that product’s warehouse breakdown as `signedInStock` and is shown in red. Floored `units` and the product and grand totals do not subtract it.
 
 Active wells are counted per rig group. The group total is Xpress deliveries to those wells, plus transfers in from outside the group, minus returns to Xpress, minus transfers out of the group. Transfers whose id appears on two wells inside the group cancel, so product used on an older pad well still counts. Each product line is floored at 0. The group total is shown on the newest well. Older wells that look finished stay in a collapsed list with a reason (`Product moved to …` or `Rig moved to …`) and are not added a second time.
 
@@ -73,7 +73,7 @@ Wells on different operators that share a rig number and overlap in report dates
     "available": 0,
     "inTransit": 0,
     "xpressNames": ["BARITE"],
-    "byWarehouse": [{ "code": "CANNK", "name": "Cannk", "units": 0 }],
+    "byWarehouse": [{ "code": "CANNK", "name": "Cannk", "units": 0, "signedInStock": 0 }],
     "byWell": [{ "id": "well", "name": "Meota P4", "rig": "Horizon 55", "units": 0 }]
   }],
   "groups": [{ "id": "horizon|55|strathcona", "rig": "Horizon 55", "operator": "Strathcona", "currentWellId": "well", "wellIds": ["well"], "delivered": 0, "transferredIn": 0, "returned": 0, "movedOut": 0, "counted": 0 }],

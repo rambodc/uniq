@@ -17,7 +17,7 @@ export type InvPackRow = {
   available: number;
   inTransit: number;
   xpressNames: string[];
-  byWarehouse: { code: string; name: string; units: number }[];
+  byWarehouse: { code: string; name: string; units: number; signedInStock?: number }[];
   byWell: { id: string; name: string; rig: string; units: number }[];
 };
 

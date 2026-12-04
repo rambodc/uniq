@@ -117,6 +117,49 @@ test("a rig group counts deliveries once when pad wells transfer between themsel
   assert.equal(result.wells.some((row) => row.id === "test"), false);
 });
 
+test("negative warehouse lines appear as signedInStock and do not change totals", () => {
+  const result = buildInvXpress({
+    products,
+    stock: [
+      stock([
+        { name: "BARITE", unit: "40 kg", committed: 0, available: 100 },
+        { name: "Empty Drums", unit: "unit", committed: 0, available: -201 },
+      ]),
+      stock([
+        { name: "BARITE", unit: "40 kg", committed: 0, available: -25 },
+        { name: "SAWDUST", unit: "7.3 kg", committed: 9, available: -17 },
+        { name: "MSDS Book", unit: "unit", committed: 0, available: -4 },
+      ], { warehouseCode: "TBAR", warehouseName: "Taber" }),
+      stock([
+        { name: "SAWDUST", unit: "7.3 kg", committed: 0, available: 13 },
+        { name: "ALPINE SPOTTING BEADS (22.68KG)", unit: "22.68 kg", committed: 0, available: -2 },
+      ], { warehouseCode: "GP", warehouseName: "GP" }),
+    ],
+  });
+  const barite = result.products.find((row) => row.name === "Barite");
+  assert.equal(barite.warehouses, 100);
+  assert.equal(barite.available, 100);
+  const cannk = barite.byWarehouse.find((row) => row.code === "CANNK");
+  const tbar = barite.byWarehouse.find((row) => row.code === "TBAR");
+  assert.equal(cannk.units, 100);
+  assert.equal(cannk.signedInStock, 100);
+  assert.equal(tbar.units, 0);
+  assert.equal(tbar.signedInStock, -25);
+  const sawdust = result.products.find((row) => row.name === "Sawdust");
+  assert.equal(sawdust.warehouses, 13);
+  assert.equal(sawdust.committed, 9);
+  assert.equal(sawdust.available, 4);
+  const sawTbar = sawdust.byWarehouse.find((row) => row.code === "TBAR");
+  assert.equal(sawTbar.units, 0);
+  assert.equal(sawTbar.signedInStock, -8);
+  assert.equal(result.products.some((row) => /empty drums|msds|alpine/i.test(row.name)), false);
+  assert.equal(result.summary.warehouses.units, 113);
+  assert.equal(result.summary.warehouses.available, 104);
+  assert.equal(result.summary.warehouses.productCount, 2);
+  assert.equal(result.summary.total.units, 113);
+  assert.equal(result.summary.total.productCount, 2);
+});
+
 test("usage on an older well still counts, and a negative product line floors at zero", () => {
   const result = buildInvXpress({
     products,
