@@ -6,7 +6,13 @@ import { invXpressError, loadInvXpress, previewInvXpress, type InvPackRow, type 
 import { compareProductName } from "./productOrder";
 
 function qty(value: number) {
-  return (Number(value) || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
+  const n = Number(value) || 0;
+  const text = Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 1 });
+  return n < 0 ? `−${text}` : text;
+}
+
+function warehouseShown(house: InvPackRow["byWarehouse"][number]) {
+  return house.signedInStock != null && house.signedInStock < 0 ? house.signedInStock : house.units;
 }
 
 function clock(value: string) {
@@ -164,7 +170,7 @@ function CountView({ data }: { data: InvXpressResult }) {
         <p className="ix-foot">Each product is counted per pack size — 40 kg Barite and 25 kg Barite stay separate.</p>
       </section>
     </div>
-    <p className="ix-note"><InfoIcon /> Counted at a well = Xpress deliveries to that rig’s active wells + transfers in from outside the rig − returns to Xpress − transfers out to other rigs. Usage is not subtracted. Transfers between wells on the same rig cancel. A product line below zero is shown as zero.</p>
+    <p className="ix-note"><InfoIcon /> Counted at a well = Xpress deliveries to that rig’s active wells + transfers in from outside the rig − returns to Xpress − transfers out to other rigs. Usage is not subtracted. Transfers between wells on the same rig cancel. A product line below zero is shown as zero. A warehouse below zero is listed in red and is not subtracted from the total.</p>
     <div className="ix-bar">
       <div><h2>By product</h2><p>Units in each product’s pack size. Click a column title to sort.</p></div>
       <input className="xb-search" aria-label="Search product" placeholder="Search product…" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -214,7 +220,10 @@ function ProductRows({ row, open, wellsOpen, showCommitted = false, onToggle, on
     {open && <tr className="ix-detail"><td colSpan={showCommitted ? 6 : 4}><div className="ix-split">
       <div>
         <h4><WarehouseIcon /> In Xpress warehouses · {qty(row.warehouses)}</h4>
-        {row.byWarehouse.map((house) => <div key={house.code} className="ix-li"><span>{house.code}</span><b>{qty(house.units)}</b></div>)}
+        {row.byWarehouse.map((house) => {
+          const shown = warehouseShown(house);
+          return <div key={house.code} className="ix-li"><span>{house.code}</span><b className={shown < 0 ? "ix-neg" : ""}>{qty(shown)}</b></div>;
+        })}
         {!row.byWarehouse.length && <div className="ix-li"><span className="m">None in stock</span><span className="m">0</span></div>}
         <div className="ix-li"><span className="m">Committed to orders (still in the warehouse)</span><span className="m">{qty(row.committed)}</span></div>
         <div className="ix-li"><span className="m">On the way in (not counted)</span><span className="m">{qty(row.inTransit)}</span></div>

@@ -4,7 +4,8 @@
  * Active wells (status starts with "active", including active-pause) are counted per rig group:
  * deliveries + transfers in from outside the group − returns − transfers out of the group.
  * Transfers inside the group cancel, so product used on an older pad well still counts.
- * A negative product line is floored at 0. Pack "1 L" is kept out of the unit total.
+ * A negative product line is floored at 0 in the totals. The warehouse breakdown still
+ * lists the signed in-stock value as signedInStock. Pack "1 L" is kept out of the unit total.
  * Names link on an exact normalised match or a manual override. Fuzzy pairs are not linked. */
 
 import { nameNorm, codeNorm } from "./engine.js";
@@ -408,23 +409,27 @@ export function buildInvXpress(input = {}) {
         }
       }
       for (const piece of pieces) {
-        if (piece.inStock <= 0 && piece.inTransit <= 0 && piece.committed <= 0) continue;
+        const skipTotals = piece.inStock <= 0 && piece.inTransit <= 0 && piece.committed <= 0;
+        if (skipTotals && piece.inStock >= 0) continue;
         const { row, resolved } = bucketFor(piece.name, piece.code, piece.productId, piece.pack);
         const inStock = roundQty(Math.max(0, piece.inStock));
-        row.warehouses = roundQty(row.warehouses + inStock);
-        row.committed = roundQty(row.committed + Math.max(0, piece.committed));
-        row.inTransit = roundQty(row.inTransit + Math.max(0, piece.inTransit));
-        row.xpressNames.add(String(piece.name).trim());
-        const cell = row.byWarehouse.get(code) || { code, name: warehouseName, units: 0 };
-        cell.units = roundQty(cell.units + inStock);
-        row.byWarehouse.set(code, cell);
-        if (!resolved.product) {
-          const name = String(piece.name).trim();
-          const entry = unlinkedNames.get(name) || { name, pack: row.pack, units: 0 };
-          entry.units = roundQty(entry.units + inStock);
-          entry.pack = row.pack;
-          unlinkedNames.set(name, entry);
+        if (!skipTotals) {
+          row.warehouses = roundQty(row.warehouses + inStock);
+          row.committed = roundQty(row.committed + Math.max(0, piece.committed));
+          row.inTransit = roundQty(row.inTransit + Math.max(0, piece.inTransit));
+          if (!resolved.product) {
+            const name = String(piece.name).trim();
+            const entry = unlinkedNames.get(name) || { name, pack: row.pack, units: 0 };
+            entry.units = roundQty(entry.units + inStock);
+            entry.pack = row.pack;
+            unlinkedNames.set(name, entry);
+          }
         }
+        row.xpressNames.add(String(piece.name).trim());
+        const cell = row.byWarehouse.get(code) || { code, name: warehouseName, units: 0, signedInStock: 0 };
+        if (!skipTotals) cell.units = roundQty(cell.units + inStock);
+        cell.signedInStock = roundQty((cell.signedInStock || 0) + piece.inStock);
+        row.byWarehouse.set(code, cell);
       }
     }
   }
@@ -712,7 +717,7 @@ export function buildInvXpress(input = {}) {
       available: seed.available || 0,
       inTransit: seed.inTransit || 0,
       xpressNames: [...(seed.xpressNames || [])].sort(),
-      byWarehouse: [...(seed.byWarehouse?.values() || [])].sort((a, b) => b.units - a.units),
+      byWarehouse: [...(seed.byWarehouse?.values() || [])].sort((a, b) => b.units - a.units || (a.signedInStock || 0) - (b.signedInStock || 0) || a.code.localeCompare(b.code)),
       byWell: atWells.sort((a, b) => b.units - a.units),
     });
   }
