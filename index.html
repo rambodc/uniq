@@ -18,6 +18,22 @@
     <meta property="og:site_name" content="UniqEnergy Solutions" />
     <meta property="og:locale" content="en_CA" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        var host = location.hostname;
+        if (host !== "uniqenergy.com" && host !== "www.uniqenergy.com") return;
+        var id = "G-Y4NZFGS8CT";
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){ dataLayer.push(arguments); }
+        window.gtag = gtag;
+        gtag("js", new Date());
+        gtag("config", id);
+        var s = document.createElement("script");
+        s.async = true;
+        s.src = "https://www.googletagmanager.com/gtag/js?id=" + id;
+        document.head.appendChild(s);
+      })();
+    </script>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
 </html>
