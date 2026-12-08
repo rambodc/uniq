@@ -26,11 +26,14 @@ Routes in `src/public/PublicSite.tsx`:
 | --- | --- |
 | `/` | Home |
 | `/about-us` | About UniqEnergy |
-| `/drilling-fluid-systems` and product pages | Drilling fluid systems and specialty additives |
+| `/drilling-fluid-systems` and product pages | Drilling fluid systems and specialty additives. The UniPAC pages carry search wording through `headingSuffix`, `intro`, and `detailHeading` in `products.ts`. |
 | `/technology` | Technology |
 | `/health-safety` | Health and safety |
 | `/locations` | Locations |
 | `/contact-us` | Public contact form. It calls `submitContactInquiry`. |
+| `/us` | US supply page. Products grouped by job in the fluid, driven by `src/public/marketPages.ts`. |
+| `/lost-circulation-materials` | Lost circulation material (LCM) category page for UniSTOP, SoluBlok, and EpSealon. |
+| `/drilling-fluid-lubricants` | Drilling fluid lubricant category page for Elixir and related water-based products. |
 
 Private paths are noindex in `firebase.json` and listed in `public/robots.txt`.
 

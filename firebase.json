@@ -21,6 +21,9 @@
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "cleanUrls": true,
     "trailingSlash": false,
+    "redirects": [
+      { "source": "/services", "destination": "/drilling-fluid-systems", "type": 301 }
+    ],
     "rewrites": [
       { "source": "/signin", "destination": "/private.html" },
       { "source": "/dashboard", "destination": "/private.html" },

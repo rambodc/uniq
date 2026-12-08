@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { homeLead, locationsIntro, systemsParagraphs, visibleH1ByPath } from "../src/public/pageCopy.ts";
+import { marketPages } from "../src/public/marketPages.ts";
 import { publicProducts } from "../src/public/products.ts";
 import { servicePoints } from "../src/public/servicePoints.ts";
 
@@ -87,4 +88,53 @@ test("app routes are rewritten to a noindex shell that still boots the SPA", asy
   const missing = await read("dist/404.html");
   assert.match(missing, /noindex, nofollow/);
   assert.doesNotMatch(missing, /<script type="module"/);
+});
+
+test("US supply and category pages publish search wording from the same data as the page", async () => {
+  const routes = JSON.parse(await read("src/public/seo-routes.json"));
+  const sitemap = await read("dist/sitemap.xml");
+  for (const page of marketPages) {
+    const route = routes.find((item) => item.path === page.path);
+    assert.ok(route, `${page.path} has an SEO route`);
+    assert.equal(route.h1, `${page.heading.lead} ${page.heading.rest}`);
+    assert.match(sitemap, new RegExp(`<loc>https://uniqenergy\\.com${page.path}</loc>`));
+    const html = await read(`dist${page.path}/index.html`);
+    assert.doesNotMatch(html, /sand control|sand screen|gravel pack/i);
+    for (const slug of [...(page.groups?.items.flatMap((item) => item.slugs) ?? []), ...(page.catalogue?.slugs ?? [])]) {
+      const product = publicProducts.find((item) => item.slug === slug);
+      assert.ok(product, `${slug} exists`);
+      assert.match(html, new RegExp(`<a href="${product.path}">`));
+    }
+    const footerLinked = await read("dist/index.html");
+    assert.match(footerLinked, new RegExp(`<a href="${page.path}">`));
+  }
+  assert.match(await read("dist/us/index.html"), /United States/);
+  const lcm = await read("dist/lost-circulation-materials/index.html");
+  assert.match(lcm, /Lost Circulation Material \(LCM\)/);
+  const lubricant = await read("dist/drilling-fluid-lubricants/index.html");
+  assert.match(lubricant, /drilling mud lubricant/i);
+  assert.match(lubricant, /drilling fluid lubricant/i);
+});
+
+test("UniPAC pages name polyanionic cellulose, PAC LV, and PAC HV in the title and H1", async () => {
+  const routes = JSON.parse(await read("src/public/seo-routes.json"));
+  for (const [slug, short, long] of [["unipac-lvd", "PAC LV", "low-viscosity polyanionic cellulose"], ["unipac-hvd", "PAC HV", "high-viscosity polyanionic cellulose"]]) {
+    const product = publicProducts.find((item) => item.slug === slug);
+    const route = routes.find((item) => item.path === product.path);
+    assert.equal(route.h1, `${product.name} ${product.headingSuffix}`);
+    assert.match(route.title, new RegExp(`Polyanionic Cellulose \\(${short}\\)`));
+    assert.match(route.h1, new RegExp(`${long} \\(${short}\\)`));
+    assert.match(route.description, new RegExp(short));
+    const html = await read(`dist${product.path}/index.html`);
+    assert.match(html, new RegExp(`${short}`));
+    assert.match(html, /United States/);
+  }
+});
+
+test("organization schema lists the United States and /services redirects to the catalogue", async () => {
+  const data = jsonLd(await read("dist/index.html"));
+  const organization = data["@graph"].find((node) => node["@type"] === "Organization");
+  assert.ok(organization.areaServed.some((area) => area.name === "United States"));
+  const firebase = JSON.parse(await read("firebase.json"));
+  assert.deepEqual(firebase.hosting.redirects, [{ source: "/services", destination: "/drilling-fluid-systems", type: 301 }]);
 });

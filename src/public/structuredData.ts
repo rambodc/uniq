@@ -1,3 +1,4 @@
+import { marketPageByPath } from "./marketPages.ts";
 import type { PublicProduct } from "./products.ts";
 import { postalCodeOf, regionOf, type ServicePoint } from "./servicePoints.ts";
 
@@ -57,7 +58,10 @@ export function buildStructuredData({
     email: site.email,
     telephone: site.telephone,
     address: { "@type": "PostalAddress", ...site.address },
-    areaServed: ["Alberta", "British Columbia", "Saskatchewan"].map((name) => ({ "@type": "AdministrativeArea", name })),
+    areaServed: [
+      ...["Alberta", "British Columbia", "Saskatchewan"].map((name) => ({ "@type": "AdministrativeArea", name })),
+      { "@type": "Country", name: "United States" },
+    ],
   };
   const office = {
     "@type": "LocalBusiness",
@@ -121,6 +125,24 @@ export function buildStructuredData({
         url: absolute(site.origin, item.path),
       })),
     };
+  }
+  const market = marketPageByPath.get(route.path);
+  if (market) {
+    const slugs = [...(market.groups?.items.flatMap((item) => item.slugs) ?? []), ...(market.catalogue?.slugs ?? [])];
+    const listed = slugs.map((slug) => products.find((item) => item.slug === slug)).filter((item) => item !== undefined);
+    if (listed.length) {
+      page.mainEntity = {
+        "@type": "ItemList",
+        name: route.h1.replace(/\.$/, ""),
+        itemListElement: listed.map((item, index) => ({
+          "@type": "ListItem",
+          position: index + 1,
+          name: item.name,
+          description: item.category,
+          url: absolute(site.origin, item.path),
+        })),
+      };
+    }
   }
   if (route.path === "/locations") {
     page.mainEntity = {
