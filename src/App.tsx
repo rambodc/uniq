@@ -11,6 +11,7 @@ import UsersApp from "./users/UsersApp";
 import ProfileApp from "./profile/ProfileApp";
 import InventoryApp from "./inventory/InventoryApp";
 import WellsApp from "./wells/WellsApp";
+import AerApp from "./aer/AerApp";
 const UniqGroupLogoApp = lazy(() => import("./uniqgroup/UniqGroupLogoApp"));
 const BuilderApp = lazy(() => import("./builder/BuilderApp"));
 import { isPrivatePage } from "./auth/privatePaths";
@@ -44,6 +45,7 @@ export default function App() {
     </Route>
     <Route element={<RequireMiniApp app="inventoryBot" />}><Route path="/inventory-bot/*" element={<InventoryApp />} /></Route>
     <Route element={<RequireMiniApp app="wells" />}><Route path="/wells/*" element={<WellsApp />} /></Route>
+    <Route element={<RequireMiniApp app="aer" />}><Route path="/aer/*" element={<AerApp />} /></Route>
     <Route element={<RequireMiniApp app="uniqGroupLogo" />}><Route path="/uniqgroup-logo" element={<Suspense fallback={null}><UniqGroupLogoApp /></Suspense>} /></Route>
     <Route element={<RequireMiniApp app="users" />}><Route path="/users/*" element={<UsersApp />} /></Route>
     <Route element={<RequireMiniApp app="builder" />}><Route path="/builder" element={<Suspense fallback={null}><BuilderApp /></Suspense>} /><Route path="/builder/:conversationId" element={<Suspense fallback={null}><BuilderApp /></Suspense>} /></Route>

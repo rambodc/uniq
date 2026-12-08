@@ -126,3 +126,14 @@ export const notifyBuilderAdmin = (conversationId: string) => invoke<{ conversat
 export const renameBuilderConversation = (conversationId: string, title: string) => invoke<{ conversationId: string; title: string }, { conversation: BuilderConversation }>("renameBuilderConversation", { conversationId, title });
 export type BuilderArtifact = { available: false; name: string } | { available: true; name: string; url: string; expiresAt: string | null; bytes: number | null; kind: "image" | "video" | "file" };
 export const getBuilderArtifact = (conversationId: string, path: string) => invoke<{ conversationId: string; path: string }, BuilderArtifact>("getBuilderArtifact", { conversationId, path });
+
+export const requestWellDetail = (wellId: string) => invoke<{ wellId: string }, { status: string }>("requestWellDetail", { wellId });
+
+export type AerStatus = { paused: boolean; enabled: boolean; limits: { perUserPerDay: number; inFlightPerUser: number; maxChars: number }; usage: { today: number; inFlight: number }; emailPref: boolean; unreadCount: number; canUseWells: boolean };
+export type AerAskInput = { chatId?: string; text: string; context?: { type: "well"; wellId: string }; emailOnDone: boolean };
+export const aerStatus = () => invoke<undefined, AerStatus>("aerStatus");
+export const aerAsk = (data: AerAskInput) => invoke<AerAskInput, { chatId: string; messageId: string; paused: boolean; sent: boolean }>("aerAsk", data);
+export const aerCancel = (messageId: string) => invoke("aerCancel", { messageId });
+export const aerRetry = (messageId: string) => invoke<{ messageId: string }, { status: string; paused: boolean }>("aerRetry", { messageId });
+export const aerMarkRead = (chatId: string) => invoke<{ chatId: string }, { unreadCount: number }>("aerMarkRead", { chatId });
+export const aerArchiveChat = (chatId: string, archived: boolean) => invoke("aerArchiveChat", { chatId, archived });

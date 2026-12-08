@@ -197,3 +197,25 @@ export function buildBuilderAdminEmail({ to, askedByName, askedByEmail, title, l
 export function sendBuilderAdminEmail(message, apiKey, { idempotencyKey, fetchImpl, wait } = {}) {
   return sendEmail(message, apiKey, { idempotencyKey, retries: INVITE_RETRIES, fetchImpl, wait });
 }
+
+/** AER "answer ready" email: a link to the chat only. The question and the answer are never in the email. */
+export const AER_CHAT_URL = "https://uniqenergy.com/aer";
+export function buildAerReadyEmail({ to, firstName, chatId, status }) {
+  if (!RECIPIENT.test(String(to || ""))) throw new Error("AER email needs a valid recipient.");
+  const link = `${AER_CHAT_URL}/${encodeURIComponent(chatId)}`;
+  const ready = status === "done";
+  const subject = ready ? "Your AER answer is ready" : "Your AER question has an update";
+  const text = [
+    `Hi ${firstName || "there"},`,
+    "",
+    ready ? "The answer to your AER question is ready." : "There is an update on your AER question.",
+    `Open it here (sign in if asked): ${link}`,
+    "",
+    "For privacy, this email does not include the question or the answer.",
+    "You asked for this email by ticking \"Receive email\" when you asked the question.",
+  ].join("\n");
+  return { from: EMAIL_FROM, to: [String(to).toLowerCase()], reply_to: EMAIL_REPLY_TO, subject, text };
+}
+export function sendAerReadyEmail(message, apiKey, { idempotencyKey, fetchImpl, wait } = {}) {
+  return sendEmail(buildAerReadyEmail(message), apiKey, { idempotencyKey, retries: INVITE_RETRIES, fetchImpl, wait });
+}

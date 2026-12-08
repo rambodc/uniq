@@ -19,6 +19,24 @@ service firebase.storage {
       allow write: if false;
     }
 
+    // AER answer files: aer/{uid}/{chatId}/{msgId}/{file}, written by the AER bot. Only that person, with the AER mini app, can read them.
+    function canUseAer() {
+      let user = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && user.disabled != true
+        && user.email == request.auth.token.email.lower()
+        && user.firstName is string
+        && user.lastName is string
+        && (user.type == "super_admin" || (user.miniApps is list && user.miniApps.hasAny(["aer"])));
+    }
+    match /aer/{uid}/{allPaths=**} {
+      allow read: if request.auth != null && request.auth.uid == uid && canUseAer();
+      allow write: if false;
+    }
+
     // Builder uploads, including Report to Builder screenshots. Only a super admin may read and write,
     // and only under builder/{their uid}/…, under 20 MB. The Builder callables check super admin again
     // before a file is sent on to Cursor.

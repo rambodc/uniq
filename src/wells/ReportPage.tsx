@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { asList, dayLabel, grouped, loadReport, loadWell, money, type DocMap } from "./data";
+import { asList, dayLabel, grouped, loadReport, loadWell, type DocMap } from "./data";
 import { WellsPage } from "./chrome";
 
 export default function ReportPage() {
@@ -27,7 +27,6 @@ export default function ReportPage() {
   const bit = ((report?.drilling as Record<string, unknown> | undefined)?.bit || {}) as Record<string, unknown>;
   const volumes = (report?.volumes || {}) as Record<string, unknown>;
   const used = asList<Record<string, unknown>>(inventory.used?.lines).filter((line) => Number(line.used) > 0);
-  const services = asList<Record<string, unknown>>(inventory.otherServices?.lines);
   const pump = ((report?.drilling as Record<string, unknown> | undefined)?.pump || {}) as Record<string, unknown>;
   const assembly = namedRows(report?.drillingAssembly);
   const casing = namedRows(report?.casing);
@@ -35,63 +34,55 @@ export default function ReportPage() {
   const shakers = namedRows((report?.solidsControl as Record<string, unknown> | undefined)?.shakers);
   const controls = namedRows((report?.solidsControl as Record<string, unknown> | undefined)?.solidcontrols);
 
-  return <WellsPage title={report ? `Report #${String(report.reportNumber ?? "")}` : "Report"} backTo={`/wells/older/${encodeURIComponent(id)}/reports`} copiedAt={well ? String(well.copiedAt || "") : ""}>
-    {report === undefined ? <p className="wl-note">Loading report…</p> : !report ? <h2>That report is not in the copy.</h2> : <>
-      <div className="wl-title">
+  return <WellsPage title={report ? `Report #${String(report.reportNumber ?? "")}` : "Report"} eyebrow={well ? `Wells · ${String(well.name || "")}` : "Wells"} backTo={`/wells/${encodeURIComponent(id)}/reports`}>
+    {report === undefined ? <p className="wx-note">Loading report…</p> : !report ? <h2>That report is not in the copy.</h2> : <>
+      <div className="wx-rtitle">
         <div>
-          <p className="wl-sub">{[dayLabel(report.reportDay || report.date), well?.name, report.holeSectionType, report.propertyType, report.reportType, report.status].filter(Boolean).join(" · ")}</p>
+          <p className="wx-sub">{[dayLabel(report.reportDay || report.date), well?.name, report.holeSectionType, report.propertyType, report.reportType, report.status].filter(Boolean).join(" · ")}</p>
         </div>
-        <div className="wl-chips"><span className="wl-chip">Day cost {money(report.dailyTotalCost)}</span><span className="wl-chip">Running {money(report.totalDailyCosts)}</span></div>
       </div>
-      <section className="wl-card"><h2>Summary</h2><p className="wl-note">Operations since the last report</p><p className="wl-pre">{String((report.notes as Record<string, string> | undefined)?.summary || "No summary on this report.")}</p></section>
-      <section className="wl-card"><h2>Mud properties</h2><p className="wl-note">{String(report.propertyType || "Fluid system")} check</p><div className="wl-grid">{mud.map((item) => <div className="wl-kv" key={item.label}><small>{item.label}</small><b>{item.value}</b></div>)}</div></section>
-      <div className="wl-split">
-        <section className="wl-card"><h2>Drilling</h2><div className="wl-grid three">
+      <section className="wx-card"><h2>Summary</h2><p className="wx-note">Operations since the last report</p><p className="wx-pre">{String((report.notes as Record<string, string> | undefined)?.summary || "No summary on this report.")}</p></section>
+      <section className="wx-card"><h2>Mud properties</h2><p className="wx-note">{String(report.propertyType || "Fluid system")} check</p><div className="wx-rgrid">{mud.map((item) => <div className="wx-rkv" key={item.label}><small>{item.label}</small><b>{item.value}</b></div>)}</div></section>
+      <div className="wx-grid2">
+        <section className="wx-card"><h2>Drilling</h2><div className="wx-rgrid three">
           <Kv k="Activity" v={info.activity} /><Kv k="Depth MD (m)" v={grouped(info.depthMD, 0)} /><Kv k="ROP (m/h)" v={grouped(info.rop, 0)} />
           <Kv k="Inclination" v={info.inclination} /><Kv k="Azimuth" v={info.azimuth} /><Kv k="WOB / RPM" v={`${info.weightOnBit ?? "—"} / ${info.rpm ?? "—"}`} />
           <Kv k="Bit" v={`#${bit.bitNumber ?? "—"} · ${bit.size ?? "—"} mm${bit.type ? ` · ${bit.type}` : ""}`} /><Kv k="TFA" v={grouped(bit.tfa)} /><Kv k="Torque" v={grouped(bit.torque ?? info.torque, 0)} />
         </div></section>
-        <section className="wl-card"><h2>Volumes (m³)</h2><div className="wl-grid three">
+        <section className="wx-card"><h2>Volumes (m³)</h2><div className="wx-rgrid three">
           <Kv k="Total" v={volumes.totalVol} /><Kv k="Circulating" v={volumes.totalCirculation} /><Kv k="Tanks" v={volumes.totalTankVol} />
           <Kv k="Storage" v={volumes.totalStorageVol} /><Kv k="Downhole" v={volumes.downhole} /><Kv k="Annular" v={volumes.annularVol} />
           <Kv k="Pipe" v={volumes.pipeVol} /><Kv k="Losses" v={volumes.totalLosses} /><Kv k="Shakers / centrifuge" v={volumes.shakersCentrifuge} />
         </div></section>
       </div>
-      <div className="wl-split">
-        <section className="wl-card"><h2>Products used</h2><p className="wl-note">{used.length} products used this day</p>
-          <div className="wl-line head" style={{ gridTemplateColumns: "1.3fr .7fr .4fr .7fr .7fr .4fr" }}><span>Product</span><span>Pack</span><span className="wl-num">Used</span><span className="wl-num">Price</span><span className="wl-num">Cost</span><span className="wl-num">Left</span></div>
-          {used.map((line) => <div className="wl-line" style={{ gridTemplateColumns: "1.3fr .7fr .4fr .7fr .7fr .4fr" }} key={String(line.productname)}><span>{String(line.productname)}</span><span>{String(line.unit || "")}</span><span className="wl-num"><b>{String(line.used ?? "")}</b></span><span className="wl-num">{money(line.price)}</span><span className="wl-num">{money(Number(line.used) * Number(line.price))}</span><span className="wl-num">{String(line.remaining ?? "")}</span></div>)}
-          <p className="wl-note"><Link to={`/wells/older/${encodeURIComponent(id)}/products`}>All products on this well</Link></p>
-        </section>
-        <section className="wl-card"><h2>Costs</h2><div className="wl-grid three">
-          <Kv k="Product (day)" v={money(report.dailyProductCost)} /><Kv k="Service (day)" v={money(report.dailyServiceCost)} />
-          <div className="wl-stat"><b>{money(report.dailyTotalCost)}</b><span>Day total</span></div>
-          <Kv k="Running product" v={money(report.totalProductCost)} /><Kv k="Running service" v={money(report.totalServiceCost)} /><Kv k="Running total" v={money(report.totalDailyCosts)} />
-        </div>
-        {services.length > 0 && <><p className="wl-note">Other services</p>{services.map((row) => <div className="wl-line" style={{ gridTemplateColumns: "1fr .8fr .6fr" }} key={String(row.key)}><span>{String(row.name || "Service")}</span><span className="wl-num">{String(row.quantity ?? "")} × {money(row.priceEach)}</span><span className="wl-num">{money(row.price)}</span></div>)}</>}
+      <div className="wx-grid2">
+        <section className="wx-card"><h2>Products used</h2><p className="wx-note">{used.length} products used this day</p>
+          <div className="wx-line head" style={{ gridTemplateColumns: "1.3fr .7fr .4fr .4fr" }}><span>Product</span><span>Pack</span><span className="wx-num">Used</span><span className="wx-num">Left</span></div>
+          {used.map((line) => <div className="wx-line" style={{ gridTemplateColumns: "1.3fr .7fr .4fr .4fr" }} key={String(line.productname)}><span>{String(line.productname)}</span><span>{String(line.unit || "")}</span><span className="wx-num"><b>{String(line.used ?? "")}</b></span><span className="wx-num">{String(line.remaining ?? "")}</span></div>)}
+          <p className="wx-note"><Link to={`/wells/${encodeURIComponent(id)}/products`}>All products on this well</Link></p>
         </section>
       </div>
-      <section className="wl-card"><h2>Recommendation</h2><p className="wl-pre">{String((report.notes as Record<string, string> | undefined)?.recommendation || "No recommendation on this report.")}</p></section>
-      <div className="wl-split">
-        <section className="wl-card"><h2>Pump</h2><div className="wl-grid three">
+      <section className="wx-card"><h2>Recommendation</h2><p className="wx-pre">{String((report.notes as Record<string, string> | undefined)?.recommendation || "No recommendation on this report.")}</p></section>
+      <div className="wx-grid2">
+        <section className="wx-card"><h2>Pump</h2><div className="wx-rgrid three">
           <Kv k="Make / model" v={[pump.make, pump.model].filter(Boolean).join(" · ")} /><Kv k="Type" v={pump.duplexTriplex} /><Kv k="Liner (mm)" v={pump.liner} />
           <Kv k="Stroke (mm)" v={pump.stroke} /><Kv k="Output" v={pump.output} /><Kv k="ECD" v={pump.ecd} />
         </div></section>
-        <section className="wl-card"><h2>Solids control</h2>
+        <section className="wx-card"><h2>Solids control</h2>
           {shakers.map((row) => <p key={row.rowKey}>{String(row.type || row.make || row.id)}{row.screen1 ? ` · screens ${[row.screen1, row.screen2, row.screen3, row.screen4].filter(Boolean).join("/")}` : ""}</p>)}
           {controls.map((row) => <p key={row.rowKey}>{String(row.type || row.id)} · {String(row.hoursRan ?? "—")} h · overflow {String(row.overFlow ?? "—")} · underflow {String(row.underFlow ?? "—")}</p>)}
-          {shakers.length + controls.length === 0 && <p className="wl-note">No shakers or centrifuges on this report.</p>}
+          {shakers.length + controls.length === 0 && <p className="wx-note">No shakers or centrifuges on this report.</p>}
         </section>
       </div>
-      <section className="wl-card"><h2>Drilling assembly</h2>
-        {assembly.map((row) => <div className="wl-line" style={{ gridTemplateColumns: "1.2fr .6fr .6fr .6fr 1fr" }} key={row.rowKey}><span>{String(row.type || row.id)}</span><span>ID {String(row.insideDia ?? "—")}</span><span>OD {String(row.outsideDia ?? "—")}</span><span>{grouped(row.length)} m</span><span>{String(row.tbFrom ?? "—")}–{String(row.tbTo ?? "—")} m</span></div>)}
+      <section className="wx-card"><h2>Drilling assembly</h2>
+        {assembly.map((row) => <div className="wx-line" style={{ gridTemplateColumns: "1.2fr .6fr .6fr .6fr 1fr" }} key={row.rowKey}><span>{String(row.type || row.id)}</span><span>ID {String(row.insideDia ?? "—")}</span><span>OD {String(row.outsideDia ?? "—")}</span><span>{grouped(row.length)} m</span><span>{String(row.tbFrom ?? "—")}–{String(row.tbTo ?? "—")} m</span></div>)}
       </section>
-      <section className="wl-card"><h2>Casing</h2>
-        {casing.map((row) => <div className="wl-line" style={{ gridTemplateColumns: "1.2fr .7fr .7fr .7fr" }} key={row.rowKey}><span>{String(row.casingType || row.id)}</span><span>ID {String(row.casingInsideDia ?? "—")}</span><span>OD {String(row.casingOutsideDia ?? "—")}</span><span>Set at {String(row.casingSetAt ?? "—")} m</span></div>)}
+      <section className="wx-card"><h2>Casing</h2>
+        {casing.map((row) => <div className="wx-line" style={{ gridTemplateColumns: "1.2fr .7fr .7fr .7fr" }} key={row.rowKey}><span>{String(row.casingType || row.id)}</span><span>ID {String(row.casingInsideDia ?? "—")}</span><span>OD {String(row.casingOutsideDia ?? "—")}</span><span>Set at {String(row.casingSetAt ?? "—")} m</span></div>)}
       </section>
-      <section className="wl-card"><h2>Annular hydraulics</h2><p className="wl-note">{annular.length} intervals</p>
-        {annular.slice(0, 8).map((row) => <div className="wl-line" style={{ gridTemplateColumns: ".5fr .6fr .6fr .6fr .8fr" }} key={row.rowKey}><span>{String(row.a_id || row.id)}</span><span>OD {String(row.b_od ?? "—")}</span><span>{grouped(row.h_len)} m</span><span>{String(row.flowType || "—")}</span><span>ECD {String(row.ecd ?? "—")}</span></div>)}
-        {annular.length > 8 && <p className="wl-note">… {annular.length - 8} more intervals</p>}
+      <section className="wx-card"><h2>Annular hydraulics</h2><p className="wx-note">{annular.length} intervals</p>
+        {annular.slice(0, 8).map((row) => <div className="wx-line" style={{ gridTemplateColumns: ".5fr .6fr .6fr .6fr .8fr" }} key={row.rowKey}><span>{String(row.a_id || row.id)}</span><span>OD {String(row.b_od ?? "—")}</span><span>{grouped(row.h_len)} m</span><span>{String(row.flowType || "—")}</span><span>ECD {String(row.ecd ?? "—")}</span></div>)}
+        {annular.length > 8 && <p className="wx-note">… {annular.length - 8} more intervals</p>}
       </section>
     </>}
   </WellsPage>;
@@ -99,7 +90,7 @@ export default function ReportPage() {
 
 function Kv({ k, v }: { k: string; v: unknown }) {
   const text = v == null || v === "" ? "—" : String(v);
-  return <div className="wl-kv"><small>{k}</small><b>{text}</b></div>;
+  return <div className="wx-rkv"><small>{k}</small><b>{text}</b></div>;
 }
 
 function namedRows(value: unknown) {

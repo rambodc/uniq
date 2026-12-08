@@ -1,331 +1,356 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
-import { asList, dayLabel, grouped, loadGroup, loadWell, money, prettyEmail, type DocMap } from "./data";
+import { DatabaseZap, ExternalLink, FileText, RefreshCw } from "lucide-react";
+import { useAuth } from "../auth/AuthContext";
+import { messageOf, requestWellDetail } from "../core/api";
+import { asList, dayLabel, grouped, loadAer, loadGroup, loadIndex, loadWell, nearestOurs, prettyEmail, watchRequest, whenLabel, type AerSummary, type DetailRequest, type DocMap, type WellRow } from "./data";
 import { WellsPage } from "./chrome";
+import { StatusPill } from "./WellsList";
+import { ProductionChart } from "./ProductionChart";
 
-const TABS = ["properties", "reports", "products", "inventory", "costs", "safety", "notes", "volumes", "documents"] as const;
+const TABS = ["overview", "reports", "aer", "nearby", "products", "inventory", "safety", "notes", "volumes", "documents"] as const;
 type Tab = (typeof TABS)[number];
-const LABELS: Record<Tab, string> = { properties: "Properties", reports: "Reports", products: "Products", inventory: "Inventory", costs: "Costs", safety: "Safety", notes: "Notes", volumes: "Volume tracking", documents: "Documents" };
-const REPORT_COLS = ".35fr .75fr .7fr .9fr 1.3fr .75fr .8fr";
+const LABELS: Record<Tab, string> = { overview: "Overview", reports: "Reports", aer: "AER data", nearby: "Nearby", products: "Products", inventory: "Inventory", safety: "Safety", notes: "Notes", volumes: "Volume tracking", documents: "Documents" };
+const NEEDS_DETAIL: Tab[] = ["reports", "products", "inventory", "safety", "notes", "volumes", "documents"];
+type Well = Record<string, unknown>;
 
-function useWell(id: string) {
-  const [well, setWell] = useState<Record<string, unknown> | null | undefined>(undefined);
-  useEffect(() => {
-    let active = true;
-    loadWell(id).then((doc) => { if (active) setWell(doc); }).catch(() => { if (active) setWell(null); });
-    return () => { active = false; };
-  }, [id]);
-  return well;
-}
-
-function useGroup(id: string, group: string, enabled: boolean) {
+function useGroup(id: string, group: string, version: string) {
   const [pack, setPack] = useState<{ key: string; docs: DocMap } | null>(null);
+  const key = `${id}:${group}:${version}`;
   useEffect(() => {
-    if (!enabled) return;
+    if (!version) return;
     let active = true;
-    const key = `${id}:${group}`;
-    loadGroup(id, group).then((result) => { if (active) setPack({ key, docs: result }); }).catch(() => { if (active) setPack({ key, docs: {} }); });
+    loadGroup(id, group).then((docs) => { if (active) setPack({ key, docs }); }).catch(() => { if (active) setPack({ key, docs: {} }); });
     return () => { active = false; };
-  }, [id, group, enabled]);
-  if (!enabled) return null;
-  return pack?.key === `${id}:${group}` ? pack.docs : null;
+  }, [id, group, version, key]);
+  return pack?.key === key ? pack.docs : null;
 }
 
 export default function WellView() {
-  const { wellId = "", tab = "properties" } = useParams();
+  const { wellId = "", tab = "overview" } = useParams();
   const id = decodeURIComponent(wellId);
-  const current = (TABS.includes(tab as Tab) ? tab : "properties") as Tab;
-  const well = useWell(id);
-  const derived = (well?.derived || {}) as Record<string, unknown>;
-  const counts: Partial<Record<Tab, number>> = {
-    reports: Number(derived.reportCount) || undefined,
-    products: Number(derived.productsUsed) || undefined,
-    documents: Number(derived.documents) || undefined,
-  };
+  const current = (TABS.includes(tab as Tab) ? tab : "overview") as Tab;
+  const { can } = useAuth();
+  const [rows, setRows] = useState<WellRow[] | null>(null);
+  const [well, setWell] = useState<Well | null | undefined>(undefined);
+  const [aer, setAer] = useState<AerSummary | null | undefined>(undefined);
+  const [request, setRequest] = useState<DetailRequest | null>(null);
+  const asked = useRef("");
+  const [askError, setAskError] = useState("");
 
-  return <WellsPage title={well ? String(well.name || id) : "Well"} backTo="/wells" copiedAt={well ? String(well.copiedAt || "") : ""}>
-    {well === undefined ? <p className="wl-note">Loading well…</p> : !well ? <h2>That well is not in the copy.</h2> : <>
-      <div className="wl-title">
-        <div>
-          <p className="wl-sub">{[well.operator_name, well.contractor_name, well.rig_name && `Rig ${well.rig_name}`, well.status].filter(Boolean).join(" · ")}</p>
-        </div>
-        <div className="wl-chips">
-          {well.location ? <span className="wl-chip">LSD {String(well.location)}</span> : null}
-          {well.rig_name ? <span className="wl-chip">Rig {String(well.rig_name)}</span> : null}
-        </div>
-      </div>
-      <nav className="wl-tabset">
-        {TABS.map((item) => <NavLink key={item} className={({ isActive }) => isActive ? "on" : ""} to={`/wells/older/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
-      </nav>
-      {current === "properties" && <Properties well={well} />}
-      {current === "reports" && <Reports id={id} />}
-      {current === "products" && <Products id={id} />}
-      {current === "inventory" && <Inventory id={id} />}
-      {current === "costs" && <Costs id={id} />}
-      {current === "safety" && <Safety id={id} />}
-      {current === "notes" && <Notes id={id} />}
-      {current === "volumes" && <Volumes id={id} />}
-      {current === "documents" && <Documents id={id} />}
+  useEffect(() => {
+    let active = true;
+    loadIndex().then((result) => { if (active) setRows(result.rows); }).catch(() => { if (active) setRows([]); });
+    loadAer(id).then((doc) => { if (active) setAer(doc); }).catch(() => { if (active) setAer(null); });
+    loadWell(id).then((doc) => { if (active) setWell(doc); }).catch(() => { if (active) setWell(null); });
+    const stop = watchRequest(id, (next) => { if (active) setRequest(next); });
+    return () => { active = false; stop(); };
+  }, [id]);
+  // First open: no detail copy yet, so ask the box for it once.
+  useEffect(() => {
+    if (well !== null || asked.current === id) return;
+    asked.current = id;
+    requestWellDetail(id).catch((error) => setAskError(messageOf(error, "The well's details could not be requested.")));
+  }, [well, id]);
+  // The box finished: reload the detail copy.
+  const doneAt = request?.status === "done" ? request.doneAt || "" : "";
+  useEffect(() => {
+    if (!doneAt) return;
+    let active = true;
+    loadWell(id).then((doc) => { if (active && doc) setWell(doc); });
+    return () => { active = false; };
+  }, [doneAt, id]);
+
+  const row = useMemo(() => rows?.find((item) => item.id === id) || null, [rows, id]);
+  const version = well ? String(well.detailSyncedAt || "") : "";
+  const derived = (well?.derived || {}) as Record<string, unknown>;
+  const busy = request?.status === "pending" || request?.status === "working";
+  const counts: Partial<Record<Tab, number>> = { reports: Number(derived.reportCount) || row?.reports || undefined, documents: Number(derived.documents) || undefined, nearby: aer?.nearby?.length || undefined };
+  const refresh = () => { setAskError(""); requestWellDetail(id).catch((error) => setAskError(messageOf(error, "The well could not be refreshed."))); };
+
+  if (rows && !row && well === null) return <WellsPage title="Well" backTo="/wells"><p className="portal-empty">That well is not in the list.</p></WellsPage>;
+  const name = row?.name || String(well?.name || "Well");
+  return <WellsPage title={name} eyebrow="Wells · Well" backTo="/wells">
+    <p className="wx-sub">{row && <StatusPill status={row.status} />} {[row?.lsd, row?.operator, [row?.contractor, row?.rig && `Rig ${row.rig}`].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}{version ? ` · details synced ${whenLabel(version)}` : ""}</p>
+    <div className="wx-actions">
+      {can("aer") && <Link className="wx-btn aer" to={`/aer/new?well=${encodeURIComponent(id)}`}><DatabaseZap size={18} aria-hidden="true" /> Ask AER about this well</Link>}
+      <button className="wx-btn" type="button" onClick={refresh} disabled={busy} aria-busy={busy}><RefreshCw size={18} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh this well"}</button>
+      {row?.lat != null && row?.lon != null && <a className="wx-btn" href={`https://www.google.com/maps?q=${row.lat},${row.lon}`} target="_blank" rel="noreferrer"><ExternalLink size={18} aria-hidden="true" /> Map</a>}
+    </div>
+    {askError && <p className="portal-empty" role="alert">{askError}</p>}
+    {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
+    <div className="wx-facts">
+      <Fact label="Licence" value={[row?.licence || aer?.licence?.number, aer?.licence?.status].filter(Boolean).join(" · ")} />
+      <Fact label="Spud → release" value={`${dayLabel(row?.spud)} → ${row?.released ? dayLabel(row.released) : "—"}`} />
+      <Fact label="Total depth" value={row?.td ? `${grouped(row.td, 0)} m MD` : aer?.td ? `${grouped(aer.td, 0)} m MD` : "—"} />
+      <Fact label="Formation · field" value={[row?.formation, row?.field].filter(Boolean).join(" · ")} />
+    </div>
+    <nav className="wx-tabs" aria-label="Well sections">
+      {TABS.map((item) => <NavLink key={item} className={({ isActive }) => `${item === "aer" ? "aer-tab" : ""}${isActive ? " on" : ""}`} to={`/wells/${encodeURIComponent(id)}/${item}`}>{item === "aer" && <DatabaseZap size={15} aria-hidden="true" />}{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
+    </nav>
+    {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>
+      {current === "overview" && <Overview id={id} row={row} well={well || null} aer={aer} version={version} request={request} />}
+      {current === "reports" && <Reports id={id} version={version} />}
+      {current === "aer" && <AerTab aer={aer} row={row} />}
+      {current === "nearby" && <Nearby rows={rows || []} row={row} aer={aer} />}
+      {current === "products" && <Products id={id} version={version} />}
+      {current === "inventory" && <Inventory id={id} version={version} />}
+      {current === "safety" && <Safety id={id} version={version} />}
+      {current === "notes" && <Notes id={id} version={version} />}
+      {current === "volumes" && <Volumes id={id} version={version} />}
+      {current === "documents" && <Documents id={id} version={version} />}
     </>}
   </WellsPage>;
 }
 
-function Field({ label, value }: { label: string; value: unknown }) {
-  const text = value == null || value === "" ? "—" : String(value);
-  return <div className="wl-kv"><small>{label}</small><b>{text}</b></div>;
+function DetailWaiting({ well, request }: { well: Well | null | undefined; request: DetailRequest | null }) {
+  if (well === undefined) return <p className="wx-note">Loading well…</p>;
+  if (request?.status === "error") return <section className="wx-card"><h2>Details not loaded</h2><p className="wx-note">The mud man app copy failed. Use Refresh this well to try again.</p></section>;
+  return <section className="wx-card" aria-live="polite"><h2>Loading this well&apos;s full details</h2><p className="wx-note">This is the first time anyone opened this well, so its reports are being copied from the mud man app. It usually takes about a minute; this page updates by itself.</p></section>;
 }
 
-function Properties({ well }: { well: Record<string, unknown> }) {
+function Fact({ label, value }: { label: string; value: unknown }) {
+  const text = value == null || value === "" ? "—" : String(value);
+  return <div className="wx-fact"><small>{label}</small><b>{text}</b></div>;
+}
+function Kv({ label, value }: { label: string; value: unknown }) {
+  const text = value == null || value === "" ? "—" : String(value);
+  return <div><dt>{label}</dt><dd>{text}</dd></div>;
+}
+const asOfLine = (aer: AerSummary) => [aer.asOf?.petrinexMonth && `Petrinex to ${aer.asOf.petrinexMonth}`, aer.asOf?.st1 && `ST1 to ${aer.asOf.st1}`, aer.asOf?.st37 && `ST37 ${aer.asOf.st37}`].filter(Boolean) as string[];
+
+function Overview({ id, row, well, aer, version, request }: { id: string; row: WellRow | null; well: Well | null; aer: AerSummary | null | undefined; version: string; request: DetailRequest | null }) {
+  const reports = useGroup(id, "reports", version);
+  const latest = Object.entries(reports || {}).map(([rid, r]) => ({ id: rid, ...(r as Record<string, unknown>) }) as Record<string, unknown> & { id: string }).sort((a, b) => b.id.localeCompare(a.id)).slice(0, 5);
+  return <>
+    {aer?.production && <section className="wx-card"><h2>Monthly production <span className="wx-pill aer">Petrinex · to {aer.production.lastMonth}</span></h2>
+      <ProductionChart production={aer.production} />
+      <div className="wx-stats">
+        <div className="wx-stat"><small>Last 12 months oil</small><b>{grouped(aer.production.oil12, 0)} m³</b></div>
+        <div className="wx-stat"><small>Oil since {aer.production.months[0] ? `20${aer.production.months[0].slice(0, 2)}` : "—"}</small><b>{grouped(aer.production.cumOil, 0)} m³</b></div>
+        <div className="wx-stat"><small>Gas</small><b>{grouped(aer.production.cumGas, 0)} e3m³</b></div>
+        <div className="wx-stat"><small>Water</small><b>{grouped(aer.production.cumWater, 0)} m³</b></div>
+      </div>
+    </section>}
+    <div className="wx-grid2">
+      <section className="wx-card"><h2>AER &amp; Petrinex</h2>
+        {aer === undefined ? <p className="wx-note">Loading…</p> : !aer ? <p className="wx-note">{row && row.province && row.province !== "AB" ? "Outside Alberta: no AER or Petrinex data." : "No AER match for this well (no licence, or the licence is not in the Petrinex list)."}</p> : <>
+          <dl className="wx-kv two">
+            <Kv label="UWI" value={aer.uwi} /><Kv label="Licensee" value={aer.licensee} />
+            <Kv label="Status" value={[aer.status?.fluid, aer.status?.mode].filter((v) => v && v !== "N/A").join(" · ")} /><Kv label="Status date" value={dayLabel(aer.status?.date)} />
+            <Kv label="Field · pool" value={[aer.field, aer.pool].filter(Boolean).join(" · ")} /><Kv label="Facility" value={aer.facility?.name} />
+          </dl>
+          <div className="wx-src">{asOfLine(aer).map((s) => <span key={s}>{s}</span>)}<span>Matched by {aer.match.method}</span></div>
+          <p><Link to={`/wells/${encodeURIComponent(id)}/aer`}>All AER data</Link></p>
+        </>}
+      </section>
+      <section className="wx-card"><h2>Mud reports</h2>
+        {!well ? <p className="wx-note">{request?.status === "error" ? "Details failed to load." : "Loading this well's reports from the mud man app…"}</p> : !reports ? <p className="wx-note">Loading reports…</p> : latest.length === 0 ? <p className="wx-note">No reports on this well.</p> : <>
+          {latest.map((report) => <div className="wx-rep" key={report.id}><span>#{String(report.reportNumber ?? "")}</span><span>{dayLabel(report.reportDay || report.date)}</span><Link to={`/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(report.id)}`}>{activityLine(report)}</Link><span /></div>)}
+          <p><Link to={`/wells/${encodeURIComponent(id)}/reports`}>All {String((well.derived as Record<string, unknown> | undefined)?.reportCount ?? "")} reports</Link></p>
+        </>}
+      </section>
+    </div>
+    {well && <Properties well={well} />}
+  </>;
+}
+
+function Properties({ well }: { well: Well }) {
   const imported = (well.imported || {}) as Record<string, string>;
   const exported = (well.inventoryExported || {}) as Record<string, string>;
   const derived = (well.derived || {}) as Record<string, string>;
   return <>
-    <section className="wl-card"><h2>Well</h2><div className="wl-grid">
-      <Field label="Well name" value={well.name} /><Field label="LSD / UWI" value={well.location} /><Field label="License" value={well.license} /><Field label="AFE" value={well.afe} />
-      <Field label="Field" value={well.fieldName} /><Field label="Formation" value={well.formation} /><Field label="Province" value={well.province} /><Field label="Total depth (m)" value={well.totalDepth} />
-      <Field label="Address" value={well.address} /><Field label="Lat / lon" value={well.lat != null ? `${well.lat}, ${well.lon}` : ""} /><Field label="Price list" value={well.pricelist} /><Field label="Status" value={well.status} />
-    </div></section>
-    <section className="wl-card"><h2>Operator and rig</h2><div className="wl-grid">
-      <Field label="Operator" value={well.operator_name} /><Field label="Operator contact" value={well.operator_contact} /><Field label="Operator email" value={well.operator_email} /><Field label="Operator phone" value={well.operator_phone} />
-      <Field label="Drilling contractor" value={well.contractor_name} /><Field label="Contractor contact" value={well.contractor_contact} /><Field label="Rig" value={well.rig_name} /><Field label="Mud men" value={Object.keys((well.MudmanAccess || {}) as object).map(prettyEmail).join(", ")} />
-    </div></section>
-    <section className="wl-card"><h2>Dates and review</h2><div className="wl-grid">
-      <Field label="Created" value={dayLabel(well.created_readable || well.created)} /><Field label="Spud" value={derived.spudDay || dayLabel(well.spud_date)} /><Field label="Released" value={derived.releasedDay || dayLabel(well.released_date)} /><Field label="First report" value={dayLabel(derived.firstReportDate)} />
-      <Field label="Last report" value={`${dayLabel(derived.lastReportDate)} · #${derived.lastReportNumber || ""}`} /><Field label="Completed by" value={prettyEmail(well.stateChangedToCompletedBy)} /><Field label="Reviewed by" value={well.statusChangedByEmail || prettyEmail(well.stateChangedToReviewedBy)} /><Field label="QC'd / recapped" value={`${well.qced ? "yes" : "no"} / ${well.recapped ? "yes" : "no"}`} />
-    </div></section>
-    <section className="wl-card"><h2>Linked wells</h2><p className="wl-note">Inventory hand-off recorded by the app</p><div className="wl-grid">
-      <Field label="Inventory came from" value={imported.fromWellName} /><Field label="Inventory sent to" value={exported.toWellName ? `${exported.toWellName}${exported.at ? ` · ${dayLabel(exported.at)}` : ""}` : ""} />
-    </div></section>
+    <section className="wx-card"><h2>Well</h2><dl className="wx-kv">
+      <Kv label="Well name" value={well.name} /><Kv label="LSD / UWI" value={well.location} /><Kv label="Licence" value={well.license} />
+      <Kv label="AFE" value={well.afe} /><Kv label="Field" value={well.fieldName} /><Kv label="Formation" value={well.formation} />
+      <Kv label="Province" value={well.province} /><Kv label="Total depth (m)" value={well.totalDepth} /><Kv label="Status" value={well.status} />
+    </dl></section>
+    <section className="wx-card"><h2>Operator and rig</h2><dl className="wx-kv">
+      <Kv label="Operator" value={well.operator_name} /><Kv label="Operator contact" value={well.operator_contact} /><Kv label="Operator phone" value={well.operator_phone} />
+      <Kv label="Drilling contractor" value={well.contractor_name} /><Kv label="Rig" value={well.rig_name} /><Kv label="Mud men" value={Object.keys((well.MudmanAccess || {}) as object).map(prettyEmail).join(", ")} />
+    </dl></section>
+    <section className="wx-card"><h2>Dates</h2><dl className="wx-kv">
+      <Kv label="Spud" value={derived.spudDay ? dayLabel(derived.spudDay) : dayLabel(well.spud_date)} /><Kv label="Released" value={derived.releasedDay ? dayLabel(derived.releasedDay) : "—"} /><Kv label="First report" value={dayLabel(derived.firstReportDate)} />
+      <Kv label="Last report" value={`${dayLabel(derived.lastReportDate)}${derived.lastReportNumber ? ` · #${derived.lastReportNumber}` : ""}`} /><Kv label="Inventory came from" value={imported.fromWellName} /><Kv label="Inventory sent to" value={exported.toWellName} />
+    </dl></section>
   </>;
 }
 
-function Reports({ id }: { id: string }) {
-  const docs = useGroup(id, "reports", true);
+function Reports({ id, version }: { id: string; version: string }) {
+  const docs = useGroup(id, "reports", version);
   const [query, setQuery] = useState("");
-  const rows = useMemo(() => Object.entries(docs || {}).map(([reportId, report]) => ({ id: reportId, ...(report as Record<string, unknown>) }) as Record<string, unknown> & { id: string }).sort((a, b) => Number(b.reportNumber) - Number(a.reportNumber)), [docs]);
+  const rows = useMemo(() => Object.entries(docs || {}).map(([reportId, report]) => ({ id: reportId, ...(report as Record<string, unknown>) }) as Record<string, unknown> & { id: string }).sort((a, b) => b.id.localeCompare(a.id)), [docs]);
   const needle = query.trim().toLowerCase();
   const shown = rows.filter((row) => !needle || `${row.reportNumber} ${row.reportDay || row.date} ${row.holeSectionType} ${row.propertyType} ${activityLine(row)}`.toLowerCase().includes(needle));
-  if (!docs) return <p className="wl-note">Loading reports…</p>;
-  return <section className="wl-card">
-    <h2>Daily reports</h2>
-    <p className="wl-note">{rows.length} submitted reports. Click a report to open it on its own page.</p>
-    <input className="wl-search" aria-label="Search reports" placeholder="Search report #, date or activity…" value={query} onChange={(event) => setQuery(event.target.value)} />
-    <div className="wl-line head" style={{ gridTemplateColumns: REPORT_COLS }}><span>#</span><span>Date</span><span>Hole section</span><span>Fluid system</span><span>Activity · depth</span><span className="wl-num">Day cost</span><span className="wl-num">Running total</span></div>
-    {shown.map((row) => <Link className="wl-line" style={{ gridTemplateColumns: REPORT_COLS }} key={row.id} to={`/wells/older/${encodeURIComponent(id)}/reports/${encodeURIComponent(row.id)}`}>
-      <span>#{String(row.reportNumber ?? "")}</span><span>{dayLabel(row.reportDay || row.date)}</span><span>{String(row.holeSectionType || "—")}</span><span>{String(row.propertyType || "—")}</span><span>{activityLine(row)}</span><span className="wl-num">{money(row.dailyTotalCost)}</span><span className="wl-num">{money(row.totalDailyCosts)}</span>
-    </Link>)}
+  if (!docs) return <p className="wx-note">Loading reports…</p>;
+  return <section className="wx-card"><h2>Daily reports</h2>
+    <p className="wx-note">{rows.length} submitted reports. Open one to see it on its own page. Report PDFs are on the Documents tab.</p>
+    <div className="wx-filters" style={{ gridTemplateColumns: "1fr" }}><input type="search" aria-label="Search reports" placeholder="Search report #, date, hole section or activity…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+    <div className="wx-scroll"><table className="wx-table"><thead><tr><th>#</th><th>Date</th><th>Hole section</th><th>Fluid system</th><th>Activity · depth</th></tr></thead><tbody>
+      {shown.map((row) => <tr key={row.id}><td><Link to={`/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(row.id)}`}>#{String(row.reportNumber ?? "")}</Link></td><td>{dayLabel(row.reportDay || row.date)}</td><td>{String(row.holeSectionType || "—")}</td><td>{String(row.propertyType || "—")}</td><td>{activityLine(row)}</td></tr>)}
+    </tbody></table></div>
   </section>;
 }
 
-function activityLine(row: Record<string, unknown>) {
+export function activityLine(row: Record<string, unknown>) {
   const info = ((row.drilling as Record<string, unknown> | undefined)?.drillinginfo || {}) as Record<string, unknown>;
   const activity = String(info.activity || "");
   const depth = info.depthMD;
-  if (!activity && (depth == null || depth === "")) return "—";
+  if (!activity && (depth == null || depth === "")) return "Report";
   return [activity, depth != null && depth !== "" ? `MD ${grouped(depth, 0)} m` : ""].filter(Boolean).join(" · ");
 }
 
-function Products({ id }: { id: string }) {
-  const docs = useGroup(id, "products", true);
-  const rows = Object.values(docs || {}).sort((a, b) => (Number(b.totalUsed) > 0 ? 1 : 0) - (Number(a.totalUsed) > 0 ? 1 : 0) || Number(b.usedCost) - Number(a.usedCost) || String(a.name).localeCompare(String(b.name)));
-  if (!docs) return <p className="wl-note">Loading products…</p>;
-  const used = rows.filter((row) => Number(row.totalUsed) > 0).length;
-  const max = Math.max(1, ...rows.map((row) => Number(row.usedCost) || 0));
-  const cols = "1.3fr .7fr .45fr .55fr .55fr .45fr .9fr 1fr .45fr";
-  return <section className="wl-card"><h2>Products used on this well</h2><p className="wl-note">{used} products used, {rows.length - used} more were on location but not used. Totals are summed from the daily reports.</p>
-    <div className="wl-line head" style={{ gridTemplateColumns: cols }}><span>Product</span><span>Pack</span><span className="wl-num">Start</span><span className="wl-num">Received</span><span className="wl-num">Returned</span><span className="wl-num">Used</span><span className="wl-num">Used cost</span><span>First – last used</span><span className="wl-num">Left at end</span></div>
-    {rows.map((row) => <div className="wl-line" style={{ gridTemplateColumns: cols }} key={`${row.name}-${row.unit}`}><span><b>{String(row.name)}</b></span><span>{String(row.unit || "")}</span><span className="wl-num">{String(row.initialQty ?? 0)}</span><span className="wl-num">{String(row.totalReceived ?? 0)}</span><span className="wl-num">{String(row.totalReturned ?? 0)}</span><span className="wl-num">{String(row.totalUsed ?? 0)}</span><span className="wl-num">{money(row.usedCost)}<span className="wl-costbar"><i style={{ width: `${Math.round((Number(row.usedCost) || 0) / max * 100)}%` }} /></span></span><span>{row.firstUsedDate ? `${dayLabel(row.firstUsedDate)} – ${dayLabel(row.lastUsedDate)}` : "—"}</span><span className="wl-num">{String(row.remainingAtEnd ?? 0)}</span></div>)}
-  </section>;
+function AerTab({ aer, row }: { aer: AerSummary | null | undefined; row: WellRow | null }) {
+  if (aer === undefined) return <p className="wx-note">Loading AER data…</p>;
+  if (!aer) return <section className="wx-card"><h2>No AER data</h2><p className="wx-note">{row && row.province && row.province !== "AB" ? "This well is outside Alberta. AER and Petrinex only cover Alberta." : "This well did not match the AER/Petrinex lists by licence number or UWI."}</p></section>;
+  const lic = aer.licence || {};
+  return <>
+    <section className="wx-card"><h2>Licence <span className="wx-pill aer">AER · Petrinex</span></h2><dl className="wx-kv">
+      <Kv label="Licence" value={lic.number} /><Kv label="Issued" value={dayLabel(lic.issued)} /><Kv label="Status" value={[lic.status, lic.statusDate && dayLabel(lic.statusDate)].filter(Boolean).join(" · ")} />
+      <Kv label="Licensee" value={lic.licensee || aer.licensee} /><Kv label="Substance" value={lic.substance} /><Kv label="Purpose" value={lic.purpose} />
+      <Kv label="Projected formation" value={lic.projFormation} /><Kv label="Terminating formation" value={lic.termFormation} /><Kv label="Projected TD (m)" value={grouped(lic.projTD, 0)} />
+      <Kv label="Drilling operation" value={lic.drillOp} /><Kv label="AER class" value={lic.aerClass} /><Kv label="Matched by" value={`${aer.match.method} · ${aer.match.legs} ${aer.match.legs === 1 ? "leg" : "legs"}`} />
+    </dl></section>
+    <section className="wx-card"><h2>Well and status</h2><dl className="wx-kv">
+      <Kv label="UWI" value={aer.uwi} /><Kv label="Petrinex name" value={aer.name} /><Kv label="Status" value={[aer.status?.fluid, aer.status?.mode, aer.status?.type].filter((v) => v && v !== "N/A").join(" · ")} />
+      <Kv label="Status date" value={dayLabel(aer.status?.date)} /><Kv label="Spud" value={dayLabel(aer.spud)} /><Kv label="Finished drilling" value={dayLabel(aer.finishedDrill)} />
+      <Kv label="TD / TVD (m)" value={`${grouped(aer.td, 0)} / ${grouped(aer.tvd, 0)}`} /><Kv label="Horizontal" value={aer.horizontal} /><Kv label="Field · pool" value={[aer.field, aer.pool].filter(Boolean).join(" · ")} />
+      <Kv label="Facility" value={aer.facility?.name} /><Kv label="Facility type" value={aer.facility?.type} /><Kv label="Facility operator" value={aer.facility?.operator} />
+    </dl>
+    {aer.legsList && aer.legsList.length > 1 && <div className="wx-scroll"><table className="wx-table"><thead><tr><th>Leg UWI</th><th>Fluid</th><th>Mode</th><th>TD (m)</th></tr></thead><tbody>{aer.legsList.map((leg) => <tr key={leg.uwi}><td>{leg.uwi}</td><td>{leg.fluid || "—"}</td><td>{leg.mode || "—"}</td><td>{grouped(leg.td, 0)}</td></tr>)}</tbody></table></div>}
+    </section>
+    {aer.production && <section className="wx-card"><h2>Monthly production <span className="wx-pill aer">to {aer.production.lastMonth}</span></h2><ProductionChart production={aer.production} />
+      <div className="wx-scroll"><table className="wx-table"><thead><tr><th>Month</th><th>Oil m³</th><th>Gas e3m³</th><th>Water m³</th><th>Hours</th></tr></thead><tbody>
+        {aer.production.months.map((m, i) => ({ m, i })).reverse().slice(0, 12).map(({ m, i }) => <tr key={m}><td>20{m.slice(0, 2)}-{m.slice(2)}</td><td>{grouped(aer.production!.oil[i], 1)}</td><td>{grouped(aer.production!.gas[i], 1)}</td><td>{grouped(aer.production!.water[i], 1)}</td><td>{grouped(aer.production!.hrs[i], 0)}</td></tr>)}
+      </tbody></table></div></section>}
+    <div className="wx-grid2">
+      <section className="wx-card"><h2>Drilling activity (ST49)</h2>{aer.st49?.length ? aer.st49.map((s) => <p key={s.date} className="wx-note">{dayLabel(s.date)} · {s.contractor} rig {s.rig}</p>) : <p className="wx-note">No ST49 spud notices on file (2017 onward).</p>}
+        {aer.st1 && <p className="wx-note">ST1 licence notice {dayLabel(aer.st1.date)}: {[aer.st1.wellType, aer.st1.substance, aer.st1.termZone].filter(Boolean).join(" · ")}</p>}</section>
+      <section className="wx-card"><h2>Frac</h2>{aer.frac ? <><dl className="wx-kv two"><Kv label="Events" value={aer.frac.events} /><Kv label="Stages" value={aer.frac.stages} /><Kv label="Water (m³)" value={grouped(aer.frac.waterM3, 0)} /><Kv label="Submitted" value={dayLabel(aer.frac.submitted)} /></dl>
+        {aer.frac.additives?.length ? <div className="wx-src">{aer.frac.additives.map((a) => <span key={a}>{a}</span>)}</div> : null}</> : <p className="wx-note">No frac disclosure on file.</p>}</section>
+    </div>
+    {aer.casingFailures?.length ? <section className="wx-card"><h2>Casing failures</h2><div className="wx-scroll"><table className="wx-table"><thead><tr><th>Detected</th><th>Type</th><th>Depth (mKB)</th><th>Resolution</th><th>Status</th></tr></thead><tbody>{aer.casingFailures.map((c, i) => <tr key={i}><td>{c.detected || "—"}</td><td>{c.type || "—"}</td><td>{[c.top, c.bottom].filter(Boolean).join("–") || "—"}</td><td>{c.resolution || "—"}</td><td>{c.status || "—"}</td></tr>)}</tbody></table></div></section> : null}
+    <p className="wx-note">Sources: {asOfLine(aer).join(" · ")}. Public AER and Petrinex files, joined by licence number.</p>
+  </>;
 }
 
-function Inventory({ id }: { id: string }) {
-  const docs = useGroup(id, "inventory", true);
-  if (!docs) return <p className="wl-note">Loading inventory…</p>;
+function Nearby({ rows, row, aer }: { rows: WellRow[]; row: WellRow | null; aer: AerSummary | null | undefined }) {
+  const ours = row ? nearestOurs(rows, row) : [];
+  return <div className="wx-grid2">
+    <section className="wx-card"><h2>Our wells nearby</h2>{!row || row.lat == null ? <p className="wx-note">This well has no coordinates in the mud man app.</p> : <div className="wx-scroll"><table className="wx-table"><thead><tr><th>Well</th><th>km</th><th>Spud</th><th>Reports</th></tr></thead><tbody>
+      {ours.map(({ row: other, km }) => <tr key={other.id}><td><Link to={`/wells/${encodeURIComponent(other.id)}`}>{other.name}</Link></td><td>{km.toFixed(1)}</td><td>{dayLabel(other.spud)}</td><td>{other.reports}</td></tr>)}
+    </tbody></table></div>}</section>
+    <section className="wx-card"><h2>AER wells nearby <span className="wx-pill aer">10 nearest</span></h2>{!aer?.nearby?.length ? <p className="wx-note">No AER location for this well.</p> : <div className="wx-scroll"><table className="wx-table"><thead><tr><th>Well</th><th>km</th><th>Status</th><th>Oil, last 12 mo (m³)</th></tr></thead><tbody>
+      {aer.nearby.map((n) => <tr key={n.licence} className={n.oursWellId ? "ours" : ""}><td>{n.oursWellId ? <Link to={`/wells/${encodeURIComponent(n.oursWellId)}/aer`}>{n.name || n.licence}</Link> : n.name || `Licence ${n.licence}`}<br /><small>{n.licensee}</small></td><td>{grouped(n.km, 1)}</td><td>{[n.fluid, n.mode].filter((v) => v && v !== "N/A").join(" · ") || "—"}</td><td>{grouped(n.oil12, 0)}</td></tr>)}
+    </tbody></table></div>}</section>
+  </div>;
+}
+
+function Products({ id, version }: { id: string; version: string }) {
+  const docs = useGroup(id, "products", version);
+  if (!docs) return <p className="wx-note">Loading products…</p>;
+  const rows = Object.values(docs).sort((a, b) => Number(b.totalUsed || 0) - Number(a.totalUsed || 0) || String(a.name).localeCompare(String(b.name)));
+  const used = rows.filter((row) => Number(row.totalUsed) > 0).length;
+  return <section className="wx-card"><h2>Products on this well</h2><p className="wx-note">{used} products used, {rows.length - used} more were on location but not used. Quantities are summed from the daily reports.</p>
+    <div className="wx-scroll"><table className="wx-table"><thead><tr><th>Product</th><th>Pack</th><th>Start</th><th>Received</th><th>Returned</th><th>Used</th><th>First – last used</th><th>Left at end</th></tr></thead><tbody>
+      {rows.map((row) => <tr key={`${row.name}-${row.unit}`}><td>{String(row.name)}</td><td>{String(row.unit || "")}</td><td>{grouped(row.initialQty ?? 0)}</td><td>{grouped(row.totalReceived ?? 0)}</td><td>{grouped(row.totalReturned ?? 0)}</td><td><b>{grouped(row.totalUsed ?? 0)}</b></td><td>{row.firstUsedDate ? `${dayLabel(row.firstUsedDate)} – ${dayLabel(row.lastUsedDate)}` : "—"}</td><td>{grouped(row.remainingAtEnd ?? 0)}</td></tr>)}
+    </tbody></table></div></section>;
+}
+
+function Inventory({ id, version }: { id: string; version: string }) {
+  const docs = useGroup(id, "inventory", version);
+  if (!docs) return <p className="wx-note">Loading inventory…</p>;
   const received = asList<Record<string, unknown>>(docs.received?.entries);
   const returned = asList<Record<string, unknown>>(docs.returned?.entries);
   const transfers = asList<Record<string, unknown>>(docs.transfers?.entries);
   const left = asList<Record<string, unknown>>(docs.remainingAtEnd?.lines).filter((line) => Number(line.remaining) > 0).length;
-  const imported = (docs.imported?.from || {}) as Record<string, string>;
-  const exported = (docs.exported?.to || {}) as Record<string, string>;
   return <>
-    <section className="wl-card"><h2>Inventory summary</h2><div className="wl-grid">
-      <div className="wl-stat"><b>{received.length}</b><span>Received tickets</span></div>
-      <div className="wl-stat"><b>{returned.length}</b><span>Returned tickets</span></div>
-      <div className="wl-stat"><b>{transfers.length}</b><span>Transfers</span></div>
-      <div className="wl-stat"><b>{left}</b><span>Products left at end</span></div>
-    </div>
-    <div className="wl-grid" style={{ marginTop: 10 }}><Field label="Imported from" value={imported.fromWellName} /><Field label="Exported to" value={exported.toWellName} /></div>
-    </section>
-    <div className="wl-split">
-      <TicketColumn title="Received" rows={received} />
-      <TicketColumn title="Transfers" rows={transfers} />
-    </div>
-  </>;
-}
-
-function TicketColumn({ title, rows }: { title: string; rows: Record<string, unknown>[] }) {
-  return <section className="wl-card"><h2>{title}</h2>
-    {rows.map((row) => {
-      const products = asList<Record<string, unknown>>(row.products);
-      const shown = products.slice(0, 6);
-      return <div key={`${row.reportId}-${row.ticket}-${row.kind}`}>
-        <div className="wl-group"><span className="wl-pill">{ticketLabel(row)}</span> <span className="wl-note">{String(row.kind)} · {dayLabel(row.date)} · report #{String(row.reportNumber || "")} · {products.length} lines</span></div>
-        {shown.map((product, index) => <div className="wl-line" style={{ gridTemplateColumns: "1.4fr .7fr .4fr .6fr" }} key={index}><span>{String(product.name)}</span><span>{String(product.unit || "")}</span><span className="wl-num">{String(product.qty ?? "")}</span><span className="wl-num">{money(product.price)}</span></div>)}
-        {products.length > shown.length && <p className="wl-note">… {products.length - shown.length} more lines</p>}
-      </div>;
-    })}
-  </section>;
-}
-
-function Costs({ id }: { id: string }) {
-  const docs = useGroup(id, "costs", true);
-  if (!docs) return <p className="wl-note">Loading costs…</p>;
-  const sections = (docs.bySection?.estimatedTotalCostForSection || {}) as Record<string, number>;
-  const invoice = (docs.accounting?.accountingAddition?.wellexportpage || {}) as Record<string, unknown>;
-  const daily = asList<Record<string, unknown>>(docs.daily?.reports).slice().reverse();
-  const services = asList<Record<string, unknown>>(docs.services?.entries).filter((row) => row.kind === "otherServices");
-  return <>
-    <section className="wl-card"><h2>Cost by hole section</h2><div className="wl-grid">{Object.entries(sections).map(([name, value]) => <div className="wl-stat" key={name}><b>{money(value)}</b><span>{name}</span></div>)}</div></section>
-    <section className="wl-card"><h2>Invoice</h2><div className="wl-grid">
-      <Field label="Invoice #" value={invoice.InvoiceNumber} /><Field label="Invoice date" value={dayLabel(invoice.InvoiceDate)} /><Field label="Total product" value={money(invoice.TotalProduct)} /><Field label="Mud check" value={money(invoice.MudCheck)} />
-      <Field label="Total sale" value={money(invoice.TotalSale)} /><Field label="GST" value={money(invoice.GST)} /><Field label="Invoice total" value={money(invoice.InvoiceTotal)} /><Field label="Sales / accounting" value={`${invoice.SalesRep || "—"} / ${invoice.AccountingRep || "—"}`} />
+    <section className="wx-card"><h2>Inventory summary</h2><div className="wx-stats">
+      <div className="wx-stat"><small>Received tickets</small><b>{received.length}</b></div><div className="wx-stat"><small>Returned tickets</small><b>{returned.length}</b></div>
+      <div className="wx-stat"><small>Transfers</small><b>{transfers.length}</b></div><div className="wx-stat"><small>Products left at end</small><b>{left}</b></div>
     </div></section>
-    <div className="wl-split">
-      <section className="wl-card"><h2>Daily cost</h2><p className="wl-note">Latest {Math.min(14, daily.length)} of {daily.length} reports</p>
-        {daily.slice(0, 14).map((row) => <div className="wl-line" style={{ gridTemplateColumns: ".4fr .7fr .7fr .8fr 1fr" }} key={String(row.reportId)}><span>#{String(row.reportNumber)}</span><span>{dayLabel(row.date)}</span><span className="wl-num">{money(row.dailyProductCost)}</span><span className="wl-num">{money(row.dailyTotalCost)}</span><span className="wl-num">{money(row.totalDailyCosts)}</span></div>)}
-      </section>
-      <section className="wl-card"><h2>Other services</h2>
-        {services.slice(0, 13).map((row, index) => <div className="wl-line" style={{ gridTemplateColumns: ".8fr 1fr .4fr .6fr .6fr" }} key={index}><span>{dayLabel(row.date)}</span><span>{String(row.name || row.description || "Service")}</span><span>{String(row.quantity ?? "")}</span><span className="wl-num">{money(row.priceEach)}</span><span className="wl-num">{money(row.price)}</span></div>)}
-      </section>
-    </div>
+    <div className="wx-grid2"><TicketColumn title="Received" rows={received} /><TicketColumn title="Returned and transfers" rows={[...returned, ...transfers]} /></div>
   </>;
 }
+function TicketColumn({ title, rows }: { title: string; rows: Record<string, unknown>[] }) {
+  return <section className="wx-card"><h2>{title}</h2>{rows.length === 0 && <p className="wx-note">None.</p>}
+    {rows.map((row, index) => {
+      const products = asList<Record<string, unknown>>(row.products);
+      return <div key={`${row.reportId}-${row.key}-${index}`}><p className="wx-note"><b>{String(row.ticket || row.kind)}</b> · {String(row.kind)} · {dayLabel(row.date)} · report #{String(row.reportNumber || "")}</p>
+        <div className="wx-scroll"><table className="wx-table"><tbody>{products.slice(0, 8).map((product, i) => <tr key={i}><td>{String(product.name)}</td><td>{String(product.unit || "")}</td><td>{String(product.qty ?? "")}</td></tr>)}</tbody></table></div>
+        {products.length > 8 && <p className="wx-note">… {products.length - 8} more lines</p>}</div>;
+    })}</section>;
+}
 
-function Safety({ id }: { id: string }) {
-  const docs = useGroup(id, "safety", true);
-  if (!docs) return <p className="wl-note">Loading safety…</p>;
+function Safety({ id, version }: { id: string; version: string }) {
+  const docs = useGroup(id, "safety", version);
+  if (!docs) return <p className="wx-note">Loading safety…</p>;
   const checks = asList<Record<string, unknown>>(docs.accidents?.byReport).map((row) => (row.accident || {}) as Record<string, boolean>);
   const tally = (key: string) => checks.filter((row) => row[key]).length;
   const forms = Object.values((docs.forms?.safety?.pdfs || {}) as Record<string, Record<string, string>>).sort((a, b) => String(b.yymmddhhmm || "").localeCompare(String(a.yymmddhhmm || "")));
-  const daily = Object.values((docs.reportsSafety?.byReport || {}) as Record<string, { safety?: Record<string, boolean> }>);
-  const checksDone = daily.filter((row) => row.safety?.preJobSafetyFilledProperly && row.safety?.vehicleSafetyFilledProperly).length;
-  const prejob = (docs.forms?.safety?.prejob || {}) as Record<string, unknown>;
-  const vehicle = (docs.forms?.safety?.vehicleInspection || {}) as Record<string, string>;
-  const labels = [["none", "No problems"], ["kick", "Kick"], ["lostCirculation", "Lost circulation"], ["stuckPipe", "Stuck pipe"], ["tightHoleReaming", "Tight hole reaming"], ["mudRing", "Mud ring"], ["waterFlow", "Water flow"], ["gravel", "Gravel"], ["coal", "Coal"], ["holeCleaningIssues", "Hole cleaning issues"], ["slidingIssues", "Sliding issues"]] as const;
+  const labels = [["none", "No problems"], ["kick", "Kick"], ["lostCirculation", "Lost circulation"], ["stuckPipe", "Stuck pipe"], ["tightHoleReaming", "Tight hole reaming"], ["mudRing", "Mud ring"], ["waterFlow", "Water flow"], ["holeCleaningIssues", "Hole cleaning issues"]] as const;
   return <>
-    <section className="wl-card"><h2>Hole problems reported</h2><p className="wl-note">One check per report</p><div className="wl-grid">{labels.map(([key, label]) => <div className="wl-stat" key={key}><b>{key === "none" ? `${tally(key)} of ${checks.length} reports` : `${tally(key)} reports`}</b><span>{label}</span></div>)}</div></section>
-    <section className="wl-card"><h2>Daily safety checks</h2><div className="wl-grid">
-      <div className="wl-stat"><b>{checksDone} of {daily.length}</b><span>Reports with pre-job + vehicle checks done</span></div>
-      <Field label="Last pre-job activities" value={prejob.activities} />
-      <Field label="Weather / road" value={[prejob.bOther, prejob.cOther].filter(Boolean).join(" · ")} />
-      <Field label="Vehicle" value={vehicle.aVehicleMakeModel ? `${vehicle.aVehicleMakeModel} · ${grouped(vehicle.aVehicleKm, 0)} km` : ""} />
-    </div></section>
-    <section className="wl-card"><h2>Safety forms</h2><p className="wl-note">{forms.length} submitted PDFs{forms.length > 8 ? " (latest 8)" : ""}</p>
-      {forms.slice(0, 8).map((form) => <div className="wl-line" style={{ gridTemplateColumns: "1.6fr .6fr auto" }} key={form.name}><span>{form.name}</span><span>{form.year ? dayLabel(`${form.year}-${form.month}-${form.day}`) : dayLabel(form.date)}</span>{form.pdfUrl ? <a href={form.pdfUrl} target="_blank" rel="noreferrer">PDF ↗</a> : <span />}</div>)}
+    <section className="wx-card"><h2>Hole problems reported</h2><p className="wx-note">One check per report ({checks.length} reports)</p><div className="wx-stats">{labels.map(([key, label]) => <div className="wx-stat" key={key}><small>{label}</small><b>{tally(key)}</b></div>)}</div></section>
+    <section className="wx-card"><h2>Safety forms</h2><p className="wx-note">{forms.length} submitted PDFs</p>
+      {forms.slice(0, 12).map((form) => <div className="wx-rep" key={form.name}><span /><span>{form.year ? dayLabel(`${form.year}-${form.month}-${form.day}`) : dayLabel(form.date)}</span><span>{form.name}</span>{form.pdfUrl ? <a className="pdf" href={form.pdfUrl} target="_blank" rel="noreferrer"><FileText size={15} aria-hidden="true" /> PDF</a> : <span />}</div>)}
     </section>
   </>;
 }
 
-function Notes({ id }: { id: string }) {
-  const docs = useGroup(id, "notes", true);
-  if (!docs) return <p className="wl-note">Loading notes…</p>;
+function Notes({ id, version }: { id: string; version: string }) {
+  const docs = useGroup(id, "notes", version);
+  if (!docs) return <p className="wx-note">Loading notes…</p>;
   const text = String(docs.wellNotes?.well_notes || "");
   const summary = (docs.summaryData?.well_notesAndSummaryData || {}) as Record<string, unknown>;
   const main = (summary.mainNotes || {}) as Record<string, unknown>;
-  const tags = Object.entries((main.tags || summary.tags || {}) as Record<string, boolean>).filter(([, on]) => on).map(([name]) => name);
-  return <div className="wl-split">
-    <section className="wl-card"><h2>Well notes</h2><p style={{ whiteSpace: "pre-wrap" }}>{text || "No well notes were copied."}</p></section>
-    <section className="wl-card"><h2>Summary data</h2>
-      <Field label="Mud-up depth (m)" value={summary.mudUpDepth} /><Field label="Problems logged" value={(main.nrOfProblems as number) ?? 0} />
-      <div style={{ marginTop: 10 }}>{tags.map((tag) => <span className="wl-tag" key={tag}>{tag}</span>)}</div>
-      <p className="wl-note">Product overages</p>
-      <p className="wl-pre">{String(main.productOverages || "—")}</p>
-      <p className="wl-note">Drilling fluid summary</p>
-      <p className="wl-pre">{String(main.drillingFluidSummary || "—")}</p>
-    </section>
+  return <div className="wx-grid2">
+    <section className="wx-card"><h2>Well notes</h2><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{text || "No well notes."}</p></section>
+    <section className="wx-card"><h2>Summary</h2><dl className="wx-kv two"><Kv label="Mud-up depth (m)" value={summary.mudUpDepth} /><Kv label="Problems logged" value={(main.nrOfProblems as number) ?? 0} /></dl>
+      <p className="wx-note">Drilling fluid summary</p><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{String(main.drillingFluidSummary || "—")}</p></section>
   </div>;
 }
 
-function Volumes({ id }: { id: string }) {
-  const docs = useGroup(id, "tracking", true);
-  if (!docs) return <p className="wl-note">Loading volume tracking…</p>;
+function Volumes({ id, version }: { id: string; version: string }) {
+  const docs = useGroup(id, "tracking", version);
+  if (!docs) return <p className="wx-note">Loading volume tracking…</p>;
   const volume = (docs.volumeTracking || {}) as Record<string, unknown>;
-  if (!Object.keys(volume).length) return <p className="wl-note">No volume tracking sheet was copied for this well.</p>;
+  if (!Object.keys(volume).length) return <p className="portal-empty">No volume tracking sheet for this well.</p>;
+  const totals = (volume.totals || {}) as Record<string, unknown>;
   const count = Number(volume.numberOfLegs) || 0;
   const column = (key: string) => asList<number>(volume[key]);
-  const start = column("hg_LegStart");
-  const end = column("hg_LegEnd");
-  const drilled = column("hg_TotalDrilled");
-  const legVol = column("hg_LegVolume");
-  const shaker = column("sl_ShakerLosses");
-  const centrifuge = column("sl_CentrifugeLosses");
-  const surface = column("sl_SurfaceLosses");
-  const formation = column("dl_FormationLosses");
-  const losses = column("o_TotalLosses");
-  const flowback = column("o_EstimatedFlowbackVolume");
-  const fluids = Object.entries(volume).filter(([key, value]) => key.startsWith("Fluid_") && (value === true || String(value) === "true")).map(([key]) => key.replace("Fluid_", ""));
-  const totals = (volume.totals || {}) as Record<string, unknown>;
-  const cols = "repeat(11, 1fr)";
+  const cols: [string, string, number][] = [["Start", "hg_LegStart", 0], ["End", "hg_LegEnd", 0], ["Drilled", "hg_TotalDrilled", 0], ["Leg vol", "hg_LegVolume", 2], ["Shaker", "sl_ShakerLosses", 2], ["Centrifuge", "sl_CentrifugeLosses", 2], ["Surface", "sl_SurfaceLosses", 2], ["Formation", "dl_FormationLosses", 2], ["Total losses", "o_TotalLosses", 2]];
   return <>
-    <section className="wl-card"><h2>Setup</h2><div className="wl-grid">
-      <Field label="Well type" value={volume.wellType} /><Field label="Number of legs" value={volume.numberOfLegs} /><Field label="Bit size (mm)" value={volume.BitSize} /><Field label="Open-hole capacity" value={volume.OpenHoleCapacity} />
-      <Field label="Casing volume (m³)" value={volume.CasingVolume} /><Field label="Int. casing point (m)" value={volume.IntermediateCasingPoint} /><Field label="Final leg displacement" value={volume.FinalLegDisplacement} /><Field label="Fluids" value={fluids.join(", ")} />
-    </div></section>
-    <section className="wl-card"><h2>Well totals</h2><p className="wl-note">From the app’s volume tracking sheet</p><div className="wl-grid">
-      <Field label="Total drilled (m)" value={grouped(totals.tohg_TotalDrilled, 0)} /><Field label="Leg volume (m³)" value={grouped(totals.tohg_LegVolume)} /><Field label="Formation losses (m³)" value={grouped(totals.todl_FormationLosses)} /><Field label="Formation losses / 100 m" value={grouped(totals.todl_FormationLosses100m)} />
-      <Field label="Left in leg displacement (m³)" value={grouped(totals.todl_LeftInLegDisplacement)} /><Field label="Cumulative flowback (m³)" value={grouped(totals.too_CumulativeFlowback)} /><Field label="Total losses" value={grouped(totals.too_TotalLosses)} /><Field label="Total losses / 100 m" value={grouped(totals.too_TotalLosses100m)} />
-      <Field label="Centrifuge losses" value={grouped(totals.tosl_CentrifugeLosses)} /><Field label="Centrifuge R O C" value={totals.tosl_CentrifugeROC} /><Field label="Shaker losses" value={grouped(totals.tosl_ShakerLosses)} /><Field label="Shaker R O C" value={totals.tosl_ShakerROC} />
-      <Field label="Surface losses" value={grouped(totals.tosl_SurfaceLosses)} /><Field label="Surface losses / 100 m" value={grouped(totals.tosl_SurfaceLosses100m)} />
-    </div></section>
-    <section className="wl-card"><h2>Per leg (m³)</h2><p className="wl-note">{count + 1} legs tracked</p>
-      <div className="wl-line head" style={{ gridTemplateColumns: cols }}><span>Leg</span><span>Start</span><span>End</span><span>Drilled</span><span>Leg vol</span><span>Shaker</span><span>Centrifuge</span><span>Surface</span><span>Formation</span><span>Total losses</span><span>Flowback est.</span></div>
-      {Array.from({ length: count + 1 }, (_, leg) => <div className="wl-line" style={{ gridTemplateColumns: cols }} key={leg}><span>Leg {leg}</span><span>{grouped(start[leg], 0)}</span><span>{grouped(end[leg], 0)}</span><span>{grouped(drilled[leg], 0)}</span><span>{grouped(legVol[leg])}</span><span>{grouped(shaker[leg])}</span><span>{grouped(centrifuge[leg])}</span><span>{grouped(surface[leg])}</span><span>{grouped(formation[leg])}</span><span>{grouped(losses[leg])}</span><span>{grouped(flowback[leg])}</span></div>)}
-    </section>
+    <section className="wx-card"><h2>Well totals (m³)</h2><dl className="wx-kv">
+      <Kv label="Total drilled (m)" value={grouped(totals.tohg_TotalDrilled, 0)} /><Kv label="Leg volume" value={grouped(totals.tohg_LegVolume)} /><Kv label="Formation losses" value={grouped(totals.todl_FormationLosses)} />
+      <Kv label="Total losses" value={grouped(totals.too_TotalLosses)} /><Kv label="Surface losses" value={grouped(totals.tosl_SurfaceLosses)} /><Kv label="Cumulative flowback" value={grouped(totals.too_CumulativeFlowback)} />
+    </dl></section>
+    <section className="wx-card"><h2>Per leg (m³)</h2><div className="wx-scroll"><table className="wx-table"><thead><tr><th>Leg</th>{cols.map(([label]) => <th key={label}>{label}</th>)}</tr></thead><tbody>
+      {Array.from({ length: count + 1 }, (_, leg) => <tr key={leg}><td>Leg {leg}</td>{cols.map(([label, key, digits]) => <td key={label}>{grouped(column(key)[leg], digits)}</td>)}</tr>)}
+    </tbody></table></div></section>
   </>;
 }
 
-function Documents({ id }: { id: string }) {
-  const docs = useGroup(id, "documents", true);
+function Documents({ id, version }: { id: string; version: string }) {
+  const docs = useGroup(id, "documents", version);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("All");
-  const [open, setOpen] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    function close(event: MouseEvent) { if (!menu.current?.contains(event.target as Node)) setOpen(false); }
-    function onKey(event: KeyboardEvent) { if (event.key === "Escape") setOpen(false); }
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", onKey); };
-  }, [open]);
-  const rows = (Object.values(docs || {}) as Record<string, string>[]).slice().sort((a, b) => String(b.yymmddhhmm || "").localeCompare(String(a.yymmddhhmm || "")));
+  const [filter, setFilter] = useState("all");
+  if (!docs) return <p className="wx-note">Loading documents…</p>;
+  const rows = Object.keys(docs).sort().flatMap((key) => asList<Record<string, string>>(docs[key].entries));
   const needle = query.trim().toLowerCase();
-  const shown = rows.filter((row) => (filter === "All" || labelFor(row.source) === filter) && (!needle || `${row.name} ${row.source}`.toLowerCase().includes(needle)));
-  if (!docs) return <p className="wl-note">Loading documents…</p>;
-  const options = ["All", "Ticket PDF", "Report PDF", "Auto report PDF"];
-  const count = (source: string) => rows.filter((row) => row.source === source).length;
-  return <section className="wl-card"><h2>Documents</h2><p className="wl-note">Ticket PDFs: {count("tickets")} · Report PDFs: {count("pdfs")} · Auto report PDFs: {count("pdfsAutoReportSubmitted")}. Links open in a new browser tab.</p>
-    <div style={{ display: "flex", gap: 10 }}>
-      <input className="wl-search" aria-label="Search documents" placeholder="Search documents…" value={query} onChange={(event) => setQuery(event.target.value)} />
-      <div className="wl-filter" ref={menu}>
-        <button className="wl-back" type="button" style={{ marginTop: 0 }} aria-expanded={open} onClick={() => setOpen((value) => !value)}>Filter: {filter}</button>
-        {open && <div className="wl-menu" role="menu">{options.map((option) => <button key={option} type="button" onClick={() => { setFilter(option); setOpen(false); }}>{option}</button>)}</div>}
-      </div>
+  const shown = rows.filter((row) => (filter === "all" || row.source === filter) && (!needle || `${row.name} ${row.source}`.toLowerCase().includes(needle)));
+  return <section className="wx-card"><h2>Documents</h2><p className="wx-note">{rows.length} PDFs and photos from the mud man app. Links open in a new tab.</p>
+    <div className="wx-filters" style={{ gridTemplateColumns: "minmax(0,1fr) 190px" }}>
+      <input type="search" aria-label="Search documents" placeholder="Search documents…" value={query} onChange={(event) => setQuery(event.target.value)} />
+      <select aria-label="Document type" value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">All types</option><option value="pdfs">Report PDFs</option><option value="pdfsAutoReportSubmitted">Auto report PDFs</option><option value="tickets">Ticket PDFs</option><option value="wellphotos">Photos</option></select>
     </div>
-    {shown.slice(0, 20).map((row) => <div className="wl-line" style={{ gridTemplateColumns: "1.6fr .7fr .7fr auto" }} key={`${row.source}-${row.key}`}><span>{row.name}</span><span className="wl-pill">{labelFor(row.source)}</span><span>{row.year ? dayLabel(`${row.year}-${row.month}-${row.day}`) : dayLabel(row.date)}</span>{row.pdfUrl ? <a href={row.pdfUrl} target="_blank" rel="noreferrer">open ↗</a> : <span />}</div>)}
-    {shown.length > 20 && <p className="wl-note">… {shown.length - 20} more. The filter is a small popup that closes on an outside click.</p>}
+    {shown.slice(0, 200).map((row) => <div className="wx-rep" key={`${row.source}-${row.key}`}><span /><span>{row.year ? dayLabel(`${row.year}-${row.month}-${row.day}`) : dayLabel(row.date)}</span><span>{row.name || row.key}<br /><small>{labelFor(row.source)}</small></span>{row.pdfUrl ? <a className="pdf" href={row.pdfUrl} target="_blank" rel="noreferrer"><FileText size={15} aria-hidden="true" /> Open</a> : <span />}</div>)}
+    {shown.length > 200 && <p className="wx-note">Showing 200 of {shown.length}. Search to narrow it down.</p>}
   </section>;
 }
-
-function ticketLabel(row: Record<string, unknown>) {
-  const ticket = String(row.ticket || "");
-  if (/^[A-Za-z]{2,}[-_]/.test(ticket)) return ticket;
-  return String(row.kind || "ticket").replace(/([A-Z])/g, " $1").trim().toLowerCase();
-}
-
 function labelFor(source: string) {
   if (source === "tickets") return "Ticket PDF";
   if (source === "pdfs") return "Report PDF";
   if (source === "pdfsAutoReportSubmitted") return "Auto report PDF";
+  if (source === "wellphotos") return "Photo";
   return source || "File";
 }
