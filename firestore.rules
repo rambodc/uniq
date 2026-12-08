@@ -16,8 +16,35 @@ service cloud.firestore {
         && wellsUser().lastName is string
         && (wellsUser().type == "super_admin" || (wellsUser().miniApps is list && wellsUser().miniApps.hasAny(["wells"])));
     }
-    match /wellsApp/{document=**} {
+    // Wells: the list pages, each well's detail copy, the AER summaries, detail request status, and two meta docs.
+    // The old olderWells copy (it carried prices) and anything else under wellsApp stay closed.
+    match /wellsApp/main/{group}/{docId} {
+      allow read: if canReadWells()
+        && (group in ["index", "wells", "aer", "requests"] || (group == "meta" && docId in ["index", "aerIndex"]));
+      allow write: if false;
+    }
+    match /wellsApp/main/wells/{wellId}/{rest=**} {
       allow read: if canReadWells();
+      allow write: if false;
+    }
+    // AER: each person reads only their own chats (aer/{their uid}/...). aer/_system (jobs, usage, settings) stays closed.
+    function canUseAer() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && wellsUser().disabled != true
+        && wellsUser().email == request.auth.token.email.lower()
+        && wellsUser().firstName is string
+        && wellsUser().lastName is string
+        && (wellsUser().type == "super_admin" || (wellsUser().miniApps is list && wellsUser().miniApps.hasAny(["aer"])));
+    }
+    match /aer/{uid} {
+      allow read: if uid != "_system" && request.auth != null && request.auth.uid == uid && canUseAer();
+      allow write: if false;
+    }
+    match /aer/{uid}/{rest=**} {
+      allow read: if uid != "_system" && request.auth != null && request.auth.uid == uid && canUseAer();
       allow write: if false;
     }
     // Inventory Xpress is a published count. Staff with the inventory bot, and super admins, can read it. Browsers still cannot write it, and the rest of inventoryBot stays closed.

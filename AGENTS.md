@@ -8,7 +8,7 @@ When a pull request changes a mini app, update `docs/mini-apps/<id>.md` in that 
 
 - This is the UniqEnergy portal (uniqenergy.com, Firebase project `uniqenergy-de71c`). Keep the theme and branding that already exist: tokens in `src/auth/portal.css`, chrome in `src/auth/Shell.tsx`, and the light/dark switch in `src/auth/Theme.tsx`. The stored choice is `localStorage` key `uniqenergy-portal-theme`. A tile's colour is that mini app's `accent` in `functions/miniApps.js`. Marks and logos live under `public/brand/`. Do not change them unless the request asks.
 - On viewports up to 800px, inputs, textareas, and selects are 16px (`src/styles.css`) so phones do not zoom.
-- One top-level Firestore collection per mini app that stores data: `contactInquiries`, `inventoryBot`, `wellsApp`, `users` (User Access and Profile share it), `builder`. UniqGroup Logo stores nothing. Subcollections stay under that one collection. The browser does not write Firestore.
+- One top-level Firestore collection per mini app that stores data: `contactInquiries`, `inventoryBot`, `wellsApp`, `aer`, `users` (User Access and Profile share it), `builder`. UniqGroup Logo stores nothing. Subcollections stay under that one collection. The browser does not write Firestore.
 - No legacy code. When you replace something, delete the old code in the same change.
 - `functions/miniApps.js` is the only mini-app registry. The browser imports it; `src/auth/miniApps.ts` only adds icons. To add a mini app: add the entry, guard its callables with `requireMiniApp`, add its routes in `src/App.tsx`, add a noindex header in `firebase.json`, add a new icon in `src/auth/miniApps.ts`, and add `docs/mini-apps/<id>.md` plus a line in the list below.
 
@@ -40,7 +40,8 @@ Order and ids are `functions/miniApps.js`. One line each; the page has the scree
 - **Profile** (`profile`, everyone, `/profile`) — name, email, photo, and password. [docs/mini-apps/profile.md](docs/mini-apps/profile.md)
 - **Contact Form** (`contact`, assigned, `/contact-inbox`) — public-site messages. [docs/mini-apps/contact.md](docs/mini-apps/contact.md)
 - **Inventory Bot** (`inventoryBot`, assigned, `/inventory-bot`) — warehouse tickets, rig inventory, and the morning checks. [docs/mini-apps/inventoryBot.md](docs/mini-apps/inventoryBot.md)
-- **Wells** (`wells`, assigned, `/wells`) — completed wells copied from the mud man app. [docs/mini-apps/wells.md](docs/mini-apps/wells.md)
+- **Wells** (`wells`, assigned, `/wells`) — every mud man app well, its reports, and AER data. [docs/mini-apps/wells.md](docs/mini-apps/wells.md)
+- **AER** (`aer`, assigned, `/aer`, `/aer/new`, `/aer/:chatId`) — per-person chats answered by the AER Grok Bot. [docs/mini-apps/aer.md](docs/mini-apps/aer.md)
 - **UniqGroup Logo** (`uniqGroupLogo`, assigned, `/uniqgroup-logo`) — the Uniq Group in 3D. [docs/mini-apps/uniqGroupLogo.md](docs/mini-apps/uniqGroupLogo.md)
 - **User Access** (`users`, super admins, `/users`, `/users/new`, `/users/:uid/edit`) — invites and which mini apps each person can open. [docs/mini-apps/users.md](docs/mini-apps/users.md)
 - **Builder** (`builder`, super admins, `/builder`) — a cloud agent opens a pull request. Also owns the super-admin "Report" screenshot button on every portal page (`src/report/`). [docs/mini-apps/builder.md](docs/mini-apps/builder.md)

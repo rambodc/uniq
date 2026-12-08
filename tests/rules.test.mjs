@@ -135,3 +135,71 @@ test("Storage lets only a super admin use their own Builder folder under 20 MB",
   await assertFails(uploadBytes(ref(other.storage(`gs://${bucketName}`), theirs), new Uint8Array([1, 2, 3]), { contentType: "image/png" }));
   await assertFails(getBytes(ref(other.storage(`gs://${bucketName}`), theirs)));
 });
+
+test("Wells users read the list, detail, AER summaries and requests, never the old priced copy, and nobody writes", async () => {
+  const record = { email: "ann@uniqenergy.com", firstName: "Ann", lastName: "Nguyen", type: "staff", miniApps: ["wells"], disabled: false };
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users/ann"), record);
+    await setDoc(doc(db, "users/other"), { ...record, email: "other@uniqenergy.com", miniApps: ["contact"] });
+    await setDoc(doc(db, "wellsApp/main/meta/index"), { version: "1" });
+    await setDoc(doc(db, "wellsApp/main/meta/aerIndex"), { ids: [] });
+    await setDoc(doc(db, "wellsApp/main/meta/olderWells"), { wells: [] });
+    await setDoc(doc(db, "wellsApp/main/index/000"), { rows: [] });
+    await setDoc(doc(db, "wellsApp/main/wells/w1"), { name: "W1" });
+    await setDoc(doc(db, "wellsApp/main/wells/w1/reports/r1"), { reportNumber: 1 });
+    await setDoc(doc(db, "wellsApp/main/aer/w1"), { uwi: "x" });
+    await setDoc(doc(db, "wellsApp/main/requests/w1"), { status: "done" });
+    await setDoc(doc(db, "wellsApp/main/olderWells/w1"), { name: "W1" });
+    await setDoc(doc(db, "wellsApp/main/olderWells/w1/costs/daily"), { reports: [] });
+  });
+  const ann = environment.authenticatedContext("ann", { email: "ann@uniqenergy.com", email_verified: true }).firestore();
+  const other = environment.authenticatedContext("other", { email: "other@uniqenergy.com", email_verified: true }).firestore();
+  for (const path of ["wellsApp/main/meta/index", "wellsApp/main/meta/aerIndex", "wellsApp/main/index/000", "wellsApp/main/wells/w1", "wellsApp/main/wells/w1/reports/r1", "wellsApp/main/aer/w1", "wellsApp/main/requests/w1"]) {
+    await assertSucceeds(getDoc(doc(ann, path)));
+    await assertFails(getDoc(doc(other, path)));
+  }
+  for (const path of ["wellsApp/main/meta/olderWells", "wellsApp/main/olderWells/w1", "wellsApp/main/olderWells/w1/costs/daily"]) await assertFails(getDoc(doc(ann, path)));
+  await assertFails(setDoc(doc(ann, "wellsApp/main/requests/w1"), { status: "pending" }));
+  await assertFails(setDoc(doc(ann, "wellsApp/main/wells/w1"), { name: "x" }));
+});
+
+test("AER users read only their own chats; _system and every write stay closed", async () => {
+  const record = { email: "ann@uniqenergy.com", firstName: "Ann", lastName: "Nguyen", type: "staff", miniApps: ["aer"], disabled: false };
+  const bucketName = "uniqenergy-de71c.firebasestorage.app";
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users/ann"), record);
+    await setDoc(doc(db, "users/bob"), { ...record, email: "bob@uniqenergy.com" });
+    await setDoc(doc(db, "users/nope"), { ...record, email: "nope@uniqenergy.com", miniApps: ["wells"] });
+    await setDoc(doc(db, "users/off"), { ...record, email: "off@uniqenergy.com", disabled: true });
+    await setDoc(doc(db, "users/boss"), { ...record, email: "boss@uniqenergy.com", type: "super_admin", miniApps: [] });
+    await setDoc(doc(db, "aer/ann"), { unreadCount: 1 });
+    await setDoc(doc(db, "aer/ann/chats/c1"), { title: "Q" });
+    await setDoc(doc(db, "aer/ann/chats/c1/messages/m1"), { role: "user", text: "hi" });
+    await setDoc(doc(db, "aer/off/chats/c1"), { title: "Q" });
+    await setDoc(doc(db, "aer/_system/jobs/j1"), { uid: "ann", nonce: "secret" });
+    await setDoc(doc(db, "aer/_system/config/settings"), { enabled: true });
+    await uploadBytes(ref(context.storage(`gs://${bucketName}`), "aer/ann/c1/m2/table.csv"), new Uint8Array([1, 2]));
+  });
+  const ctx = (uid) => environment.authenticatedContext(uid, { email: `${uid}@uniqenergy.com`, email_verified: true });
+  const ann = ctx("ann").firestore();
+  for (const path of ["aer/ann", "aer/ann/chats/c1", "aer/ann/chats/c1/messages/m1"]) {
+    await assertSucceeds(getDoc(doc(ann, path)));
+    await assertFails(getDoc(doc(ctx("bob").firestore(), path)));
+    await assertFails(getDoc(doc(ctx("nope").firestore(), path)));
+    await assertFails(getDoc(doc(ctx("boss").firestore(), path)));
+    await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), path)));
+  }
+  await assertFails(getDoc(doc(ctx("off").firestore(), "aer/off/chats/c1")));
+  await assertFails(getDoc(doc(ann, "aer/_system/jobs/j1")));
+  await assertFails(getDoc(doc(ann, "aer/_system/config/settings")));
+  await assertFails(getDoc(doc(ctx("boss").firestore(), "aer/_system/jobs/j1")));
+  await assertFails(setDoc(doc(ann, "aer/ann/chats/c2"), { title: "x" }));
+  await assertFails(setDoc(doc(ann, "aer/ann/chats/c1/messages/m9"), { role: "user", text: "x" }));
+  await assertFails(setDoc(doc(ann, "aer/_system/jobs/j2"), { uid: "ann" }));
+  await assertSucceeds(getBytes(ref(ctx("ann").storage(`gs://${bucketName}`), "aer/ann/c1/m2/table.csv")));
+  await assertFails(getBytes(ref(ctx("bob").storage(`gs://${bucketName}`), "aer/ann/c1/m2/table.csv")));
+  await assertFails(getBytes(ref(ctx("nope").storage(`gs://${bucketName}`), "aer/nope/c1/m2/table.csv")));
+  await assertFails(uploadBytes(ref(ctx("ann").storage(`gs://${bucketName}`), "aer/ann/c1/m3/x.csv"), new Uint8Array([1])));
+});
