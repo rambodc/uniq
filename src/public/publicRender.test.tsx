@@ -38,6 +38,28 @@ describe("public pages render the same facts the static HTML publishes", () => {
     expect(html).toContain("oil-absorbing seepage-loss material");
   });
 
+  it("renders the US supply and category pages with links to the product pages", () => {
+    const us = renderAt("/us");
+    expect(us).toContain("Drilling fluids");
+    expect(us).toContain("for US operators.");
+    expect(us).toContain("/drilling-fluid-systems/unipac-lvd");
+    expect(us).toContain("/lost-circulation-materials");
+    expect(us).toContain("/drilling-fluid-lubricants");
+    const lcm = renderAt("/lost-circulation-materials");
+    expect(lcm).toContain("Lost circulation material (LCM)");
+    for (const slug of ["unistop", "solublok", "epsealon"]) expect(lcm).toContain(`/drilling-fluid-systems/${slug}`);
+    const lubricant = renderAt("/drilling-fluid-lubricants");
+    expect(lubricant).toContain("Drilling fluid lubricant");
+    expect(lubricant).toContain("/drilling-fluid-systems/elixir");
+  });
+
+  it("names polyanionic cellulose, PAC LV, and PAC HV on the UniPAC pages", () => {
+    const lvd = renderAt("/drilling-fluid-systems/unipac-lvd");
+    expect(lvd).toContain("low-viscosity polyanionic cellulose (PAC LV)");
+    const hvd = renderAt("/drilling-fluid-systems/unipac-hvd");
+    expect(hvd).toContain("high-viscosity polyanionic cellulose (PAC HV)");
+  });
+
   it("describes the homepage as a Calgary drilling fluids company", () => {
     const html = renderAt("/");
     expect(html).toContain("Engineer the fluid.");

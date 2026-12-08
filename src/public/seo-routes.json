@@ -117,6 +117,118 @@
     ]
   },
   {
+    "path": "/us",
+    "title": "Drilling Fluids & Chemicals for US Operators | UniqEnergy",
+    "description": "UniqEnergy, a Calgary drilling fluids company, supplies drilling fluid systems and specialty drilling chemicals to US operators. See the range and get in touch.",
+    "h1": "Drilling fluids for US operators.",
+    "pageType": "WebPage",
+    "image": "/images/fluid-horizon.jpg",
+    "breadcrumbs": [
+      [
+        "US Supply",
+        "/us"
+      ]
+    ],
+    "faqs": [
+      {
+        "question": "Does UniqEnergy supply drilling fluids to the United States?",
+        "answer": "Yes. UniqEnergy supplies drilling fluid systems and specialty drilling chemicals to operators in the United States as well as Canada. Contact the Calgary team with the product, the quantity, and the delivery location."
+      },
+      {
+        "question": "What products does UniqEnergy supply to US operators?",
+        "answer": "The range includes polyanionic cellulose (PAC LV and PAC HV), lost circulation material, a drilling fluid lubricant, xanthan and polymer viscosifiers, a modified-starch filtration additive, a clay-free invert-emulsion system, an oilfield biocide, an interfacial-tension reducer, and a kaolinite fines-control treatment."
+      },
+      {
+        "question": "Where is UniqEnergy based?",
+        "answer": "UniqEnergy Solutions Inc. is based in Calgary, Alberta, Canada. The office is at Suite 1900, 635 – 8th Avenue SW, and the products are blended at a facility in southeast Calgary."
+      },
+      {
+        "question": "How do I ask about a product or supply?",
+        "answer": "Call (587) 774-2131, email info@uniqenergy.com, or use the contact page. Tell us the product, the quantity, and where it needs to go."
+      }
+    ]
+  },
+  {
+    "path": "/lost-circulation-materials",
+    "title": "Lost Circulation Material (LCM) for Drilling Fluids | UniqEnergy",
+    "description": "Lost circulation material (LCM) from UniqEnergy: UniSTOP, SoluBlok and EpSealon help control seepage and lost circulation. Supplied in Canada and the US.",
+    "h1": "Lost circulation material (LCM) for drilling fluids.",
+    "pageType": "CollectionPage",
+    "image": "/images/systems-3d.png",
+    "breadcrumbs": [
+      [
+        "Fluid Systems",
+        "/drilling-fluid-systems"
+      ],
+      [
+        "Lost Circulation Material",
+        "/lost-circulation-materials"
+      ]
+    ],
+    "faqs": [
+      {
+        "question": "What is lost circulation material (LCM)?",
+        "answer": "Lost circulation material is added to a drilling fluid to help bridge and seal porous rock, fissures, and fractures where fluid is being lost to the formation."
+      },
+      {
+        "question": "Which LCM is designed for oil-based drilling fluids?",
+        "answer": "SoluBlok is designed to absorb oil, expand, and temporarily control seepage in oil-based drilling fluids."
+      },
+      {
+        "question": "Can a loss-control material be removed after drilling?",
+        "answer": "EpSealon is designed to be washed from the formation after drilling, to help limit persistent blockage and protect productive intervals."
+      },
+      {
+        "question": "Does UniqEnergy supply lost circulation material to US operators?",
+        "answer": "Yes. UniqEnergy supplies UniSTOP, SoluBlok, and EpSealon to operators in Canada and the United States. Contact the Calgary team with the product, the quantity, and the delivery location."
+      },
+      {
+        "question": "How should a lost circulation material be selected?",
+        "answer": "Product selection, compatibility, concentration and field use should be reviewed by a qualified drilling-fluids engineer using current well data and operating requirements."
+      }
+    ]
+  },
+  {
+    "path": "/drilling-fluid-lubricants",
+    "title": "Drilling Fluid Lubricant for Water-Based Mud | UniqEnergy",
+    "description": "Elixir is a concentrated, biodegradable drilling fluid lubricant for water-based mud, designed to help reduce torque and drag. Supplied in Canada and the US.",
+    "h1": "Drilling fluid lubricant for water-based mud.",
+    "pageType": "CollectionPage",
+    "image": "/images/systems-3d.png",
+    "breadcrumbs": [
+      [
+        "Fluid Systems",
+        "/drilling-fluid-systems"
+      ],
+      [
+        "Drilling Fluid Lubricant",
+        "/drilling-fluid-lubricants"
+      ]
+    ],
+    "faqs": [
+      {
+        "question": "What does a drilling fluid lubricant do?",
+        "answer": "A drilling fluid lubricant reduces friction between the drill string and the wellbore, which helps drilling teams manage torque and drag through demanding intervals."
+      },
+      {
+        "question": "Is Elixir for water-based or oil-based fluids?",
+        "answer": "Elixir is designed for water-based drilling fluids."
+      },
+      {
+        "question": "How is Elixir packaged?",
+        "answer": "Elixir is available in 200 L drums."
+      },
+      {
+        "question": "Does UniqEnergy supply drilling mud lubricant to US operators?",
+        "answer": "Yes. UniqEnergy supplies Elixir to operators in Canada and the United States. Contact the Calgary team with the quantity and the delivery location."
+      },
+      {
+        "question": "How should a drilling fluid lubricant be selected?",
+        "answer": "Product selection, compatibility, concentration and field use should be reviewed by a qualified drilling-fluids engineer using current well data and operating requirements."
+      }
+    ]
+  },
+  {
     "path": "/drilling-fluid-systems/elixir",
     "title": "Elixir Water-Based Drilling Fluid Lubricant | UniqEnergy",
     "description": "Elixir is a concentrated biodegradable lubricant designed to improve water-based drilling fluid lubricity and help manage torque, drag and sticking tendency.",
@@ -190,9 +302,9 @@
   },
   {
     "path": "/drilling-fluid-systems/unipac-hvd",
-    "title": "UniPAC HVD High-Viscosity PAC | UniqEnergy",
-    "description": "UniPAC HVD is a rapidly hydrating high-viscosity polyanionic cellulose for rheology and filtrate control in water-based drilling fluids.",
-    "h1": "UniPAC HVD",
+    "title": "UniPAC HVD Polyanionic Cellulose (PAC HV) | UniqEnergy",
+    "description": "UniPAC HVD is a rapidly hydrating high-viscosity polyanionic cellulose (PAC HV) for rheology and filtrate control in water-based drilling fluids.",
+    "h1": "UniPAC HVD high-viscosity polyanionic cellulose (PAC HV)",
     "pageType": "Product",
     "image": "/images/products/unipac-hvd-pallet.webp",
     "breadcrumbs": [
@@ -204,13 +316,39 @@
         "UniPAC HVD",
         "/drilling-fluid-systems/unipac-hvd"
       ]
+    ],
+    "faqs": [
+      {
+        "question": "What is UniPAC HVD?",
+        "answer": "UniPAC HVD is UniqEnergy's rapidly hydrating, high-viscosity polyanionic cellulose (PAC HV) for rheology and filtrate control in water-based drilling fluids."
+      },
+      {
+        "question": "What is PAC HV?",
+        "answer": "PAC HV is short for high-viscosity polyanionic cellulose, a water-soluble cellulose polymer used to build viscosity and control filtrate in water-based drilling fluids."
+      },
+      {
+        "question": "What is the difference between PAC LV and PAC HV?",
+        "answer": "Low-viscosity PAC (PAC LV) is used mainly for filtrate control with minimal added viscosity. High-viscosity PAC (PAC HV) builds more viscosity, so it supports rheology as well as filtrate control. UniqEnergy supplies UniPAC LVD (PAC LV) and UniPAC HVD (PAC HV)."
+      },
+      {
+        "question": "How is UniPAC HVD packaged?",
+        "answer": "UniPAC HVD is available in 22.7 kg bags."
+      },
+      {
+        "question": "How should UniPAC HVD be selected and used?",
+        "answer": "Product selection, compatibility, concentration and field use should be reviewed by a qualified drilling-fluids engineer using current well data and operating requirements."
+      },
+      {
+        "question": "Does UniqEnergy supply UniPAC HVD in the United States?",
+        "answer": "Yes. UniqEnergy supplies UniPAC HVD to operators in Canada and the United States. Contact the Calgary team with the quantity and delivery location."
+      }
     ]
   },
   {
     "path": "/drilling-fluid-systems/unipac-lvd",
-    "title": "UniPAC LVD Low-Viscosity PAC | UniqEnergy",
-    "description": "UniPAC LVD is a rapidly hydrating low-viscosity polyanionic cellulose for filtrate control with minimal added viscosity.",
-    "h1": "UniPAC LVD",
+    "title": "UniPAC LVD Polyanionic Cellulose (PAC LV) | UniqEnergy",
+    "description": "UniPAC LVD is a low-viscosity polyanionic cellulose (PAC LV) for filtrate control in water-based drilling fluids with minimal added viscosity. 22.7 kg bags.",
+    "h1": "UniPAC LVD low-viscosity polyanionic cellulose (PAC LV)",
     "pageType": "Product",
     "image": "/images/products/unipac-lvd-pallet.webp",
     "breadcrumbs": [
@@ -222,6 +360,32 @@
         "UniPAC LVD",
         "/drilling-fluid-systems/unipac-lvd"
       ]
+    ],
+    "faqs": [
+      {
+        "question": "What is UniPAC LVD?",
+        "answer": "UniPAC LVD is UniqEnergy's rapidly hydrating, low-viscosity polyanionic cellulose (PAC LV) for filtrate control in water-based drilling fluids."
+      },
+      {
+        "question": "What is PAC LV?",
+        "answer": "PAC LV is short for low-viscosity polyanionic cellulose, a water-soluble cellulose polymer used to control filtrate in water-based drilling fluids without adding much viscosity."
+      },
+      {
+        "question": "What is the difference between PAC LV and PAC HV?",
+        "answer": "Low-viscosity PAC (PAC LV) is used mainly for filtrate control with minimal added viscosity. High-viscosity PAC (PAC HV) builds more viscosity, so it supports rheology as well as filtrate control. UniqEnergy supplies UniPAC LVD (PAC LV) and UniPAC HVD (PAC HV)."
+      },
+      {
+        "question": "How is UniPAC LVD packaged?",
+        "answer": "UniPAC LVD is available in 22.7 kg bags."
+      },
+      {
+        "question": "How should UniPAC LVD be selected and used?",
+        "answer": "Product selection, compatibility, concentration and field use should be reviewed by a qualified drilling-fluids engineer using current well data and operating requirements."
+      },
+      {
+        "question": "Does UniqEnergy supply UniPAC LVD in the United States?",
+        "answer": "Yes. UniqEnergy supplies UniPAC LVD to operators in Canada and the United States. Contact the Calgary team with the quantity and delivery location."
+      }
     ]
   },
   {

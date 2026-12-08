@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { SITE, faqsFor, seoRoutes, structuredData } from "../src/public/seo.ts";
 import { publicProducts } from "../src/public/products.ts";
+import { browseByNeedLead, linkedParts, marketPageByPath, marketPages } from "../src/public/marketPages.ts";
 import { mapDirectionsUrl, servicePoints } from "../src/public/servicePoints.ts";
 import {
   aboutPillars,
@@ -73,7 +74,22 @@ function productBody(route) {
   const related = [publicProducts[(index + 1) % publicProducts.length], publicProducts[(index + 2) % publicProducts.length]];
   const benefits = product.benefits.map((benefit) => `<li>${escape(benefit)}</li>`).join("");
   const relatedLinks = related.map((item) => `<li><a href="${item.path}">${escape(item.name)}</a> — ${escape(item.category)}. ${escape(item.teaser)}</li>`).join("");
-  return `<p><a href="/drilling-fluid-systems">Fluid Systems</a></p><p>${escape(product.teaser)}</p><h2>Focused chemistry. Practical performance.</h2><p>${escape(product.description)}</p><ul>${benefits}</ul><p>${escape(product.packaging)}</p><h2>Explore related drilling-fluid products</h2><ul>${relatedLinks}</ul>`;
+  const detail = product.detailHeading ? `${product.detailHeading.lead} ${product.detailHeading.rest}` : "Focused chemistry. Practical performance.";
+  return `<p><a href="/drilling-fluid-systems">Fluid Systems</a></p><p>${escape(product.intro ?? product.teaser)}</p><h2>${escape(detail)}</h2><p>${escape(product.description)}</p><ul>${benefits}</ul><p>${escape(product.packaging)}</p><h2>Explore related drilling-fluid products</h2><ul>${relatedLinks}</ul>`;
+}
+
+const linked = (text) => linkedParts(text).map((part) => (part.to ? `<a href="${part.to}">${escape(part.text)}</a>` : escape(part.text))).join("");
+const productBySlug = (slug) => publicProducts.find((item) => item.slug === slug);
+
+function marketBody(page) {
+  const section = (item) => `<h2>${escape(`${item.lead} ${item.rest}`)}</h2>${item.paragraphs.map((paragraph) => `<p>${linked(paragraph)}</p>`).join("")}${item.cta ? `<p><a href="${item.cta.to}">${escape(item.cta.label)}</a></p>` : ""}`;
+  const groups = page.groups
+    ? `<h2>${escape(page.groups.title)}</h2><ul>${page.groups.items.map((group) => `<li><strong>${escape(group.label)}</strong>: ${group.slugs.map(productBySlug).filter(Boolean).map((product) => `<a href="${product.path}">${escape(product.name)}</a> (${escape(product.category.toLowerCase())})`).join("; ")}${group.to ? `. <a href="${group.to}">${escape(group.toLabel)}</a>` : ""}</li>`).join("")}</ul>`
+    : "";
+  const catalogue = page.catalogue
+    ? `<h2>${escape(`${page.catalogue.lead} ${page.catalogue.rest}`)}</h2><ul>${page.catalogue.slugs.map(productBySlug).filter(Boolean).map((product) => `<li><a href="${product.path}">${escape(product.name)}</a> — ${escape(product.category)}. ${escape(product.teaser)}</li>`).join("")}</ul>`
+    : "";
+  return `<p>${escape(page.summary)}</p>${page.sections.slice(0, page.listingAfter).map(section).join("")}${groups}${catalogue}${page.sections.slice(page.listingAfter).map(section).join("")}`;
 }
 
 function article(route) {
@@ -86,7 +102,7 @@ function article(route) {
     const pillars = aboutPillars.map((pillar) => `<section><h2>${escape(pillar.title)}</h2><p>${escape(pillar.copy)}${pillar.number === "05" ? ` See <a href="/locations">${escape(locationsLinkLabel)}</a>.` : ""}</p></section>`).join("");
     extra = `<p>${escape(aboutSummary)}</p>${pillars}`;
   } else if (route.path === "/drilling-fluid-systems") {
-    extra = `<p>${escape(systemsSummary)}</p><h2>Specialty chemistry, shaped around the well.</h2>${systemsParagraphs.map((paragraph) => `<p>${escape(paragraph)}</p>`).join("")}<h2>Chemistry with a clear purpose.</h2>${catalogueList()}`;
+    extra = `<p>${escape(systemsSummary)}</p><h2>Specialty chemistry, shaped around the well.</h2>${systemsParagraphs.map((paragraph) => `<p>${escape(paragraph)}</p>`).join("")}<h2>Chemistry with a clear purpose.</h2>${catalogueList()}<p>${escape(browseByNeedLead)} ${marketPages.map((page) => `<a href="${page.path}">${escape(page.footerLabel)}</a>`).join(", ")}.</p>`;
   } else if (route.path === "/locations") {
     extra = `<p>${escape(locationsIntro)}</p>${servicePointList()}`;
   } else if (route.path === "/technology") {
@@ -95,6 +111,8 @@ function article(route) {
     extra = `<p>${escape(safetySummary)}</p>`;
   } else if (route.path === "/contact-us") {
     extra = `<p>${escape(contactLead)}</p><p><a href="tel:${SITE.telephone}">(587) 774-2131</a></p><p><a href="mailto:${SITE.email}">${escape(SITE.email)}</a></p><address>${escape(SITE.address.streetAddress)}, ${escape(SITE.address.addressLocality)}, ${escape(SITE.address.addressRegion)} ${escape(SITE.address.postalCode)}</address>`;
+  } else if (marketPageByPath.has(route.path)) {
+    extra = marketBody(marketPageByPath.get(route.path));
   } else if (route.pageType === "Product") {
     extra = productBody(route);
   }
@@ -103,7 +121,7 @@ function article(route) {
 
 function body(route) {
   // Same public copy for every user agent. The module script replaces it once JavaScript runs.
-  return `<div class="seo-prerender"><header><a href="/" aria-label="UniqEnergy home">UniqEnergy Solutions</a><nav aria-label="Primary navigation">${nav}</nav></header><main id="main">${article(route)}</main><footer><address>${escape(SITE.address.streetAddress)}, ${escape(SITE.address.addressLocality)}, ${escape(SITE.address.addressRegion)} ${escape(SITE.address.postalCode)}</address><a href="tel:${SITE.telephone}">(587) 774-2131</a><a href="mailto:${SITE.email}">${escape(SITE.email)}</a></footer></div><script>document.currentScript.previousElementSibling.remove()</script>`;
+  return `<div class="seo-prerender"><header><a href="/" aria-label="UniqEnergy home">UniqEnergy Solutions</a><nav aria-label="Primary navigation">${nav}</nav></header><main id="main">${article(route)}</main><footer><address>${escape(SITE.address.streetAddress)}, ${escape(SITE.address.addressLocality)}, ${escape(SITE.address.addressRegion)} ${escape(SITE.address.postalCode)}</address>${marketPages.map((page) => `<a href="${page.path}">${escape(page.footerLabel)}</a>`).join("")}<a href="tel:${SITE.telephone}">(587) 774-2131</a><a href="mailto:${SITE.email}">${escape(SITE.email)}</a></footer></div><script>document.currentScript.previousElementSibling.remove()</script>`;
 }
 
 function stripManagedHead(html) {

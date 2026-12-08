@@ -28,6 +28,7 @@ import {
   systemsParagraphs,
   systemsSummary,
 } from "./pageCopy";
+import { browseByNeedLead, linkedParts, marketPageByPath, marketPages, marketPaths, type MarketPage } from "./marketPages";
 import { findPublicProduct, publicProductPaths, publicProducts, type PublicProduct } from "./products";
 import { applySeo, faqsFor, seoByPath, type SeoFaq } from "./seo";
 import { mapDirectionsUrl, mapEmbedUrl, servicePoints } from "./servicePoints";
@@ -137,7 +138,7 @@ const publicPages: PublicPage[] = [
   },
 ];
 const publicPaths = new Set(publicPages.map((page) => page.path));
-const allPublicPaths = new Set([...publicPaths, ...publicProductPaths]);
+const allPublicPaths = new Set([...publicPaths, ...publicProductPaths, ...marketPaths]);
 const facts = capabilityFacts;
 const validPath = (value: string) =>
   value === "/" ||
@@ -256,7 +257,7 @@ function Header({
       </a>
       <nav className="nav-pill" aria-label="Primary navigation">
         {primary.map((item) => {
-          const active = path === item.path || (item.path === "/drilling-fluid-systems" && publicProductPaths.has(path));
+          const active = path === item.path || (item.path === "/drilling-fluid-systems" && (publicProductPaths.has(path) || (marketPaths.has(path) && path !== "/us")));
           return (
             <a
               key={item.path}
@@ -503,6 +504,57 @@ function AboutPage({ navigate }: { navigate: (path: string) => void }) {
   );
 }
 
+function ProductCards({ products, navigate }: { products: readonly PublicProduct[]; navigate: (path: string) => void }) {
+  return <>{products.map((product, index) => <Reveal className="system-product-card" key={product.slug}>
+    <RouteLink to={product.path} navigate={navigate}>
+      <div className="system-product-visual"><span>{String(index + 1).padStart(2, "0")}</span><img src={product.image} alt={product.alt} loading="lazy" decoding="async"/></div>
+      <div className="system-product-copy"><small>{product.category}</small><h3>{product.name}</h3><p>{product.teaser}</p><strong>Explore {product.name}<b aria-hidden="true">↗</b></strong></div>
+    </RouteLink>
+  </Reveal>)}</>;
+}
+
+function LinkedText({ text, navigate }: { text: string; navigate: (path: string) => void }) {
+  return <>{linkedParts(text).map((part, index) => part.to ? <RouteLink key={index} to={part.to} navigate={navigate}>{part.text}</RouteLink> : <span key={index}>{part.text}</span>)}</>;
+}
+
+function MarketPageView({ page, navigate }: { page: MarketPage; navigate: (path: string) => void }) {
+  const bySlug = (slug: string) => publicProducts.find((product) => product.slug === slug);
+  const section = (item: MarketPage["sections"][number]) => <section className="systems-intro section-wide" key={item.label}>
+    <Reveal><span className="page-label">{item.label}</span><h2>{item.lead}<br/><em>{item.rest}</em></h2></Reveal>
+    <Reveal>
+      {item.paragraphs.map((paragraph) => <p key={paragraph}><LinkedText text={paragraph} navigate={navigate} /></p>)}
+      {item.cta && <RouteButton to={item.cta.to} navigate={navigate}>{item.cta.label}</RouteButton>}
+    </Reveal>
+  </section>;
+  const catalogueProducts = page.catalogue?.slugs.map(bySlug).filter((product): product is PublicProduct => Boolean(product)) ?? [];
+  return <main id="main" className="standalone-page systems-page market-page">
+    <Breadcrumbs path={page.path} navigate={navigate} />
+    <section className="systems-hero">
+      <div className="systems-backdrop"><img src={page.image} alt={page.alt} fetchPriority="high" decoding="async" /></div>
+      <motion.div className="standalone-copy" initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }}>
+        <span className="eyebrow">{page.eyebrow}</span>
+        <h1>{page.heading.lead}<br/><em>{page.heading.rest}</em></h1>
+        <p>{page.summary}</p>
+      </motion.div>
+    </section>
+    {page.sections.slice(0, page.listingAfter).map(section)}
+    {page.groups && <section className="market-groups section-wide" aria-labelledby="market-groups-title">
+      <Reveal><span className="eyebrow">{page.groups.eyebrow}</span><h2 id="market-groups-title">{page.groups.title}</h2></Reveal>
+      <div>{page.groups.items.map((group) => <Reveal className="market-group" key={group.label}>
+        <small>{group.label}</small>
+        <ul>{group.slugs.map(bySlug).filter((product): product is PublicProduct => Boolean(product)).map((product) => <li key={product.slug}><RouteLink to={product.path} navigate={navigate}>{product.name}</RouteLink> <span>{product.category}</span></li>)}</ul>
+        {group.to && <RouteLink className="market-group-more" to={group.to} navigate={navigate}>{group.toLabel} <b aria-hidden="true">↗</b></RouteLink>}
+      </Reveal>)}</div>
+    </section>}
+    {page.catalogue && <section className="product-catalogue section-wide" aria-labelledby="market-catalogue-title">
+      <Reveal className="product-catalogue-heading"><span className="eyebrow">{page.catalogue.eyebrow}</span><h2 id="market-catalogue-title">{page.catalogue.lead}<br/><em>{page.catalogue.rest}</em></h2></Reveal>
+      <div className="system-products"><ProductCards products={catalogueProducts} navigate={navigate} /></div>
+    </section>}
+    {page.sections.slice(page.listingAfter).map(section)}
+    <Faqs items={faqsFor(seoByPath.get(page.path))} />
+  </main>;
+}
+
 function SystemsPage({ navigate }: { navigate: (path: string) => void }) {
   const page = publicPages[1];
   return (
@@ -529,18 +581,18 @@ function SystemsPage({ navigate }: { navigate: (path: string) => void }) {
             {publicProducts.map((product, index) => <span key={product.slug}>{index > 0 ? "; " : ""}<RouteLink to={product.path} navigate={navigate}>{product.name}</RouteLink> ({product.category.toLowerCase()})</span>)}
             .
           </p>
+          <p>
+            {browseByNeedLead}{" "}
+            {marketPages.map((page, index) => <span key={page.path}>{index > 0 ? ", " : ""}<RouteLink to={page.path} navigate={navigate}>{page.footerLabel}</RouteLink></span>)}
+            .
+          </p>
         </Reveal>
       </section>
       <Faqs items={seoByPath.get("/drilling-fluid-systems")?.faqs} />
       <section className="product-catalogue section-wide" aria-labelledby="product-catalogue-title">
         <Reveal className="product-catalogue-heading"><span className="eyebrow">Product catalogue</span><h2 id="product-catalogue-title">Chemistry with a<br/><em>clear purpose.</em></h2></Reveal>
         <div className="system-products">
-          {publicProducts.map((product, index) => <Reveal className="system-product-card" key={product.slug}>
-            <RouteLink to={product.path} navigate={navigate}>
-              <div className="system-product-visual"><span>{String(index + 1).padStart(2, "0")}</span><img src={product.image} alt={product.alt} loading="lazy" decoding="async"/></div>
-              <div className="system-product-copy"><small>{product.category}</small><h3>{product.name}</h3><p>{product.teaser}</p><strong>Explore {product.name}<b aria-hidden="true">↗</b></strong></div>
-            </RouteLink>
-          </Reveal>)}
+          <ProductCards products={publicProducts} navigate={navigate} />
         </div>
       </section>
     </main>
@@ -556,12 +608,12 @@ function ProductPage({ product, navigate }: { product: PublicProduct; navigate: 
     <section className="product-detail-hero">
       <motion.div className="product-detail-copy" initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }}>
         <RouteLink className="product-back" to="/drilling-fluid-systems" navigate={navigate}>← Fluid Systems</RouteLink>
-        <span className="page-label">{product.category}</span><h1>{product.name}</h1><p>{product.teaser}</p><RouteButton to="/contact-us" navigate={navigate}>Discuss {product.name}</RouteButton>
+        <span className="page-label">{product.category}</span><h1>{product.name}{product.headingSuffix && <span className="product-h1-sub"> {product.headingSuffix}</span>}</h1><p>{product.intro ?? product.teaser}</p><RouteButton to="/contact-us" navigate={navigate}>Discuss {product.name}</RouteButton>
       </motion.div>
       <motion.div className="product-detail-visual" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: .7 }}><div className="product-orbit" aria-hidden="true"/><img src={product.image} alt={product.alt} fetchPriority="high" decoding="async"/></motion.div>
     </section>
     <section className="product-detail-content section-wide">
-      <Reveal><span className="eyebrow">{product.eyebrow}</span><h2>Focused chemistry.<br/><em>Practical performance.</em></h2><p>{product.description}</p></Reveal>
+      <Reveal><span className="eyebrow">{product.eyebrow}</span>{product.detailHeading ? <h2>{product.detailHeading.lead}<br/><em>{product.detailHeading.rest}</em></h2> : <h2>Focused chemistry.<br/><em>Practical performance.</em></h2>}<p>{product.description}</p></Reveal>
       <Reveal className="product-benefits"><small>Designed to help</small>{product.benefits.map((benefit) => <div key={benefit}><i aria-hidden="true"/> <span>{benefit}</span></div>)}<footer><span>Packaging</span><strong>{product.packaging}</strong></footer></Reveal>
     </section>
     <section className="product-related section-wide" aria-labelledby="related-products"><span className="eyebrow">Related chemistry</span><h2 id="related-products">Explore related drilling-fluid products</h2><div>{related.map((item) => <RouteLink key={item.slug} to={item.path} navigate={navigate}><small>{item.category}</small><strong>{item.name}</strong><span>{item.teaser}</span></RouteLink>)}</div></section>
@@ -888,6 +940,8 @@ function PublicRoute({
 }) {
   const product = findPublicProduct(path);
   if (product) return <ProductPage product={product} navigate={navigate} />;
+  const market = marketPageByPath.get(path);
+  if (market) return <MarketPageView page={market} navigate={navigate} />;
   if (path === "/about-us") return <AboutPage navigate={navigate} />;
   if (path === "/drilling-fluid-systems")
     return <SystemsPage navigate={navigate} />;
@@ -919,6 +973,11 @@ function Footer({
           {publicPages.slice(0, 4).map((item) => (
             <RouteLink key={item.path} to={item.path} navigate={navigate}>
               {item.nav}
+            </RouteLink>
+          ))}
+          {marketPages.map((page) => (
+            <RouteLink key={page.path} to={page.path} navigate={navigate}>
+              {page.footerLabel}
             </RouteLink>
           ))}
         </div>

@@ -14,6 +14,10 @@ export type PublicProduct = {
   applications?: readonly string[];
   relatedProducts?: readonly string[];
   faqs?: readonly { question: string; answer: string }[];
+  /** Optional search-intent wording. The H1 reads "{name} {headingSuffix}" and the intro replaces the teaser on the product page. */
+  headingSuffix?: string;
+  intro?: string;
+  detailHeading?: { lead: string; rest: string };
 };
 
 export const publicProducts: readonly PublicProduct[] = [
@@ -116,6 +120,10 @@ export const publicProducts: readonly PublicProduct[] = [
     packaging: "Available in 22.7 kg bags",
     image: "/images/products/unipac-hvd-pallet.webp",
     alt: "Pallet of green and white UniqEnergy UniPAC HVD drilling-fluid additive bags",
+    headingSuffix: "high-viscosity polyanionic cellulose (PAC HV)",
+    intro:
+      "UniPAC HVD is a rapidly hydrating, high-viscosity polyanionic cellulose (PAC), often called PAC HV, that builds rheology and controls filtrate in water-based drilling fluids. UniqEnergy supplies it to operators in Canada and the United States.",
+    detailHeading: { lead: "High-viscosity PAC (PAC HV)", rest: "for rheology and filtrate control." },
   },
   {
     slug: "unipac-lvd",
@@ -136,6 +144,10 @@ export const publicProducts: readonly PublicProduct[] = [
     packaging: "Available in 22.7 kg bags",
     image: "/images/products/unipac-lvd-pallet.webp",
     alt: "Pallet of orange and white UniqEnergy UniPAC LVD drilling-fluid additive bags",
+    headingSuffix: "low-viscosity polyanionic cellulose (PAC LV)",
+    intro:
+      "UniPAC LVD is a rapidly hydrating, low-viscosity polyanionic cellulose (PAC), often called PAC LV, for filtrate control in water-based drilling fluids where added viscosity is undesirable. UniqEnergy supplies it to operators in Canada and the United States.",
+    detailHeading: { lead: "Low-viscosity PAC (PAC LV)", rest: "for filtrate control." },
   },
   {
     slug: "unistop",

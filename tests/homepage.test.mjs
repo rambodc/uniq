@@ -25,7 +25,7 @@ test("public website content and routes remain isolated and unchanged", async ()
 
 test("all public routes have unique prerendered SEO documents", async () => {
   const routes = JSON.parse(await read("src/public/seo-routes.json"));
-  assert.equal(routes.length, 20);
+  assert.equal(routes.length, 23);
   const titles = new Set(), descriptions = new Set();
   for (const route of routes) {
     const file = route.path === "/" ? "dist/index.html" : `dist${route.path}/index.html`;
