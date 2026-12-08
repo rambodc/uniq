@@ -5,6 +5,7 @@
 // stay queued and the page says answers are paused. The bot writes progress and the answer with its wrapper on the box, then
 // calls aerJobEvent so the optional "answer ready" email (a link only, never the answer) goes out from the website sender.
 import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
+import { defineSecret } from "firebase-functions/params";
 import { FieldValue } from "firebase-admin/firestore";
 import { db, callable, requireMiniApp, resendApiKey } from "./core.js";
 import { AER_LIMITS, FINAL_STATUSES, SYSTEM_ID, allowedSources, chatTitle, docId, edmontonDay, limitReason, newNonce, preview, questionText, sameSecret, sortableId, sweepAction, webhookRequest, wellId as validWellId } from "./aer.js";
@@ -32,16 +33,29 @@ async function readSecret(name, token, project) {
   const data = (await response.json())?.payload?.data;
   return data ? Buffer.from(data, "base64").toString("utf8").trim() : null;
 }
+// Bound with defineSecret: the platform injects both values as env vars, so no Secret Manager call happens at run time.
+// AER_WEBHOOK_URL and AER_WEBHOOK_KEY exist in Secret Manager (uniqenergy-de71c) and the runtime service account can read them.
+// If they are ever removed, drop them from aerCallable so deploys still succeed; answers then stay paused.
+const aerWebhookUrl = defineSecret("AER_WEBHOOK_URL");
+const aerWebhookKey = defineSecret("AER_WEBHOOK_KEY");
+const aerCallable = { ...callable, secrets: [...(callable.secrets || []), aerWebhookUrl, aerWebhookKey] };
+const injected = (secret) => { try { return (secret.value() || "").trim(); } catch { return ""; } };
+
 /** { url, key } or null when either secret is missing or unreadable (answers paused). Cached for 5 minutes. Never logged. */
 async function webhookConfig() {
   if (Date.now() - secretCache.at < 300_000) return secretCache.value;
   let value = null;
-  try {
-    const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "uniqenergy-de71c";
-    const token = await metadataToken();
-    const [url, key] = await Promise.all([readSecret("AER_WEBHOOK_URL", token, project), readSecret("AER_WEBHOOK_KEY", token, project)]);
-    value = url && key && /^https:\/\//.test(url) ? { url, key } : null;
-  } catch { value = null; }
+  const envUrl = injected(aerWebhookUrl), envKey = injected(aerWebhookKey);
+  if (envUrl && envKey && /^https:\/\//.test(envUrl)) value = { url: envUrl, key: envKey };
+  if (!value) {
+    // Fallback: read Secret Manager directly with the metadata-server token.
+    try {
+      const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "uniqenergy-de71c";
+      const token = await metadataToken();
+      const [url, key] = await Promise.all([readSecret("AER_WEBHOOK_URL", token, project), readSecret("AER_WEBHOOK_KEY", token, project)]);
+      value = url && key && /^https:\/\//.test(url) ? { url, key } : null;
+    } catch { value = null; }
+  }
   secretCache = { at: Date.now(), value };
   return value;
 }
@@ -76,7 +90,7 @@ async function openJobs(uid) {
 
 /** Status for the AER pages: paused or not, today's usage, limits, the remembered email choice. Also re-sends this person's
  *  queued jobs whose webhook call failed, and fails work stuck for over 30 minutes (there is no scheduled function). */
-export const aerStatus = onCall(callable, async (request) => {
+export const aerStatus = onCall(aerCallable, async (request) => {
   const access = await requireMiniApp(request, "aer");
   const { config, hook, paused } = await pausedState();
   const open = await openJobs(access.uid);
@@ -109,7 +123,7 @@ async function wellContext(access, raw) {
 }
 
 /** Asks a question: { chatId?, text, context?: { type: "well", wellId }, emailOnDone?: boolean }. */
-export const aerAsk = onCall(callable, async (request) => {
+export const aerAsk = onCall(aerCallable, async (request) => {
   const access = await requireMiniApp(request, "aer");
   const text = questionText(request.data?.text);
   const emailOnDone = request.data?.emailOnDone === true;
@@ -172,7 +186,7 @@ export const aerCancel = onCall(callable, async (request) => {
 });
 
 /** Asks again for a failed or cancelled answer (same message, a new nonce). Counts toward the in-flight limit, not the daily one. */
-export const aerRetry = onCall(callable, async (request) => {
+export const aerRetry = onCall(aerCallable, async (request) => {
   const access = await requireMiniApp(request, "aer");
   const { id, job } = await ownJob(access.uid, request.data?.messageId);
   if (!["failed", "cancelled"].includes(job.status)) throw new HttpsError("failed-precondition", "Only a failed or stopped answer can be retried.");
