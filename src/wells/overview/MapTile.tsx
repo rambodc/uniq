@@ -34,7 +34,7 @@ export default function MapTile({ lat, lon, legs, label }: { lat: number | null;
   return <div className="wo-maptile">
     <div ref={box} className="wo-map" aria-label={`Satellite map of ${label}`} role="img" />
     {failed && <p className="wo-map-fail">Map could not load.</p>}
-    <a className="wo-map-open" href={`https://www.google.com/maps?q=${lat},${lon}`} target="_blank" rel="noreferrer">Open map ↗</a>
+    <a className="wo-map-hit" href={`https://www.google.com/maps?q=${lat},${lon}`} target="_blank" rel="noreferrer" aria-label={`Open ${label} in Google Maps (new tab)`} title="Open in Google Maps" />
     <div className="wo-map-cap"><b>{label}</b><span>{(lat as number).toFixed(5)}, {(lon as number).toFixed(5)}</span></div>
   </div>;
 }

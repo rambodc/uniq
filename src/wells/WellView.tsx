@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
-import { ExternalLink, Files, FileText, Image, RefreshCw, Sparkles, Ticket } from "lucide-react";
+import { Files, FileText, Image, RefreshCw, Sparkles, Ticket } from "lucide-react";
 import { messageOf, requestWellDetail } from "../core/api";
 import { asList, dayLabel, grouped, loadGroup, loadIndex, loadWell, nearestOurs, prettyEmail, watchRequest, whenLabel, type DetailRequest, type DocMap, type WellRow } from "./data";
 import { WellsPage } from "./chrome";
@@ -71,11 +71,7 @@ export default function WellView() {
   if (rows && !row && well === null) return <WellsPage title="Well" backTo="/wells"><p className="portal-empty">That well is not in the list.</p></WellsPage>;
   const name = row?.name || String(well?.name || "Well");
   return <WellsPage title={name} eyebrow="Wells · Well" backTo="/wells">
-    <p className="wx-sub">{row && <StatusPill status={row.status} />} {[row?.lsd, (row?.licence || well?.license) ? `Licence ${row?.licence || well?.license}` : "", row?.operator, [row?.contractor, row?.rig && `Rig ${row.rig}`].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}{version ? ` · details synced ${whenLabel(version)}` : ""}</p>
-    <div className="wx-actions">
-      <button className="wx-btn" type="button" onClick={refresh} disabled={busy} aria-busy={busy}><RefreshCw size={18} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh this well"}</button>
-      {row?.lat != null && row?.lon != null && <a className="wx-btn" href={`https://www.google.com/maps?q=${row.lat},${row.lon}`} target="_blank" rel="noreferrer"><ExternalLink size={18} aria-hidden="true" /> Map</a>}
-    </div>
+    <p className="wx-sub">{row && <StatusPill status={row.status} />} {[row?.lsd, (row?.licence || well?.license) ? `Licence ${row?.licence || well?.license}` : "", row?.operator, [row?.contractor, row?.rig && `Rig ${row.rig}`].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}{version ? ` · details synced ${whenLabel(version)}` : ""} <button className={`wx-refresh${busy ? " busy" : ""}`} type="button" onClick={refresh} disabled={busy} aria-busy={busy} aria-label={busy ? "Refreshing this well…" : "Refresh this well"} title={busy ? "Refreshing this well…" : "Refresh this well"}><RefreshCw size={15} aria-hidden="true" /></button></p>
     {askError && <p className="portal-empty" role="alert">{askError}</p>}
     {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
     <TopRow row={row} well={well} model={model} />
