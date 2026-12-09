@@ -1,7 +1,9 @@
 // AER answers: the site asks the xAI Grok API directly. Grok may call read-only, parameterized BigQuery queries against
 // the public AER / Petrinex copy (Alberta and Saskatchewan) in uniqenergy-de71c.aer and, for people with the Wells mini app,
 // our mud man app data in uniqenergy-de71c.wells. It hands back its answer as blocks the AER pages show (text, table,
-// file, image, sources) plus files built from query results (CSV, Excel, PDF, chart and map PNGs, existing report PDFs).
+// file, image, sources) plus files: documents Grok designs itself in HTML/CSS (create_document -> PDF, PNG, JPG, HTML,
+// rendered by the sandboxed aerRender function), maps on OpenStreetMap tiles (render_map), and CSV, styled Excel, quick
+// chart PNGs and existing report PDFs built from query results. The old fixed PDF template is only a fallback.
 // Pure logic with injected fetch, token getter and storage so tests never touch the network.
 // Guards: every query is dry-run first and must be one SELECT that reads only the allowed datasets, under a bytes cap; the
 // real run sets maximumBytesBilled too. Tool rounds, calls per round, rows returned and the total bytes per answer are capped.
@@ -9,6 +11,8 @@
 // No prices or dollar figures in any block (same checks the AER bot wrapper used).
 import { AER_TABLES, WELLS_TABLES } from "./aer-schema.js";
 import { CONTENT_TYPES, buildPdf, buildXlsx, chartSvg, mapSvg, svgToPng } from "./aer-files.js";
+import { BRAND, assetList, inlineAssets } from "./aer-assets.js";
+import { BASEMAPS, SHAPES, layerPoints, mapSpec, renderOsmMap } from "./aer-maps.js";
 
 export const AER_MODEL = "grok-4.3";
 export const CHAT_URL = "https://api.x.ai/v1/chat/completions";
@@ -18,7 +22,7 @@ export const DATASETS = Object.freeze({ public: ["aer"], withWells: ["aer", "wel
 export const datasetsFor = (allowedSources = []) => (allowedSources.includes("wells") ? [...DATASETS.withWells] : [...DATASETS.public]);
 export const ANSWER_LIMITS = Object.freeze({
   maxRounds: 10, maxCallsPerRound: 4, maxQueryBytes: 3e9, maxAnswerBytes: 20e9, toolRows: 200, toolChars: 40_000,
-  csvRows: 20_000, csvBytes: 20 * 1024 * 1024, files: 6, reportPdfs: 5, fileBytes: 20 * 1024 * 1024, mapPoints: 60, chartRows: 2000, tableRows: 500, blocks: 30, grokTimeoutMs: 150_000, queryTimeoutMs: 90_000, deadlineMs: 8 * 60_000,
+  csvRows: 20_000, csvBytes: 20 * 1024 * 1024, files: 8, documents: 4, maps: 4, reviews: 2, previewPages: 4, docDataRows: 2000, docHtmlBytes: 6 * 1024 * 1024, reportPdfs: 5, fileBytes: 20 * 1024 * 1024, mapPoints: 300, chartRows: 2000, tableRows: 500, blocks: 30, grokTimeoutMs: 240_000, queryTimeoutMs: 90_000, deadlineMs: 8 * 60_000,
 });
 
 const MONEY_KEY = /price|cost|invoice|^gst$|^pst$|^hst$|sale|amount|pricelist|accounting|discount|revenue|dollar|\$/i;
@@ -156,7 +160,7 @@ export function systemPrompt(today, { wells = false } = {}) {
     "- AER tables (aer_*) and petrinex_* tables without _sk_ are Alberta. petrinex_sk_well_infrastructure, petrinex_sk_volumetrics and v_sk_well_production_monthly are Saskatchewan (same columns as the Alberta tables). Never match an SK well to an Alberta record by licence number: licence numbers repeat across provinces. Match on uwi_key.",
     "- licence_number in Alberta is a 7-digit string with leading zeros (e.g. '0523664'); it joins AER and Petrinex Alberta tables. uwi_key is 'EE/LL-SS-TTT-RRWM/E' (location exception, LSD-section-township-range W meridian, event sequence as an integer), e.g. '00/04-02-057-04W4/0' for UWI 100/04-02-057-04W4/00. For horizontal wells Petrinex keys the well by its bottom-hole location, so a pad's surface LSD may not match; then search nearby by location and by licensee.",
     "- Monthly production per well: v_well_production_monthly (Alberta) and v_sk_well_production_monthly (Saskatchewan): oil_m3, gas_e3m3, water_m3, cond_m3, hours_on; production_month is the first day of the month; join on uwi_key. Raw rows are in petrinex_volumetrics / petrinex_sk_volumetrics (partitioned by production_month; always filter production_month). Data covers 2024-01 to the latest published month; check MAX(production_month) when 'latest' or 'past year' matters.",
-    "- Locations: Alberta surface holes have exact coordinates in aer_st37_surface_hole (sh_actual_latitude/longitude by licence_number). v_well_locations_approx gives lat_approx/lon_approx for every Alberta and Saskatchewan well from its legal location (accurate to roughly 0.1-0.5 km; say 'approximate'). Use ST_DISTANCE(ST_GEOGPOINT(lon, lat), ST_GEOGPOINT(lon2, lat2)) for metres. For 'closest' or 'nearby' wells: count distinct wells (well_id or licence), exclude the target itself, prefer exact coordinates when they exist, and say which locations you used. petrinex well infrastructure tables have several rows per well (one per facility link); use DISTINCT or QUALIFY.",
+    "- Locations: Alberta surface holes have exact coordinates in aer_st37_surface_hole (sh_actual_latitude/longitude by licence_number). v_well_locations_approx gives lat_approx/lon_approx for every Alberta and Saskatchewan well from its legal location (accurate to roughly 0.1-0.5 km; say 'approximate'). New licences (aer_st1_licences) are often not in ST37 or Petrinex yet: v_licence_locations_approx gives lat_approx/lon_approx for every ST1 licence from the legal location in its UWI (for horizontal wells usually the bottom hole; say 'approximate'). Use ST_DISTANCE(ST_GEOGPOINT(lon, lat), ST_GEOGPOINT(lon2, lat2)) for metres. For 'closest' or 'nearby' wells: count distinct wells (well_id or licence), exclude the target itself, prefer exact coordinates when they exist, and say which locations you used. petrinex well infrastructure tables have several rows per well (one per facility link); use DISTINCT or QUALIFY.",
     "- Saskatchewan infrastructure has no well names (well_name is empty); label SK wells by uwi_key and licensee. Horizontal SK wells are often listed under their bottom-hole location, so a new pad's own wells may not be in the public data yet; say so when the target is missing.",
     "- Well names, status, licensee, spud and drill dates: petrinex_well_infrastructure / petrinex_sk_well_infrastructure, petrinex_well_licence, aer_st37_*. Recent Alberta licences: aer_st1_licences; spuds: aer_st49_spuds. _load_log shows when each table was last loaded.",
   );
@@ -180,7 +184,18 @@ export function systemPrompt(today, { wells = false } = {}) {
     "- When done, call final_answer exactly once. Lead with a direct answer in plain sentences (no markdown, no ** bold, no bullet lists). Add tables for comparisons (at most 500 rows each, every row the same length as columns, numbers as numbers, readable column names with units). Add sources naming the tables used and how current they are.",
     "- Never write tables as comma-separated or pipe-separated lines inside text. Put every list or comparison in final_answer.tables so it shows as a real table.",
     "- Never say a file (PDF, Excel, CSV, chart, map) is ready, attached or included unless you put it in final_answer.files in this same final_answer. The server builds the file; if it is not in files, it does not exist. If the person asks for a file, include it in files.",
-    "- Files (final_answer.files, at most 6): each is built by the server from a SELECT you give, so numbers come from the data. kind csv (sql) or xlsx (sheets: [{name, sql}]) when a file, spreadsheet or Excel is asked for or the data is long; chart (sql + chart {type line|bar, x, y:[columns]} or {type, x, series_by, value}) for trends; map (sql returning label (the well name, or uwi_key when there is no name), lat, lon, role 'target'|'app'|'public', approx bool (true for v_well_locations_approx), read from the tables, never typed-in coordinates; include the target and the wells you list) when a map, image, picture or 'what is around' view is asked for; pdf when a report or PDF is asked for (it contains your text, tables and any chart/map in this answer); report_pdf (well_id, doc_key from wells.documents) to return an existing report PDF or photo. Mention the files briefly in the text.",
+    "- Files in final_answer.files (at most 8 files per answer in all) are built by the server from a SELECT you give, so numbers come from the data: kind csv (sql), xlsx (sheets: [{name, sql, style}]; style is yours to choose: header_fill, header_font_color, font, font_size, column_widths, zebra_fill, number_formats {column: excel format}, freeze_header, autofilter, title (a title row above the header), title_fill, title_font_color, tab_color) when a spreadsheet, Excel or long data is asked for; chart (sql + chart {type line|bar, x, y:[columns]} or {type, x, series_by, value}) for a quick plain chart image; report_pdf (well_id, doc_key from wells.documents) to return an existing report PDF or photo. Never put pdf or map in files: PDFs, reports and designed images come from create_document, maps from render_map.",
+    "Documents you design (create_document):",
+    "- Any PDF, report, summary sheet, one-pager, letter, poster or styled image is made with create_document: you write one complete HTML document (<!doctype html>, CSS in <style>) and the server prints it with Chromium. You have full design control and no fixed template: layout, colours, fonts (web fonts from fonts.googleapis.com, or Arial/Helvetica/Open Sans/DejaVu Sans), cover pages, headers and footers, page size and orientation (CSS @page { size: Letter portrait; margin: 0.6in }), page breaks (break-before: page), page numbers (@page { @bottom-right { content: 'Page ' counter(page) ' of ' counter(pages); } }), full-bleed backgrounds (@page margin 0 with your own padding; backgrounds print), tables, callouts, and charts as inline SVG or a chart library loaded from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com (turn animations off).",
+    "- Design like a professional report designer: clear hierarchy, consistent spacing and colour, a strong cover when asked, readable tables (header row, zebra rows, units in headers, numbers right-aligned, thead repeats across pages), short captions, sources in a footer or end note. Follow the person's requested style exactly (theme colours, light or dark, fonts, logos, tone, layout); when they ask for a style, make it clearly visible (cover, headers, table headers, accents), and never fall back to a plain default look. For 'our theme' or 'our brand' use the " + BRAND,
+    "- Aim for the quality of a polished consulting or investor report, in whatever style the person wants. Techniques that work well in this renderer: a full-bleed cover on its own named page (@page cover { margin: 0 } and .cover { page: cover; box-sizing: border-box; height: 11in; overflow: hidden; break-after: page } for Letter, with padding inside it and no margin on html or body, so it fills exactly one page and nothing spills onto the next) with the logo, title, subtitle, date and one or two headline figures; running headers and footers with @page margin boxes (title, small logo mark via a background image is not possible there, so use text) and page numbers; a short summary with key-figure cards before the detail; a cohesive palette of two or three colours with tints; a modern web font (e.g. Inter, Montserrat, Source Sans 3, Lato); tables that show the columns that matter (about 7 or fewer on a portrait page; put wider tables on a landscape named page, @page wide { size: Letter landscape }), 9-10 pt, white-space: nowrap for codes, dates and numbers, zebra rows, thead repeating; maps and charts full width with captions; sources and data notes at the end. Check widths add up so nothing overflows the page.",
+    "- Images: <img src=\"asset://NAME\"> for our logos (pick the version that suits the background); <img src=\"aer-file://FILE\"> for a map or image made earlier in this answer (e.g. aer-file://wells_map.png). Nothing else outside the page loads: no fetch, no iframes, no images from the web. Available logos:",
+    ...assetList().map((a) => `  - ${a}`),
+    "- Data: write the numbers from your run_sql results into the HTML, or pass data: [{name, sql, params}] and read window.AER_DATA[name] = {columns, rows} in a script to build long tables or charts from the real rows (up to 2000 rows each). Never invent or round away numbers. A script that draws after load should set window.AER_READY = false at the start and true when done (10 s limit).",
+    "- formats: pdf (default); png or jpg for an image of the page (image.width in px, e.g. 1200; good for an infographic or a styled chart shown inline); html for the source file. The files are attached automatically: do not list them in final_answer.files, just mention them in the text. If create_document returns an error, fix the HTML and call it again.",
+    "Maps (render_map):",
+    "- For any map, call render_map: points on real OpenStreetMap tiles with a scale bar and the OpenStreetMap attribution. Each layer is a SELECT returning lat, lon and a label column (optionally per-row color, size, shape, approx) read from the tables, never typed-in coordinates. Put the target well in its own layer with role 'target'. Style is yours: layer colours, shapes (" + SHAPES.join(", ") + "), sizes, outlines, label styles (box, halo, plain), basemap (" + BASEMAPS.join(", ") + "), tint, title bar colours, distance rings, lines to the target, legend position, width and height. Match the person's theme. The map PNG shows in the chat; when a document needs the map, call render_map first (its own round, before create_document), then use <img src=\"aer-file://NAME.png\"> in create_document.",
+    "- Documents and maps never contain prices or dollar figures.",
     "- If the data does not have something, say so plainly instead of guessing.",
   );
   return lines.join("\n");
@@ -188,12 +203,44 @@ export function systemPrompt(today, { wells = false } = {}) {
 
 const str = (description) => ({ type: "string", description });
 const paramList = { type: "array", description: "Named query parameters", items: { type: "object", additionalProperties: false, required: ["name", "value"], properties: { name: str("Parameter name without @"), type: str("STRING, INT64, FLOAT64, BOOL, DATE or TIMESTAMP (default STRING)"), value: { description: "Value, or a list of values for an ARRAY parameter" } } } };
-export const FILE_KINDS = ["csv", "xlsx", "chart", "map", "pdf", "report_pdf"];
+export const FILE_KINDS = ["csv", "xlsx", "chart", "report_pdf"];
+/** Kinds the server can build: Grok's kinds plus the fallback PDF (old fixed template) and the old plain map. */
+const BUILD_KINDS = [...FILE_KINDS, "pdf", "map"];
+const XLSX_STYLE = { type: "object", description: "Your styling for this sheet", properties: {
+  header_fill: str("Header row background, e.g. #0B6E2E"), header_font_color: str("Header text colour"), header_bold: { type: "boolean" }, font: str("Font name, e.g. Calibri, Arial"), font_size: { type: "number" },
+  column_widths: { description: "Widths in characters: a list in column order, or {column: width}" }, zebra_fill: str("Fill for every other data row"), number_formats: { type: "object", description: "{column: Excel number format, e.g. '#,##0.0'}" },
+  freeze_header: { type: "boolean" }, autofilter: { type: "boolean" }, title: str("Optional title row above the header"), title_fill: str("Title row background"), title_font_color: str("Title text colour"), tab_color: str("Sheet tab colour"), border_color: str("Thin cell border colour"),
+} };
+const LAYER = { type: "object", required: ["sql"], properties: {
+  name: str("Legend name, e.g. 'Target pad' or 'Nearest AER wells'"), role: { type: "string", enum: ["target", "points"], description: "target for the well the map is about" },
+  sql: str("SELECT returning lat, lon, a label column, and optionally color, size, shape, approx per row"), params: paramList, label_column: str("Label column (default label)"),
+  color: str("Marker fill (CSS colour)"), outline: str("Marker outline colour"), outline_width: { type: "number" }, size: { type: "number", description: "Marker size px (4-60)" }, shape: { type: "string", enum: SHAPES }, opacity: { type: "number" },
+  labels: { type: "boolean" }, label_size: { type: "number" }, label_color: str("Label text colour"), label_style: { type: "string", enum: ["box", "halo", "plain"] }, label_halo: str("Halo colour"), label_background: str("Label box fill"), label_border: str("Label box border"), label_bold: { type: "boolean" }, legend: { type: "boolean" },
+} };
 export const TOOLS = [
   { type: "function", function: { name: "run_sql", description: "Run one read-only GoogleSQL SELECT. Returns columns, up to 200 rows, totalRows and GB scanned.", parameters: { type: "object", additionalProperties: false, required: ["purpose", "sql"], properties: {
     purpose: str("Short progress label shown to the person, e.g. 'Finding wells near 4-2-57-4' (under 80 characters)"),
     sql: str("One SELECT statement. Use @name for parameters."),
     params: paramList,
+  } } } },
+  { type: "function", function: { name: "render_map", description: "Draw wells on real OpenStreetMap tiles with your own styling. Returns the PNG file name (shown in the chat, attached automatically) to embed in documents as aer-file://NAME.", parameters: { type: "object", required: ["name", "layers"], properties: {
+    name: str("File name without extension, e.g. srlmeota_closest_wells_map"), title: str("Title in the map's title bar (omit for no title bar, e.g. when the document has its own heading)"), subtitle: str("Subtitle under the title"), note: str("Short note shown with the file in the chat"),
+    layers: { type: "array", items: LAYER, description: "1-8 layers drawn in order; the target layer on top" },
+    width: { type: "number", description: "px, 300-2400 (default 1400)" }, height: { type: "number", description: "px, 300-2400 (default 1000)" },
+    basemap: { type: "string", enum: BASEMAPS }, tint: { type: "object", properties: { color: str("CSS colour"), opacity: { type: "number" } } },
+    title_bar: { type: "object", properties: { background: str("CSS colour"), color: str("Text colour"), opacity: { type: "number" }, title_size: { type: "number" }, subtitle_size: { type: "number" } } },
+    rings: { type: "object", properties: { km: { type: "array", items: { type: "number" } }, color: str("CSS colour"), width: { type: "number" }, dashed: { type: "boolean" } }, description: "Distance rings around the target" },
+    connect_to_target: { type: "object", properties: { color: str("CSS colour"), width: { type: "number" }, dashed: { type: "boolean" } }, description: "Lines from the target to every other point" },
+    legend: { type: "boolean" }, legend_position: { type: "string", enum: ["top-left", "top-right", "bottom-left", "bottom-right"] }, north_arrow: { type: "boolean" },
+    zoom: { type: "number", description: "OSM zoom 2-17 (default: fit every point)" }, extent_km: { type: "number", description: "Show at least this radius around the target" }, center_on: { type: "string", enum: ["target", "fit"] }, padding: { type: "number" },
+  } } } },
+  { type: "function", function: { name: "create_document", description: "Render a document you design in HTML/CSS to PDF (and/or PNG, JPG, HTML). Full design control. Returns the file names; files are attached automatically.", parameters: { type: "object", required: ["name", "html"], properties: {
+    name: str("File name without extension, e.g. alberta_recent_licences_report"), title: str("Document title"), note: str("Short note shown with the file in the chat"),
+    html: str("One complete HTML document with its CSS. Use asset://NAME for logos and aer-file://FILE for maps or images made in this answer."),
+    formats: { type: "array", items: { type: "string", enum: ["pdf", "png", "jpg", "html"] }, description: "Default [pdf]" },
+    data: { type: "array", description: "Optional rows for scripts: window.AER_DATA[name] = {columns, rows}", items: { type: "object", required: ["name", "sql"], properties: { name: str("Key in AER_DATA"), sql: str("SELECT"), params: paramList } } },
+    pdf: { type: "object", properties: { format: str("Letter (default), Legal, Tabloid, A4, A3... used when the CSS has no @page size"), landscape: { type: "boolean" } } },
+    image: { type: "object", properties: { width: { type: "number", description: "Viewport width px for png/jpg (320-2400, default 1240)" }, height: { type: "number", description: "Fixed height px; omit for the full page" }, scale: { type: "number", enum: [1, 1.5, 2] }, media: { type: "string", enum: ["screen", "print"] }, quality: { type: "number" } } },
   } } } },
   { type: "function", function: { name: "final_answer", description: "Give the final answer (or a refusal). Call once, at the end.", parameters: { type: "object", additionalProperties: false, properties: {
     text: str("The answer in plain sentences. Required unless refuse is set."),
@@ -205,7 +252,7 @@ export const TOOLS = [
       note: str("Short note shown with the file"),
       sql: str("SELECT that produces the rows (csv, chart, map)"),
       params: paramList,
-      sheets: { type: "array", description: "xlsx sheets", items: { type: "object", additionalProperties: false, required: ["name", "sql"], properties: { name: str("Sheet name"), sql: str("SELECT for this sheet"), params: paramList } } },
+      sheets: { type: "array", description: "xlsx sheets", items: { type: "object", additionalProperties: false, required: ["name", "sql"], properties: { name: str("Sheet name"), sql: str("SELECT for this sheet"), params: paramList, style: XLSX_STYLE } } },
       chart: { type: "object", additionalProperties: false, properties: { type: { type: "string", enum: ["line", "bar"] }, x: str("Column for the x axis"), y: { type: "array", items: { type: "string" }, description: "Value columns, one line or bar series each" }, series_by: str("Column whose values become series (long format)"), value: str("Value column when series_by is used"), y_label: str("Y axis label with unit") } },
       well_id: str("report_pdf: the app well_id"),
       doc_key: str("report_pdf: the doc_key from wells.documents"),
@@ -222,10 +269,18 @@ function cleanCell(value) {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return String(value).slice(0, 500);
 }
+const TABLE_NAMES = [...AER_TABLES, ...WELLS_TABLES].map((t) => String(t).match(/^[a-z_0-9]+/)?.[0]).filter((t) => t && !t.startsWith("_"));
+/** True when a SELECT reads at least one real table (so map points come from data, not typed-in coordinates). */
+export function readsTable(sql) {
+  const q = String(sql || "").toLowerCase();
+  return TABLE_NAMES.some((t) => new RegExp(`\\bfrom\\s+[\\s\\S]*?\\b${t}\\b`).test(q) || new RegExp(`\\bjoin\\s+[\\s\\S]*?\\b${t}\\b`).test(q));
+}
+
 /** Turns final_answer args into AER blocks (without the file block). Throws AnswerError("rejected") with the reason for the model. */
 export function answerBlocks(args, limits = ANSWER_LIMITS) {
   const blocks = [];
-  const text = String(args?.text || "").trim();
+  // aer-file:// references only work inside create_document; the files show on their own in the chat.
+  const text = String(args?.text || "").replace(/\s*<?aer-file:\/\/[^\s<>"')]+>?/g, "").trim();
   if (!text) throw new AnswerError("rejected", "text is required.");
   if (hasMoney(text)) throw new AnswerError("rejected", "The text has a dollar figure; AER never shows prices. Remove it.");
   blocks.push({ type: "text", text: text.slice(0, 20_000) });
@@ -313,7 +368,7 @@ export function mapPoints(data, max = ANSWER_LIMITS.mapPoints, approxSource = fa
  */
 export async function buildFiles(specs, deps, limits = ANSWER_LIMITS) {
   const { bigQuery, saveFile, fetchDocument, answer = {} } = deps;
-  const list = (Array.isArray(specs) ? specs : []).filter((f) => FILE_KINDS.includes(f?.kind));
+  const list = (Array.isArray(specs) ? specs : []).filter((f) => BUILD_KINDS.includes(f?.kind));
   if (list.length > limits.files) throw new AnswerError("rejected", `At most ${limits.files} files per answer.`);
   if (list.filter((f) => f.kind === "report_pdf").length > limits.reportPdfs) throw new AnswerError("rejected", `At most ${limits.reportPdfs} report PDFs per answer.`);
   if (list.length && !saveFile) throw new AnswerError("rejected", "Files are not available here; answer without files.");
@@ -344,7 +399,7 @@ export async function buildFiles(specs, deps, limits = ANSWER_LIMITS) {
       const sheets = Array.isArray(f.sheets) && f.sheets.length ? f.sheets : f.sql ? [{ name: "Data", sql: f.sql, params: f.params }] : [];
       if (!sheets.length || sheets.length > 10) throw new AnswerError("rejected", "An xlsx needs 1 to 10 sheets, each with a SELECT.");
       const out = [];
-      for (const s of sheets) { const data = await query(s.sql, s.params, limits.csvRows); noMoneyColumns(data, "spreadsheet"); out.push({ name: safeTitle(s.name, "Data"), columns: data.columns, rows: data.rows }); }
+      for (const s of sheets) { const data = await query(s.sql, s.params, limits.csvRows); noMoneyColumns(data, "spreadsheet"); out.push({ name: safeTitle(s.name, "Data"), columns: data.columns, rows: data.rows, style: s.style && typeof s.style === "object" ? s.style : null }); }
       const buffer = await buildXlsx(out);
       if (buffer.length > limits.fileBytes) throw new AnswerError("rejected", "The spreadsheet is over 20 MB; narrow it.");
       const name = unique(fileName(f.name, "xlsx"));
@@ -537,7 +592,7 @@ export function xmlToolCalls(text) {
  * Returns { kind: "done", blocks, preview } or { kind: "refused", reason }. Throws AnswerError on failure.
  */
 export async function runAnswer(deps, limits = ANSWER_LIMITS) {
-  const { apiKey, fetchImpl, bigQuery, question, history = [], context, today, onStep = async () => {}, isOpen = async () => true, saveFile, fetchDocument, wells = false, model = AER_MODEL } = deps;
+  const { apiKey, fetchImpl, bigQuery, question, history = [], context, today, onStep = async () => {}, isOpen = async () => true, saveFile, fetchDocument, render, getTile, wells = false, model = AER_MODEL } = deps;
   const clock = deps.now || Date.now;
   const started = clock();
   const steps = [{ label: "Reading the question", state: "now" }];
@@ -554,6 +609,128 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
   let fileNudges = 0;
   const asked = requestedFileKinds(question);
   const queryLog = []; // successful run_sql results, newest last, for files built from the data
+  // Files made by render_map and create_document during the answer: chat blocks, their kinds, and the bytes of images
+  // (so a document can embed a map made earlier as aer-file://NAME).
+  const toolFiles = [];
+  const toolKinds = new Map();
+  const made = new Map();
+  const toolNames = new Set();
+  const toolName = (name) => { let n = name; let k = 2; while (toolNames.has(n)) n = name.replace(/(\.[a-z]+)$/, `_${k++}$1`); toolNames.add(n); return n; };
+  let documents = 0, maps = 0, reviews = 0, reviewOpen = false;
+  let pendingReview = null; // { name, images } from the last create_document, shown to Grok after this round's tool results
+  const docFiles = new Map(); // document base name -> file names, so a corrected document replaces the earlier one
+  const rejected = (message) => new AnswerError("rejected", message);
+  const toolQuery = async (sql, params, maxRows, what) => {
+    if (!sql) throw rejected(`Each ${what} SELECT needs sql.`);
+    if (bytes > limits.maxAnswerBytes) throw rejected("This answer has used its query budget.");
+    const data = await bigQuery.query(String(sql), params, { maxRows });
+    bytes += data.bytes; queries++;
+    noMoneyColumns(data, what);
+    if (data.rows.some((r) => r.some((c) => hasMoney(c)))) throw rejected(`The ${what} rows have a dollar figure; AER never shows prices.`);
+    return data;
+  };
+  const textOf = (v) => [v?.title, v?.subtitle, v?.note, ...(Array.isArray(v?.layers) ? v.layers.map((l) => l?.name) : [])].filter(Boolean).map(String);
+
+  async function renderMapTool(args) {
+    if (!getTile || !saveFile) throw rejected("Maps are not available here; answer without a map.");
+    if (maps >= limits.maps) throw rejected(`At most ${limits.maps} maps per answer.`);
+    if (toolFiles.length >= limits.files) throw rejected(`At most ${limits.files} files per answer.`);
+    if (textOf(args).some((t) => hasMoney(t) || moneyKey(t))) throw rejected("The map text has a dollar figure or pricing word; remove it.");
+    const layersIn = (Array.isArray(args.layers) ? args.layers : []).filter((l) => l && typeof l === "object").slice(0, 8);
+    if (!layersIn.length) throw rejected("render_map needs layers, each with a SELECT returning lat, lon and label.");
+    let room = limits.mapPoints;
+    const layers = [];
+    for (const l of layersIn) {
+      if (room <= 0) break;
+      if (!readsTable(l.sql)) throw rejected("Each map layer must SELECT its lat and lon from a table (e.g. v_well_locations_approx, v_licence_locations_approx, aer_licence_list or wells.v_well_links, filtered by uwi_key, licence_number or well_id), not typed-in coordinates.");
+      const data = await toolQuery(l.sql, l.params, room, "map layer");
+      let points;
+      try { points = layerPoints(data, l.label_column, room); } catch (error) { throw rejected(error.message); }
+      room -= points.length;
+      if (points.length) layers.push({ layer: l, points });
+    }
+    if (!layers.length) throw rejected("The map SELECTs returned no rows with lat and lon.");
+    let out;
+    try { out = await renderOsmMap(mapSpec(args, layers), getTile); } catch (error) { throw rejected(`The map could not be drawn: ${error.message}`); }
+    maps++;
+    const name = toolName(fileName(args.name, "png", "wells_map"));
+    const saved = await saveFile(name, out.png, CONTENT_TYPES.png);
+    made.set(name, { buffer: out.png, contentType: "image/png" });
+    const note = safeNote(args.note);
+    toolFiles.push({ type: "image", name, path: saved.path, size: saved.size, contentType: "image/png", alt: safeTitle(args.title, "Wells map"), ...(note ? { note } : {}) });
+    toolKinds.set(name, "map");
+    return { ok: true, file: name, embed: `aer-file://${name}`, attached: "The PNG is attached to the answer automatically.", zoom: out.zoom, points: out.points, ...(out.failedTiles ? { warning: `${out.failedTiles} of ${out.tiles} map tiles failed to load.` } : {}) };
+  }
+
+  async function createDocumentTool(args) {
+    if (!render || !saveFile) throw rejected("Documents are not available here; answer without one.");
+    if (documents >= limits.documents) throw rejected(`At most ${limits.documents} create_document calls per answer.`);
+    let html = typeof args.html === "string" ? args.html : "";
+    if (!html.trim()) throw rejected("create_document needs html: one complete HTML document.");
+    if (Buffer.byteLength(html) > limits.docHtmlBytes) throw rejected("The HTML is too large; use data: [{name, sql}] for long tables instead of writing every row.");
+    if (textOf(args).some((t) => hasMoney(t))) throw rejected("The document title or note has a dollar figure; remove it.");
+    const formats = [...new Set((Array.isArray(args.formats) && args.formats.length ? args.formats : ["pdf"]).map((f) => String(f).toLowerCase().replace("jpeg", "jpg")))].filter((f) => ["pdf", "png", "jpg", "html"].includes(f));
+    if (!formats.length) throw rejected("formats must be pdf, png, jpg or html.");
+    if (toolFiles.length + formats.length > limits.files) throw rejected(`At most ${limits.files} files per answer.`);
+    const data = {};
+    for (const d of (Array.isArray(args.data) ? args.data : []).slice(0, 8)) {
+      const key = String(d?.name || "").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 40) || `data${Object.keys(data).length + 1}`;
+      const rows = await toolQuery(d.sql, d.params, limits.docDataRows, "document data");
+      data[key] = { columns: rows.columns, rows: rows.rows, totalRows: rows.totalRows };
+    }
+    if (Object.keys(data).length) {
+      const script = `<script>window.AER_DATA = ${JSON.stringify(data).replace(/</g, "\\u003c")};</script>`;
+      html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + script) : script + html;
+    }
+    const inlined = inlineAssets(html, made);
+    if (inlined.missing.length) throw rejected(`Unknown image reference${inlined.missing.length > 1 ? "s" : ""} ${inlined.missing.slice(0, 5).join(", ")}. Logos: ${assetList().map((a) => a.split(" ")[0]).join(", ")}. Files made in this answer: ${[...made.keys()].map((n) => `aer-file://${n}`).join(", ") || "none yet (call render_map first)"}.`);
+    const visible = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ");
+    if (hasMoney(visible)) throw rejected("The document text has a dollar figure; AER never shows prices. Remove it.");
+    const renderFormats = formats.filter((f) => f !== "html");
+    const wantReview = reviews < limits.reviews && formats.includes("pdf");
+    const out = await render({ html: inlined.html, formats: renderFormats.length ? renderFormats : ["text"], pdf: args.pdf || {}, image: args.image || {}, previews: wantReview ? limits.previewPages : 0 });
+    if (hasMoney(out.text)) throw rejected("The rendered document shows a dollar figure; AER never shows prices. Remove it.");
+    documents++;
+    const base = fileName(args.name, "pdf", "aer_document").replace(/\.pdf$/, "");
+    // Same name again = a corrected version: it replaces the earlier files instead of adding more.
+    for (const old of docFiles.get(base) || []) {
+      const i = toolFiles.findIndex((b) => b.name === old);
+      if (i >= 0) toolFiles.splice(i, 1);
+      toolKinds.delete(old); made.delete(old); toolNames.delete(old);
+    }
+    docFiles.set(base, []);
+    const note = safeNote(args.note);
+    const files = [];
+    for (const f of formats) {
+      const name = toolName(`${base}.${f}`);
+      docFiles.get(base).push(name);
+      if (f === "pdf") {
+        const saved = await saveFile(name, out.pdf, CONTENT_TYPES.pdf);
+        const n = [note, out.pages ? `${out.pages} page${out.pages === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+        toolFiles.push({ type: "file", name, path: saved.path, size: saved.size, contentType: CONTENT_TYPES.pdf, ...(n ? { note: n } : {}) });
+        toolKinds.set(name, "pdf");
+        files.push({ name, pages: out.pages, bytes: saved.size });
+      } else if (f === "png" || f === "jpg") {
+        const type = f === "png" ? "image/png" : "image/jpeg";
+        const saved = await saveFile(name, out[f], type);
+        made.set(name, { buffer: out[f], contentType: type });
+        toolFiles.push({ type: "image", name, path: saved.path, size: saved.size, contentType: type, alt: safeTitle(args.title, name), ...(note ? { note } : {}) });
+        toolKinds.set(name, "image");
+        files.push({ name, height: out.imageHeight, bytes: saved.size });
+      } else {
+        const body = Buffer.from(inlined.html);
+        const saved = await saveFile(name, body, CONTENT_TYPES.html);
+        toolFiles.push({ type: "file", name, path: saved.path, size: saved.size, contentType: "text/html", note: note || "HTML source; open in a browser" });
+        toolKinds.set(name, "html");
+        files.push({ name, bytes: saved.size });
+      }
+    }
+    const previews = (Array.isArray(out.previews) ? out.previews : []).filter((u) => /^data:image\/jpeg;base64,/.test(u)).slice(0, limits.previewPages);
+    const ink = Array.isArray(out.previewInk) ? out.previewInk : [];
+    if (wantReview && previews.length) pendingReview = { name: files[0]?.name || base, pages: out.pages, images: previews, sparse: ink.map((v, i) => (Number(v) < 0.01 ? i + 1 : 0)).filter(Boolean) };
+    return { ok: true, files, attached: "These files are attached to the answer automatically; do not list them in final_answer.files.", ...(pendingReview ? { review: "Images of the first pages follow in the next message." } : {}), rendered_text_start: String(out.text || "").replace(/\s+/g, " ").slice(0, 400), ...(out.blocked?.length ? { blocked_requests: out.blocked, hint: "Only fonts.googleapis.com, fonts.gstatic.com, cdn.jsdelivr.net, unpkg.com and cdnjs.cloudflare.com load; use asset:// or aer-file:// for images." } : {}) };
+  }
+  const toolKindSet = () => new Set([...toolKinds.values()]);
 
   /** Orders blocks, splits inline comma/pipe tables out of text, makes sure requested files exist, and removes false file claims. */
   async function finish(blocks, sources, specs) {
@@ -574,19 +751,20 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
       expanded.push({ type: "table", columns: lastQuery.columns, rows: lastQuery.rows.slice(0, limits.tableRows) });
     }
     if (specs.length) {
-      files = await buildFiles(specs, { bigQuery, saveFile, fetchDocument, answer: { text: expanded.filter((b) => b.type === "text").map((b) => b.text).join("\n\n"), tables: expanded.filter((b) => b.type === "table"), sources: sources?.items || [] } }, limits);
+      files = await buildFiles(specs, { bigQuery, saveFile, fetchDocument, answer: { text: expanded.filter((b) => b.type === "text").map((b) => b.text).join("\n\n"), tables: expanded.filter((b) => b.type === "table"), sources: sources?.items || [] } }, { ...limits, files: Math.max(0, limits.files - toolFiles.length) });
       bytes += files.bytes;
     }
-    const made = () => files.blocks.map((b) => (b.contentType === "application/pdf" ? "pdf" : /\.xlsx$/i.test(b.name) ? "xlsx" : /\.csv$/i.test(b.name) ? "csv" : b.type === "image" ? "image" : "other"));
+    files.blocks.unshift(...toolFiles);
+    const kindsMade = () => files.blocks.map((b) => (b.contentType === "application/pdf" ? "pdf" : /\.xlsx$/i.test(b.name) ? "xlsx" : /\.csv$/i.test(b.name) ? "csv" : b.type === "image" ? "image" : "other"));
     // Fallback: a requested PDF/Excel/CSV that Grok did not produce is built here from the answer's table or the last query.
-    const have = () => { const k = made(); return new Set([...k, ...(k.includes("image") ? ["chart", "map"] : [])]); };
+    const have = () => { const k = kindsMade(); return new Set([...k, ...(k.includes("image") ? ["chart", "map"] : [])]); };
     const missing = asked.filter((k) => ["pdf", "xlsx", "csv"].includes(k) && !have().has(k));
     let fallbackFailed = false;
     if (missing.length && saveFile) {
       let table = expanded.find((b) => b.type === "table");
       if (!table) {
         const q = [...queryLog].reverse().find((q) => q.rows.length && !q.columns.some((c) => moneyKey(c)));
-        if (q) table = { type: "table", columns: q.columns, rows: q.rows.slice(0, limits.tableRows) };
+        if (q) { table = { type: "table", columns: q.columns, rows: q.rows.slice(0, limits.tableRows) }; expanded.push(table); }
       }
       if (table) {
         await step("Making the file");
@@ -632,6 +810,13 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
     }
     if (!calls.length) {
       const text = String(choice.content || "").trim();
+      if (reviewOpen && !last) {
+        // Grok wrote its design review as text: have it act on it.
+        reviewOpen = false;
+        messages.push({ role: "assistant", content: text || "(review)" });
+        messages.push({ role: "user", content: "Act on that review now: if it found any problem, call create_document with the same name and the corrected HTML; if everything passed, call final_answer." });
+        continue;
+      }
       if (!nudged && !last) {
         // Grok wrote the answer as plain text: ask once for it through final_answer so tables, files and sources come out as blocks.
         nudged = true;
@@ -644,6 +829,7 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
       const blocks = answerBlocks({ text });
       return finish(blocks, null, []);
     }
+    reviewOpen = false;
     messages.push({ role: "assistant", content: choice.content || "", tool_calls: calls });
     const final = calls.find((c) => c.function?.name === "final_answer");
     for (const call of calls) {
@@ -659,19 +845,35 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
             return { kind: "refused", reason, queries, bytes };
           }
           const blocks = answerBlocks(args, limits);
-          const specs = [...(Array.isArray(args.files) ? args.files : []), ...(args.csv?.sql ? [{ kind: "csv", ...args.csv }] : [])];
-          const missing = asked.filter((k) => !specs.some((f) => f?.kind === k || (k === "pdf" && f?.kind === "report_pdf")));
+          // Files create_document and render_map already made are attached; drop any final_answer entry that repeats one.
+          const madeBase = new Set([...toolNames].map((n) => n.replace(/\.[a-z]+$/, "").toLowerCase()));
+          const repeats = (f) => !!f && typeof f === "object" && [f.name, f.doc_key].some((n) => n && madeBase.has(String(n).replace(/\.[a-z]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "_").toLowerCase()));
+          const specs = [...(Array.isArray(args.files) ? args.files : []), ...(args.csv?.sql ? [{ kind: "csv", ...args.csv }] : [])].filter((f) => !repeats(f));
+          const wrongKinds = specs.filter((f) => f?.kind === "pdf" || f?.kind === "map");
+          if (wrongKinds.length) throw new AnswerError("rejected", "final_answer.files cannot contain pdf or map. Make PDFs with create_document and maps with render_map (they are attached automatically), then call final_answer without them.");
+          const tk = toolKindSet();
+          const satisfied = (k) => specs.some((f) => f?.kind === k) || (k === "pdf" && (tk.has("pdf") || specs.some((f) => f?.kind === "report_pdf"))) || (k === "map" && tk.has("map")) || (k === "chart" && (tk.has("image") || tk.has("map")));
+          const missing = asked.filter((k) => !satisfied(k));
           if (missing.length && fileNudges < 2 && !last) {
-            // The person asked for a file but final_answer has none: send it back so the file is really made.
+            // The person asked for a file but none was made: send it back so the file is really made.
             fileNudges++;
-            result = { error: `The person asked for ${missing.join(" and ")} but files has no ${missing.join(" or ")}. Add it to final_answer.files with its SELECT (for pdf: kind "pdf"; it contains your text and tables), then call final_answer again.` };
+            const how = missing.map((k) => (k === "pdf" ? "pdf: call create_document" : k === "map" ? "map: call render_map" : k === "chart" ? "chart: create_document with png, or files kind chart" : `${k}: add files kind ${k} with its SELECT`)).join("; ");
+            result = { error: `The person asked for ${missing.join(" and ")} but it was not made (${how}). Do that, then call final_answer again.` };
           } else {
             await step(specs.length ? "Making the files" : "Writing the answer");
-            return finish(blocks, sourcesBlock(args.sources), specs);
+            return await finish(blocks, sourcesBlock(args.sources), specs);
           }
         } catch (error) {
           if (!(error instanceof AnswerError) || !["rejected", "bad_query", "query_error"].includes(error.code) || last) throw error;
           result = { error: `final_answer was not accepted: ${error.message} Fix it and call final_answer again.` };
+        }
+      } else if (name === "render_map" || name === "create_document") {
+        await step(name === "render_map" ? "Drawing the map" : "Designing the document");
+        try {
+          result = name === "render_map" ? await renderMapTool(args) : await createDocumentTool(args);
+        } catch (error) {
+          if (!(error instanceof AnswerError)) throw error;
+          result = { error: error.message };
         }
       } else if (name === "run_sql") {
         if (queries >= limits.maxRounds * limits.maxCallsPerRound || calls.indexOf(call) >= limits.maxCallsPerRound) result = { error: "Too many queries in this round; use the results you have." };
@@ -694,6 +896,18 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
         result = { error: name === "final_answer" ? "Call final_answer only once." : `Unknown tool ${name}.` };
       }
       messages.push({ role: "tool", tool_call_id: call.id, content: clip(result, limits.toolChars) });
+    }
+    if (pendingReview && !last) {
+      // Design review: Grok sees the real pages of the PDF it just made and fixes what is off before answering.
+      reviews++;
+      reviewOpen = true;
+      const { name, pages, images, sparse } = pendingReview;
+      const flag = sparse.length ? ` Measured: page${sparse.length > 1 ? "s" : ""} ${sparse.join(", ")} ${sparse.length > 1 ? "are" : "is"} blank or nearly blank; fix that (usually content spilling a few lines onto a new page, a cover taller than its page, or a forced page break).` : "";
+      pendingReview = null;
+      messages.push({ role: "user", content: [
+        { type: "text", text: `Here ${images.length === 1 ? "is page 1" : `are pages 1-${images.length}`} of ${name} (${pages || "?"} pages in all) as rendered. Review them as a critical senior designer would before this goes to a client; first drafts usually need fixes. Check each: (1) the requested style, colours, theme and logo are clearly there; (2) the cover fills its whole page edge to edge, the same size as the other pages, with nothing cut off; (3) tables are not cramped: zoom in on them; if any name, code or licensee wraps onto three or more lines, or the text is too small to read, it fails (drop or merge minor columns, use a landscape page, give long-text columns more width); (4) no blank or near-empty pages, no overflow past the margins; (5) maps and figures are large and readable. First reply with one short line per check: PASS, or FIX and what exactly is wrong. Then, if any check needs a fix, call create_document again with the same name and corrected HTML (it replaces this version); never mention the review to the person. Only if every check passes, call final_answer.${flag}` },
+        ...images.map((url) => ({ type: "image_url", image_url: { url, detail: "high" } })),
+      ] });
     }
   }
   throw new AnswerError("too_many_steps", "The answer needed too many steps.");

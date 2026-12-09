@@ -66,12 +66,12 @@ test("answer blocks are checked: no dollar figures or money columns, rows match 
   assert.equal(toCsv(["a", "b"], [["x,y", null], [1, 'q"']]), 'a,b\r\n"x,y",\r\n1,"q"""\r\n');
 });
 
-test("the prompt names the dataset, the read-only rule and no prices; the tools are run_sql and final_answer", () => {
+test("the prompt names the dataset, the read-only rule and no prices; the tools are run_sql, render_map, create_document and final_answer", () => {
   const prompt = systemPrompt("2026-12-08");
   assert.match(prompt, /uniqenergy-de71c\.aer/);
   assert.match(prompt, /petrinex_volumetrics/);
   assert.match(prompt, /Never give prices/);
-  assert.deepEqual(TOOLS.map((t) => t.function.name), ["run_sql", "final_answer"]);
+  assert.deepEqual(TOOLS.map((t) => t.function.name), ["run_sql", "render_map", "create_document", "final_answer"]);
 });
 
 function grokReply(message) { return Response.json({ choices: [{ message }] }); }

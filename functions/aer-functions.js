@@ -3,9 +3,11 @@
 // Answering: aerAsk writes a private job (aer/_system/jobs/{jobId}) and enqueues the aerAnswerJob task (Cloud Tasks). That task
 // asks the xAI Grok API directly (secret XAI_API_KEY, the same key AER voice and Inventory Bot use); Grok runs read-only
 // BigQuery queries on the public AER / Petrinex copy (dataset aer) and, for people with the Wells mini app, our app data
-// (dataset wells) through aer-answer.js. The task saves any files (CSV, Excel, PDF, chart/map PNGs, copies of existing well
-// report PDFs) under aer/{uid}/{chatId}/{msgId}/, writes the steps, the answer or the failure into the same message and job
-// docs, then sends the optional "answer ready" email.
+// (dataset wells) through aer-answer.js. Grok designs documents in HTML/CSS (create_document), printed by the private
+// aerRender function (render/, its own service account with no roles), and draws maps on OpenStreetMap tiles (render_map;
+// tiles cached in Storage under aer-cache/osm/). The task saves every file (PDF, PNG, JPG, HTML, CSV, Excel, copies of
+// existing well report PDFs) under aer/{uid}/{chatId}/{msgId}/, writes the steps, the answer or the failure into the same
+// message and job docs, then sends the optional "answer ready" email.
 // Voice: aerVoiceToken mints a short-lived xAI realtime client secret; the browser talks to xAI directly, calls aerAsk for
 // data questions (same tools and data) and logs the spoken turns with aerVoiceNote, all in the same chat.
 // Daily: aerWellIndexSync copies the Wells index into BigQuery; aerFilesCleanup deletes answer files after 90 days.
@@ -22,6 +24,8 @@ import { db, callable, requireMiniApp, resendApiKey } from "./core.js";
 import { AER_LIMITS, SYSTEM_ID, allowedSources, chatTitle, docId, edmontonDay, limitReason, newNonce, preview, questionText, sortableId, sweepAction, wellId as validWellId } from "./aer.js";
 import { AER_MODEL, AnswerError, datasetsFor, hasMoney, makeBigQuery, runAnswer } from "./aer-answer.js";
 import { readIndexRows, writeIndex } from "./aer-index.js";
+import { makeTileSource } from "./aer-maps.js";
+import { renderDocument } from "./aer-render-client.js";
 import { mintVoiceToken } from "./voice-functions.js";
 import { sendAerReadyEmail } from "./mailer.js";
 import { findWellRow } from "./wells.js";
@@ -54,6 +58,25 @@ async function pausedState() {
   const config = await settings();
   return { config, paused: !config.enabled };
 }
+
+// ---- the document renderer (aerRender, codebase "render")
+const RENDER_FN = "aerRender";
+let renderUri = "";
+async function renderTarget() {
+  if (renderUri) return renderUri;
+  try {
+    const response = await fetch(`https://cloudfunctions.googleapis.com/v2/projects/${PROJECT}/locations/${REGION}/functions/${RENDER_FN}`, { headers: { Authorization: `Bearer ${await accessToken()}` }, signal: AbortSignal.timeout(5000) });
+    if (response.ok) renderUri = (await response.json())?.serviceConfig?.uri || "";
+  } catch { /* use the fallback */ }
+  return renderUri || `https://${RENDER_FN.toLowerCase()}-357883281274.${REGION}.run.app`;
+}
+/** An ID token for the renderer from the metadata server (this function's own service account). */
+async function idToken(audience) {
+  const response = await fetch(`http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=${encodeURIComponent(audience)}&format=full`, { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error(`identity token ${response.status}`);
+  return response.text();
+}
+let tiles = null;
 
 // ---- starting the answer task
 let tokenCache = { at: 0, token: "" };
@@ -303,9 +326,12 @@ export async function answerJob(jobId, nonce, apiKey) {
       wells,
       saveFile: async (name, body, contentType) => {
         const path = `aer/${job.uid}/${job.chatId}/${job.messageId}/${name}`;
-        await bucket.file(path).save(body, { contentType, resumable: false });
+        // HTML downloads as a file instead of opening on the storage domain.
+        await bucket.file(path).save(body, { contentType, resumable: false, ...(contentType.startsWith("text/html") ? { metadata: { contentDisposition: `attachment; filename="${name}"` } } : {}) });
         return { path, size: body.length };
       },
+      render: (request) => renderDocument(request, { target: renderTarget, token: idToken }),
+      getTile: (tiles ||= makeTileSource({ bucket })),
       fetchDocument: wells ? (wellId, docKey) => fetchDocument(bigQuery, wellId, docKey) : null,
     });
     const stats = { seconds: Math.round((Date.now() - started) / 1000), queries: result.queries, gbScanned: +(result.bytes / 1e9).toFixed(3) };
@@ -328,7 +354,7 @@ export async function answerJob(jobId, nonce, apiKey) {
 }
 
 /** Cloud Tasks target: { jobId, nonce } from aerAsk / aerRetry. One attempt; a crash is failed later by the lazy sweep. */
-export const aerAnswerJob = onTaskDispatched({ region: REGION, secrets: [xaiApiKey, resendApiKey], timeoutSeconds: 600, memory: "512MiB", maxInstances: 5, retryConfig: { maxAttempts: 1 }, rateLimits: { maxConcurrentDispatches: 5 } }, async (request) => {
+export const aerAnswerJob = onTaskDispatched({ region: REGION, secrets: [xaiApiKey, resendApiKey], timeoutSeconds: 600, memory: "1GiB", maxInstances: 5, retryConfig: { maxAttempts: 1 }, rateLimits: { maxConcurrentDispatches: 5 } }, async (request) => {
   const jobId = typeof request.data?.jobId === "string" ? request.data.jobId : "";
   const nonce = typeof request.data?.nonce === "string" ? request.data.nonce : "";
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(jobId) || !nonce) return;

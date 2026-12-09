@@ -23,8 +23,8 @@ test("the prompt brings app data into scope only for Wells users and keeps Inven
   const without = systemPrompt("2026-12-08");
   assert.doesNotMatch(without, /WELLS_TABLES|wells\.well_index/);
   assert.match(without, /does not have the Wells app/);
-  const files = TOOLS[1].function.parameters.properties.files.items.properties.kind.enum;
-  assert.deepEqual(files, ["csv", "xlsx", "chart", "map", "pdf", "report_pdf"]);
+  const files = TOOLS.find((t) => t.function.name === "final_answer").function.parameters.properties.files.items.properties.kind.enum;
+  assert.deepEqual(files, ["csv", "xlsx", "chart", "report_pdf"]);
 });
 
 test("report links and their tokens never reach the model", () => {
@@ -67,7 +67,7 @@ test("files are built from SELECTs and saved under the chat: csv, xlsx, map, cha
   assert.ok(bytes >= 25);
   await assert.rejects(() => buildFiles([{ kind: "report_pdf", well_id: "w1", doc_key: "nope" }], { bigQuery, saveFile, fetchDocument }), /No document/);
   await assert.rejects(() => buildFiles([{ kind: "report_pdf", well_id: "w1", doc_key: "r1" }], { bigQuery, saveFile }), /not available/);
-  await assert.rejects(() => buildFiles(Array.from({ length: 7 }, () => ({ kind: "csv", sql: "SELECT 1" })), { bigQuery, saveFile }), /At most 6/);
+  await assert.rejects(() => buildFiles(Array.from({ length: 9 }, () => ({ kind: "csv", sql: "SELECT 1" })), { bigQuery, saveFile }), /At most 8/);
   const money = { query: async () => ({ columns: ["well", "unit_price"], rows: [], totalRows: 0, truncated: false, bytes: 0 }) };
   await assert.rejects(() => buildFiles([{ kind: "csv", sql: "SELECT 1" }], { bigQuery: money, saveFile }), /money column/);
 });

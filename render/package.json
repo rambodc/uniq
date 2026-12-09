@@ -1,0 +1,25 @@
+{
+  "name": "uniqenergy-render",
+  "private": true,
+  "main": "index.js",
+  "type": "module",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@sparticuz/chromium": "158.0.1",
+    "firebase-admin": "^14.3.0",
+    "firebase-functions": "^7.3.2",
+    "pdfjs-dist": "^5.7.284",
+    "puppeteer-core": "^26.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.4",
+    "globals": "^16.5.0"
+  }
+}
