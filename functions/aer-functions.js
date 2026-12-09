@@ -10,7 +10,7 @@
 // data questions (same tools and data) and logs the spoken turns with aerVoiceNote, all in the same chat.
 // Daily: aerWellIndexSync copies the Wells index into BigQuery; aerFilesCleanup deletes answer files after 90 days.
 // With the kill switch off (aer/_system/config/settings.enabled = false) questions stay queued and the page says answers are paused.
-import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
+import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineSecret } from "firebase-functions/params";
@@ -19,7 +19,7 @@ import { applicationDefault } from "firebase-admin/app";
 import { getFunctions } from "firebase-admin/functions";
 import { getStorage } from "firebase-admin/storage";
 import { db, callable, requireMiniApp, resendApiKey } from "./core.js";
-import { AER_LIMITS, FINAL_STATUSES, SYSTEM_ID, allowedSources, chatTitle, docId, edmontonDay, limitReason, newNonce, preview, questionText, sameSecret, sortableId, sweepAction, wellId as validWellId } from "./aer.js";
+import { AER_LIMITS, SYSTEM_ID, allowedSources, chatTitle, docId, edmontonDay, limitReason, newNonce, preview, questionText, sortableId, sweepAction, wellId as validWellId } from "./aer.js";
 import { AER_MODEL, AnswerError, datasetsFor, hasMoney, makeBigQuery, runAnswer } from "./aer-answer.js";
 import { readIndexRows, writeIndex } from "./aer-index.js";
 import { mintVoiceToken } from "./voice-functions.js";
@@ -230,29 +230,6 @@ export const aerArchiveChat = onCall(callable, async (request) => {
   const unread = (await profileRef(access.uid).collection("chats").where("unread", "==", true).count().get()).data().count;
   await profileRef(access.uid).set({ unreadCount: unread }, { merge: true });
   return { success: true };
-});
-
-/** Kept for the old AER bot wrapper until that path is retired (the aerAnswerJob task sends its own email): POST { jobId, nonce }. Checks the nonce, closes the job,
- *  and sends the one "your answer is ready" email if the person ticked "Receive email" (a link only, never the answer). */
-export const aerJobEvent = onRequest({ region: "us-central1", maxInstances: 2, secrets: [resendApiKey] }, async (req, res) => {
-  if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
-  const jobId = typeof req.body?.jobId === "string" ? req.body.jobId : "";
-  if (!/^[A-Za-z0-9_-]{6,64}$/.test(jobId)) { res.status(400).json({ error: "bad job" }); return; }
-  const ref = jobs().doc(jobId);
-  const snap = await ref.get();
-  if (!snap.exists || !sameSecret(req.body?.nonce, snap.data().nonce)) { res.status(403).json({ error: "forbidden" }); return; }
-  const job = snap.data();
-  if (!FINAL_STATUSES.includes(job.status)) { res.json({ ok: true, emailed: false, status: job.status }); return; }
-  if (job.open) await ref.update({ open: false });
-  if (!job.emailOnDone || job.emailedAt || job.status === "cancelled") { res.json({ ok: true, emailed: false }); return; }
-  try {
-    await sendAerReadyEmail({ to: job.email, firstName: job.firstName, chatId: job.chatId, status: job.status }, resendApiKey.value(), { idempotencyKey: `aer-ready/${jobId}/${job.nonce.slice(0, 8)}` });
-    await ref.update({ emailedAt: now() });
-    res.json({ ok: true, emailed: true });
-  } catch (error) {
-    console.error("AER ready email failed", error instanceof Error ? error.message : "error");
-    res.status(502).json({ ok: false, emailed: false });
-  }
 });
 
 // ---- the answer task

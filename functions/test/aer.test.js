@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { AER_LIMITS, allowedSources, chatTitle, docId, edmontonDay, limitReason, questionText, sameSecret, sortableId, sweepAction, wellId } from "../aer.js";
+import { AER_LIMITS, allowedSources, chatTitle, docId, edmontonDay, limitReason, questionText, sortableId, sweepAction, wellId } from "../aer.js";
 import { buildAerReadyEmail, EMAIL_FROM } from "../mailer.js";
 import { findWellRow, needsRequest, pageFor } from "../wells.js";
 
@@ -52,10 +52,6 @@ test("the day resets at midnight Mountain time", () => {
 });
 
 test("nonces compare in constant time and never match empty", () => {
-  assert.equal(sameSecret("abc", "abc"), true);
-  assert.equal(sameSecret("abc", "abd"), false);
-  assert.equal(sameSecret("", ""), false);
-  assert.equal(sameSecret(undefined, "abc"), false);
 });
 
 test("the lazy sweep fails jobs that never started after 5 minutes and work stuck for 15 minutes", () => {

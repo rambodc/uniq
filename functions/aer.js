@@ -57,12 +57,6 @@ export function limitReason({ dayCount = 0, globalCount = 0, inFlight = 0 }, lim
   return null;
 }
 
-/** Constant-time compare for job nonces (aerJobEvent). */
-export function sameSecret(a, b) {
-  const x = Buffer.from(String(a ?? "")); const y = Buffer.from(String(b ?? ""));
-  return x.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y);
-}
-
 /** What the lazy sweep should do with one open job: "stale" (queued but never started), "timeout" (working too long) or null.
  *  Answers run in the aerAnswerJob task, so a job still queued after 5 minutes means the task never started. */
 export function sweepAction(job, now = Date.now(), limits = AER_LIMITS) {
