@@ -116,16 +116,6 @@
 .users-form-bar .users-btn{min-height:50px;min-width:130px}
 
 /* Dialog */
-.users-dialog{width:min(420px,calc(100% - 32px));padding:0;border:1px solid var(--portal-line);border-radius:22px;background:var(--portal-panel-solid);color:var(--portal-text);box-shadow:0 30px 80px rgba(0,0,0,.35)}
-.users-dialog::backdrop{background:rgba(2,12,18,.55);backdrop-filter:blur(3px)}
-.users-dialog[open]{animation:users-pop .18s ease-out}
-.users-dialog-panel{display:grid;gap:10px;padding:22px}
-.users-dialog-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:color-mix(in srgb,var(--portal-teal) 15%,transparent);color:var(--portal-teal)}
-.users-dialog.is-danger .users-dialog-icon{background:var(--users-danger-bg);color:var(--users-danger)}
-.users-dialog h2{margin:4px 0 0;font-size:19px;letter-spacing:-.01em}
-.users-dialog p{margin:0;color:var(--portal-muted);font-size:14.5px;line-height:1.5;overflow-wrap:anywhere}
-.users-dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:10px}
-.users-dialog-actions .users-btn{min-height:48px}
 @keyframes users-pop{from{opacity:0;transform:translateY(8px) scale(.98)}}
 
 /* Toasts */
@@ -149,11 +139,5 @@
   .users-form-bar{position:sticky;bottom:0;z-index:20;margin:0 -16px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--portal-line);background:color-mix(in srgb,var(--portal-bg) 88%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   .users-form-bar .users-btn{flex:1;min-width:0}
   .users-toasts{bottom:calc(88px + env(safe-area-inset-bottom))}
-  .users-dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:22px 22px 0 0;border-bottom:0}
-  .users-dialog-panel{padding:22px 18px calc(18px + env(safe-area-inset-bottom))}
-  .users-dialog-actions{flex-direction:column-reverse}
-  .users-dialog-actions .users-btn{width:100%;min-height:52px}
-  .users-dialog[open]{animation:users-sheet .22s ease-out}
 }
-@keyframes users-sheet{from{transform:translateY(100%)}}
-@media(prefers-reduced-motion:reduce){.sk,.users-spinner,.users-dialog[open],.users-toast{animation:none}}
+@media(prefers-reduced-motion:reduce){.sk,.users-spinner,.users-toast{animation:none}}

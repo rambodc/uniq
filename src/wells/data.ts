@@ -28,6 +28,10 @@ export function inSegment(row: WellRow, segment: Segment) {
 }
 
 let indexCache: { version: string; meta: IndexMeta; rows: WellRow[] } | null = null;
+/** The list already in memory, so a returning list page renders its rows on the first frame (no "Loading wells…"). */
+export function cachedIndex(): { meta: IndexMeta; rows: WellRow[] } | null {
+  return indexCache ? { meta: indexCache.meta, rows: indexCache.rows } : null;
+}
 /** The whole list (about 6,200 wells in 8 pages). Kept in memory for the session and reloaded only when meta/index changes. */
 export async function loadIndex(): Promise<{ meta: IndexMeta | null; rows: WellRow[] }> {
   const metaSnap = await getDoc(doc(root(), "meta", "index"));

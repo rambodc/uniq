@@ -8,7 +8,7 @@ Assigned staff and super admins. Routes under `/wells`, guarded by `RequireMiniA
 
 | Path | Screen |
 | --- | --- |
-| `/wells` | Every well (`WellsList.tsx`): segments Active / All / Completed / Removed (`?seg=`), search (`?q=`), province (`?prov=`), sort (`?sort=`), 100 rows then Show more |
+| `/wells` | Every well (`WellsList.tsx`): segments Active / All / Completed / Removed (`?seg=`), search (`?q=`), province (`?prov=`), sort (`?sort=`), 100 rows then Show more. The list remembers its spot (segment, search, province, sort, how many rows are shown, scroll position) in `sessionStorage` (`src/wells/listState.ts`, per person), so Back from a well, or leaving to the dashboard and returning, shows the list exactly as it was without a reload; rows already in memory render on the first frame. The URL's filter parameters win when present. Logging out clears it |
 | `/wells/:wellId` | Redirects to `overview` |
 | `/wells/:wellId/:tab` | One well (`WellView.tsx`) |
 | `/wells/:wellId/reports/:reportId` | One daily report (`ReportPage.tsx`) |
