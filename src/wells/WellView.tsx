@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
-import { ExternalLink, FileText, RefreshCw } from "lucide-react";
+import { ExternalLink, Files, FileText, Image, RefreshCw, Sparkles, Ticket } from "lucide-react";
 import { messageOf, requestWellDetail } from "../core/api";
 import { asList, dayLabel, grouped, loadGroup, loadIndex, loadWell, nearestOurs, prettyEmail, watchRequest, whenLabel, type DetailRequest, type DocMap, type WellRow } from "./data";
 import { WellsPage } from "./chrome";
 import { StatusPill } from "./WellsList";
+import { readWellsListState, saveWellsListState, type DocsType } from "./listState";
+import { useAuth } from "../auth/AuthContext";
 
 const TABS = ["overview", "reports", "nearby", "products", "inventory", "safety", "notes", "volumes", "documents"] as const;
 type Tab = (typeof TABS)[number];
@@ -261,20 +263,45 @@ function Volumes({ id, version }: { id: string; version: string }) {
   </>;
 }
 
+const DOC_TYPES: { id: DocsType; label: string; Icon: typeof FileText }[] = [
+  { id: "all", label: "All", Icon: Files },
+  { id: "pdfs", label: "Mud reports", Icon: FileText },
+  { id: "pdfsAutoReportSubmitted", label: "Auto reports", Icon: Sparkles },
+  { id: "tickets", label: "Tickets", Icon: Ticket },
+  { id: "wellphotos", label: "Photos", Icon: Image },
+];
+
+function docTypeOf(source: string): DocsType | "other" {
+  return DOC_TYPES.some((type) => type.id === source && type.id !== "all") ? (source as DocsType) : "other";
+}
+
 function Documents({ id, version }: { id: string; version: string }) {
   const docs = useGroup(id, "documents", version);
+  const { user } = useAuth();
+  const uid = user?.uid;
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  // The chosen document type is kept in sessionStorage (cleared on log out), like the Wells list's spot.
+  const [filter, setFilter] = useState<DocsType>(() => readWellsListState(uid)?.docsType || "all");
+  const choose = (type: DocsType) => { setFilter(type); saveWellsListState(uid, { docsType: type }); };
   if (!docs) return <p className="wx-note">Loading documents…</p>;
   const rows = Object.keys(docs).sort().flatMap((key) => asList<Record<string, string>>(docs[key].entries));
+  const countOf = (type: DocsType) => (type === "all" ? rows.length : rows.filter((row) => row.source === type).length);
+  const tabs = DOC_TYPES.filter((type) => type.id === "all" || countOf(type.id) > 0);
+  const active: DocsType = tabs.some((type) => type.id === filter) ? filter : "all";
   const needle = query.trim().toLowerCase();
-  const shown = rows.filter((row) => (filter === "all" || row.source === filter) && (!needle || `${row.name} ${row.source}`.toLowerCase().includes(needle)));
+  const shown = rows.filter((row) => (active === "all" || row.source === active) && (!needle || `${row.name} ${row.source}`.toLowerCase().includes(needle)));
   return <section className="wx-card"><h2>Documents</h2><p className="wx-note">{rows.length} PDFs and photos from the mud man app. Links open in a new tab.</p>
-    <div className="wx-filters" style={{ gridTemplateColumns: "minmax(0,1fr) 190px" }}>
+    <div className="wx-filters wx-docsearch">
       <input type="search" aria-label="Search documents" placeholder="Search documents…" value={query} onChange={(event) => setQuery(event.target.value)} />
-      <select aria-label="Document type" value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">All types</option><option value="pdfs">Report PDFs</option><option value="pdfsAutoReportSubmitted">Auto report PDFs</option><option value="tickets">Ticket PDFs</option><option value="wellphotos">Photos</option></select>
     </div>
-    {shown.slice(0, 200).map((row) => <div className="wx-rep" key={`${row.source}-${row.key}`}><span /><span>{row.year ? dayLabel(`${row.year}-${row.month}-${row.day}`) : dayLabel(row.date)}</span><span>{row.name || row.key}<br /><small>{labelFor(row.source)}</small></span>{row.pdfUrl ? <a className="pdf" href={row.pdfUrl} target="_blank" rel="noreferrer"><FileText size={15} aria-hidden="true" /> Open</a> : <span />}</div>)}
+    <div className="wx-tabs wx-doctabs" role="tablist" aria-label="Document type">
+      {tabs.map(({ id: type, label, Icon }) => <button key={type} type="button" role="tab" aria-selected={active === type} className={`wx-doctype wx-dt-${type}${active === type ? " on" : ""}`} onClick={() => choose(type)}><span className="wx-tabico"><Icon size={14} aria-hidden="true" /></span> {label} <b>{countOf(type)}</b></button>)}
+    </div>
+    {shown.slice(0, 200).map((row) => {
+      const type = docTypeOf(row.source);
+      const Icon = DOC_TYPES.find((item) => item.id === type)?.Icon || FileText;
+      return <div className={`wx-rep wx-doc wx-dt-${type}`} key={`${row.source}-${row.key}`}><span className="wx-docicon"><Icon size={17} aria-hidden="true" /></span><span>{row.year ? dayLabel(`${row.year}-${row.month}-${row.day}`) : dayLabel(row.date)}</span><span>{row.name || row.key}<br /><small>{labelFor(row.source)}</small></span>{row.pdfUrl ? <a className="pdf" href={row.pdfUrl} target="_blank" rel="noreferrer"><FileText size={15} aria-hidden="true" /> Open</a> : <span />}</div>;
+    })}
     {shown.length > 200 && <p className="wx-note">Showing 200 of {shown.length}. Search to narrow it down.</p>}
   </section>;
 }

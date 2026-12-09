@@ -100,3 +100,35 @@
   .wx-rep{grid-template-columns:96px minmax(0,1fr)}.wx-rep>:nth-child(1){display:none}.wx-rep>:nth-child(2){grid-column:1}.wx-rep>:nth-child(3){grid-column:2}.wx-rep>.pdf{grid-column:2;justify-self:start}
   .wx-btn{width:100%;justify-content:center}.wx-actions{display:grid}
 }
+
+/* documents: type tabs + colored type icons */
+.wx-docsearch{grid-template-columns:minmax(0,1fr)}
+.wx-doctabs{margin:0;scrollbar-width:none}
+.wx-doctabs::-webkit-scrollbar{display:none}
+.wx-doctabs button{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 8px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;font-weight:700;white-space:nowrap;cursor:pointer}
+.wx-doctabs button b{font-size:12px;padding:1px 7px;border-radius:99px;background:var(--portal-chip);color:var(--portal-muted)}
+.wx-doctabs button.on{color:#032018;background:linear-gradient(135deg,#35f5c7,#12caa7);border-color:transparent}
+.wx-doctabs button.on b{background:rgba(3,32,24,.16);color:#032018}
+.wx-dt-all{--doc-c:var(--portal-muted)}
+.wx-dt-pdfs{--doc-c:#0c9a78}
+.wx-dt-pdfsAutoReportSubmitted{--doc-c:#7c3aed}
+.wx-dt-tickets{--doc-c:#b06f00}
+.wx-dt-wellphotos{--doc-c:#1d6fd1}
+.wx-dt-other{--doc-c:var(--portal-muted)}
+.portal-root[data-theme="dark"] .wx-dt-pdfs{--doc-c:#1ce7be}
+.portal-root[data-theme="dark"] .wx-dt-pdfsAutoReportSubmitted{--doc-c:#c39bff}
+.portal-root[data-theme="dark"] .wx-dt-tickets{--doc-c:#f5b942}
+.portal-root[data-theme="dark"] .wx-dt-wellphotos{--doc-c:#5cb3ff}
+.wx-tabico,.wx-docicon{display:grid;place-items:center;flex:none;color:var(--doc-c);background:color-mix(in srgb,var(--doc-c) 16%,transparent);border:1px solid color-mix(in srgb,var(--doc-c) 28%,transparent)}
+.wx-tabico{width:28px;height:28px;border-radius:999px}
+.wx-doctabs button.on .wx-tabico{background:rgba(255,255,255,.72);border-color:rgba(255,255,255,.5)}
+.wx-docicon{width:36px;height:36px;border-radius:10px}
+.wx-rep.wx-doc{grid-template-columns:36px 130px minmax(0,1fr) 64px}
+@media(max-width:800px){
+  .wx-doctabs{margin:0 -18px;padding:0 18px 2px}
+  .wx-rep.wx-doc{grid-template-columns:36px 84px minmax(0,1fr)}
+  .wx-rep.wx-doc>:nth-child(1){display:grid;grid-column:1;grid-row:1 / span 2;align-self:start}
+  .wx-rep.wx-doc>:nth-child(2){grid-column:2}
+  .wx-rep.wx-doc>:nth-child(3){grid-column:3}
+  .wx-rep.wx-doc>.pdf{grid-column:3;justify-self:start}
+}
