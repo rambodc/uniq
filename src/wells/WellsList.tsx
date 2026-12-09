@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Drill } from "lucide-react";
 import { AppIcon } from "../auth/AppIcon";
-import { dayLabel, inSegment, loadAerIds, loadIndex, matches, segmentOf, whenLabel, type IndexMeta, type Segment, type WellRow } from "./data";
+import { dayLabel, inSegment, loadIndex, matches, segmentOf, whenLabel, type IndexMeta, type Segment, type WellRow } from "./data";
 import { WellsPage } from "./chrome";
 
 const SEGMENTS: { id: Segment; label: string }[] = [{ id: "active", label: "Active" }, { id: "all", label: "All" }, { id: "completed", label: "Completed" }, { id: "removed", label: "Removed" }];
@@ -23,7 +23,6 @@ export default function WellsList() {
   const sort = (params.get("sort") && params.get("sort")! in SORTS ? params.get("sort") : "recent") as Sort;
   const [rows, setRows] = useState<WellRow[] | null>(null);
   const [meta, setMeta] = useState<IndexMeta | null>(null);
-  const [aer, setAer] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const [draft, setDraft] = useState(query);
@@ -31,7 +30,6 @@ export default function WellsList() {
   useEffect(() => {
     let active = true;
     loadIndex().then((result) => { if (active) { setRows(result.rows); setMeta(result.meta); } }).catch(() => { if (active) setError("The wells list could not be loaded. Refresh the page to try again."); });
-    loadAerIds().then((ids) => { if (active) setAer(ids); });
     return () => { active = false; };
   }, []);
   useEffect(() => { const t = setTimeout(() => { if (draft !== query) set({ q: draft }); }, 250); return () => clearTimeout(t); });
@@ -54,7 +52,7 @@ export default function WellsList() {
   }, [rows, segment, province, query, sort]);
 
   return <WellsPage title="Wells">
-    <p className="portal-lead">Every well in the mud man app, with its daily reports and, for Alberta wells, AER and Petrinex data.</p>
+    <p className="portal-lead">Every well in the mud man app, with its daily reports, products and inventory.</p>
     <nav className="wx-seg" aria-label="Well status">
       {SEGMENTS.map((s) => <Link key={s.id} className={s.id === segment ? "on" : ""} aria-current={s.id === segment ? "page" : undefined} to={`?${new URLSearchParams({ ...Object.fromEntries(params), seg: s.id })}`} replace>{s.label} <b>{rows ? counts[s.id] : "…"}</b></Link>)}
     </nav>
@@ -74,7 +72,7 @@ export default function WellsList() {
           <span className="wx-main"><strong>{row.name}</strong><small>{[row.status, [row.field, row.province].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</small></span>
           <span className="wx-cell"><span className="wx-mono">{row.lsd || "—"}</span><small>{row.operator || "—"}</small></span>
           <span className="wx-cell"><span>{row.contractor || "—"}</span><small>{row.rig ? `Rig ${row.rig} · ` : ""}{dayLabel(row.spud)} → {row.released ? dayLabel(row.released) : "—"}</small></span>
-          <span className="wx-pills"><StatusPill status={row.status} />{aer.has(row.id) && <span className="wx-pill aer">AER data</span>}<span className="wx-pill">{row.reports} {row.reports === 1 ? "report" : "reports"}</span></span>
+          <span className="wx-pills"><StatusPill status={row.status} /><span className="wx-pill">{row.reports} {row.reports === 1 ? "report" : "reports"}</span></span>
         </Link></li>)}
       </ul>}
       {shown.length > limit && <div className="wx-more"><button className="wx-btn" type="button" onClick={() => setLimit((value) => value + PAGE * 2)}>Show more ({(shown.length - limit).toLocaleString()} left)</button></div>}
