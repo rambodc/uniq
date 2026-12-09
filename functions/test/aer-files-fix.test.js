@@ -82,6 +82,5 @@ test("a PDF from final_answer with no table gets the last query's rows, in the P
   const saved = [];
   const result = await runAnswer({ apiKey: "k", fetchImpl: async () => grokReply(replies[n++]), bigQuery, question: "Make a PDF of the wells", today: "d", saveFile: async (name, body) => { saved.push({ name, body }); return { path: name, size: body.length }; } });
   assert.deepEqual(result.blocks.map((b) => b.type), ["text", "table", "file"]);
-  const fs = await import("node:fs");
-  fs.writeFileSync("/tmp/pdfchk/q.pdf", saved[0].body);
+  assert.equal(saved[0].body.subarray(0, 4).toString("latin1"), "%PDF");
 });
