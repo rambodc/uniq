@@ -171,20 +171,64 @@ export function chartSvg({ title, subtitle = "", kind = "line", x, series, yLabe
   return p.join("");
 }
 
+const argb = (v) => {
+  const s = String(v || "").trim();
+  const m = /^#?([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$/.exec(s) || /^#?([0-9a-fA-F]{3})$/.exec(s);
+  if (!m) return null;
+  const hex = m[1].length === 3 ? m[1].split("").map((c) => c + c).join("") : m[1];
+  return `FF${hex.toUpperCase()}`;
+};
+const fill = (color) => (argb(color) ? { type: "pattern", pattern: "solid", fgColor: { argb: argb(color) } } : undefined);
+/** Excel workbook. sheets: [{ name, columns, rows, style? }]; style (all optional, chosen by Grok): header_fill, header_font_color,
+ *  header_bold, font, font_size, column_widths (list or {column: width}), zebra_fill, number_formats {column: format},
+ *  freeze_header, autofilter, title, title_fill, title_font_color, tab_color, border_color. */
 export async function buildXlsx(sheets) {
   const book = new ExcelJS.Workbook();
   book.creator = "UniqEnergy AER";
   const used = new Set();
   for (const s of sheets.slice(0, 10)) {
+    const st = s.style && typeof s.style === "object" ? s.style : {};
     let name = String(s.name || "Data").replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31) || "Data";
     while (used.has(name)) name = `${name.slice(0, 28)} ${used.size}`;
     used.add(name);
-    const sheet = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
+    const title = typeof st.title === "string" && st.title.trim() ? st.title.trim().slice(0, 200) : "";
+    const headerRow = title ? 2 : 1;
+    const sheet = book.addWorksheet(name, { views: st.freeze_header === false ? [] : [{ state: "frozen", ySplit: headerRow }], ...(argb(st.tab_color) ? { properties: { tabColor: { argb: argb(st.tab_color) } } } : {}) });
+    const font = { ...(typeof st.font === "string" && /^[\w .-]{2,40}$/.test(st.font) ? { name: st.font } : {}), ...(Number(st.font_size) >= 6 && Number(st.font_size) <= 36 ? { size: Number(st.font_size) } : {}) };
+    if (title) {
+      sheet.addRow([title]);
+      const r = sheet.getRow(1);
+      r.font = { ...font, bold: true, size: (font.size || 11) + 3, ...(argb(st.title_font_color) ? { color: { argb: argb(st.title_font_color) } } : {}) };
+      r.height = 24;
+      if (s.columns.length > 1) sheet.mergeCells(1, 1, 1, s.columns.length);
+      if (fill(st.title_fill)) r.getCell(1).fill = fill(st.title_fill);
+      r.getCell(1).alignment = { vertical: "middle" };
+    }
     sheet.addRow(s.columns);
-    sheet.getRow(1).font = { bold: true };
+    const head = sheet.getRow(headerRow);
+    head.font = { ...font, bold: st.header_bold !== false, ...(argb(st.header_font_color) ? { color: { argb: argb(st.header_font_color) } } : {}) };
+    if (fill(st.header_fill)) s.columns.forEach((_, i) => { head.getCell(i + 1).fill = fill(st.header_fill); });
+    head.alignment = { vertical: "middle", wrapText: true };
     for (const r of s.rows) sheet.addRow(r.map((v) => (v == null ? null : v)));
-    s.columns.forEach((c, i) => { const width = Math.min(50, Math.max(String(c).length, ...s.rows.slice(0, 200).map((r) => String(r[i] ?? "").length)) + 2); sheet.getColumn(i + 1).width = width; });
-    if (s.rows.length) sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: s.columns.length } };
+    const border = argb(st.border_color) ? { style: "thin", color: { argb: argb(st.border_color) } } : null;
+    const zebra = fill(st.zebra_fill);
+    if (Object.keys(font).length || zebra || border) {
+      for (let i = 0; i < s.rows.length; i++) {
+        const row = sheet.getRow(headerRow + 1 + i);
+        if (Object.keys(font).length) row.font = font;
+        if (zebra || border) for (let c = 1; c <= s.columns.length; c++) { const cell = row.getCell(c); if (zebra && i % 2 === 1) cell.fill = zebra; if (border) cell.border = { top: border, bottom: border, left: border, right: border }; }
+      }
+      if (border) for (let c = 1; c <= s.columns.length; c++) head.getCell(c).border = { top: border, bottom: border, left: border, right: border };
+    }
+    const widths = st.column_widths;
+    s.columns.forEach((c, i) => {
+      const given = Array.isArray(widths) ? widths[i] : widths && typeof widths === "object" ? widths[c] : null;
+      const auto = Math.min(50, Math.max(String(c).length, ...s.rows.slice(0, 200).map((r) => String(r[i] ?? "").length)) + 2);
+      sheet.getColumn(i + 1).width = Number(given) > 0 ? Math.min(120, Number(given)) : auto;
+      const fmtStr = st.number_formats && typeof st.number_formats === "object" ? st.number_formats[c] : null;
+      if (typeof fmtStr === "string" && fmtStr.length <= 40 && !/[$€£¥]/.test(fmtStr)) sheet.getColumn(i + 1).numFmt = fmtStr;
+    });
+    if (s.rows.length && st.autofilter !== false) sheet.autoFilter = { from: { row: headerRow, column: 1 }, to: { row: headerRow, column: s.columns.length } };
   }
   return Buffer.from(await book.xlsx.writeBuffer());
 }
@@ -231,6 +275,6 @@ export function buildPdf({ title, subtitle = "", text = "", tables = [], images 
   });
 }
 
-export const CONTENT_TYPES = { csv: "text/csv; charset=utf-8", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", pdf: "application/pdf", png: "image/png" };
+export const CONTENT_TYPES = { csv: "text/csv; charset=utf-8", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", html: "text/html; charset=utf-8" };
 export const fontPaths = () => FONTS;
 export const fontBytes = () => readFileSync(FONTS.regular).length;

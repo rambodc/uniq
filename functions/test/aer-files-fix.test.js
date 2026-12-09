@@ -72,15 +72,19 @@ test("when no file can be made, the answer says so and never claims one", async 
   assert.ok(!result.blocks.some((b) => b.type === "file"));
 });
 
-test("a PDF from final_answer with no table gets the last query's rows, in the PDF and as a table in the chat", async () => {
+test("pdf in final_answer.files is sent back (PDFs come from create_document); if Grok never makes one, the fallback PDF has the last query's rows", async () => {
   let n = 0;
   const replies = [
     { tool_calls: [{ id: "q", type: "function", function: { name: "run_sql", arguments: JSON.stringify({ purpose: "List", sql: "SELECT well_name FROM aer.petrinex_well_infrastructure" }) } }] },
     { tool_calls: [{ id: "f", type: "function", function: { name: "final_answer", arguments: JSON.stringify({ text: "Here is a PDF with the wells.", files: [{ kind: "pdf", name: "wells", title: "Wells" }] }) } }] },
+    { tool_calls: [{ id: "g", type: "function", function: { name: "final_answer", arguments: JSON.stringify({ text: "Here are the wells." }) } }] },
   ];
+  const sent = [];
   const bigQuery = { query: async () => ({ columns: ["well_name", "spud_date"], rows: [["A", "2026-11-22"], ["B", "2026-11-21"]], totalRows: 2, truncated: false, bytes: 10 }) };
   const saved = [];
-  const result = await runAnswer({ apiKey: "k", fetchImpl: async () => grokReply(replies[n++]), bigQuery, question: "Make a PDF of the wells", today: "d", saveFile: async (name, body) => { saved.push({ name, body }); return { path: name, size: body.length }; } });
+  const result = await runAnswer({ apiKey: "k", fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body).messages.at(-1)); return grokReply(replies[Math.min(n++, replies.length - 1)]); }, bigQuery, question: "Make a PDF of the wells", today: "d", saveFile: async (name, body) => { saved.push({ name, body }); return { path: name, size: body.length }; } });
+  assert.match(sent[2].content, /cannot contain pdf or map/);
+  assert.match(sent[3].content, /pdf: call create_document/);
   assert.deepEqual(result.blocks.map((b) => b.type), ["text", "table", "file"]);
   assert.equal(saved[0].body.subarray(0, 4).toString("latin1"), "%PDF");
 });

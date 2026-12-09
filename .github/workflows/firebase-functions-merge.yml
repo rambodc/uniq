@@ -2,7 +2,7 @@ name: "Production: Firebase Functions"
 on:
   push:
     branches: [production]
-    paths: ["functions/**", "firebase.json", ".firebaserc", ".github/workflows/firebase-functions-merge.yml"]
+    paths: ["functions/**", "render/**", "firebase.json", ".firebaserc", ".github/workflows/firebase-functions-merge.yml"]
   workflow_dispatch:
 concurrency: { group: functions-production, cancel-in-progress: false }
 jobs:
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: functions/package-lock.json }
+        with: { node-version: 22, cache: npm, cache-dependency-path: "functions/package-lock.json\nrender/package-lock.json" }
       - name: Validate deployment identity
         run: |
           test -n "${{ secrets.GCP_WIF_PROVIDER }}" || { echo "Missing GCP_WIF_PROVIDER"; exit 1; }
@@ -24,9 +24,12 @@ jobs:
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL }}
       - uses: google-github-actions/setup-gcloud@v2
       - run: npm ci --prefix functions
+      - run: npm ci --prefix render
       - run: find functions -path 'functions/node_modules' -prune -o -name '*.js' -print0 | xargs -0 -n1 node --check
       - run: npm run lint --prefix functions
+      - run: npm run lint --prefix render
       - run: env -u GOOGLE_APPLICATION_CREDENTIALS -u CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE -u GOOGLE_GHA_CREDS_PATH npm test --prefix functions
+      - run: env -u GOOGLE_APPLICATION_CREDENTIALS -u CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE -u GOOGLE_GHA_CREDS_PATH npm test --prefix render
       - name: Load the functions entry
         working-directory: functions
         run: env -u GOOGLE_APPLICATION_CREDENTIALS -u CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE -u GOOGLE_GHA_CREDS_PATH node --input-type=module -e "await import('./index.js')"

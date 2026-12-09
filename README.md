@@ -120,7 +120,7 @@ Do this in order. Do not deploy Hosting, Functions, or rules from a local shell.
    npx -y firebase-tools@latest functions:secrets:set RESEND_API_KEY --project uniqenergy-de71c
    ```
 
-3. Merge to `production`. GitHub Actions deploys Functions with firebase-tools 15.34.2 (`firebase deploy --only functions --force`, which deletes functions removed from the source), Firestore rules, indexes, and Storage rules, then Hosting. Hosting waits until the functions and rules workflows for that commit succeed. The Hosting build receives `VITE_APPCHECK_SITE_KEY` from the Prod GitHub environment: the secret of that name, or the variable of that name if the secret is empty. It is the public reCAPTCHA Enterprise site key, not a server secret.
+3. Merge to `production`. GitHub Actions deploys Functions with firebase-tools 15.34.2 (`firebase deploy --only functions --force`, which deletes functions removed from the source; it covers both codebases, `functions` and the sandboxed document renderer `render`), Firestore rules, indexes, and Storage rules, then Hosting. Hosting waits until the functions and rules workflows for that commit succeed. The Hosting build receives `VITE_APPCHECK_SITE_KEY` from the Prod GitHub environment: the secret of that name, or the variable of that name if the secret is empty. It is the public reCAPTCHA Enterprise site key, not a server secret.
 4. After that deploy is green, run the contact migration (dry run, then `--execute`).
 5. Run the wipe (dry run, then `--execute`). The wipe is what creates the first super admin and disconnects QuickBooks. Until it runs, old account records do not match the new user schema, so the workspace will not sign those accounts in. `contactInquiries` is kept and should already be migrated.
 
