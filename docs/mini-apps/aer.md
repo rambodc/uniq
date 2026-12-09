@@ -60,4 +60,4 @@ Before Dec 2026 a separate AER Grok Bot answered through a routine webhook (secr
 
 ## Connections
 
-Wells: "Ask AER about this well" may open `/aer/new?well=ID`; the server checks the person can open Wells and the well exists, and only the well's name, licence and LSD go into the question. AER reads no wells or inventory data.
+None for now. The Wells page no longer links here. `/aer/new?well=ID` still works for old links (the server checks the person can open Wells and the well exists, and only the well's name, licence and LSD go into the question). AER reads no wells or inventory data.
