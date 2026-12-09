@@ -7,6 +7,8 @@ import { WellsPage } from "./chrome";
 import { StatusPill } from "./WellsList";
 import { readWellsListState, saveWellsListState, type DocsType } from "./listState";
 import { useAuth } from "../auth/AuthContext";
+import OverviewBody, { TopRow } from "./overview/Overview";
+import { useOverview } from "./overview/useOverview";
 
 const TABS = ["overview", "reports", "nearby", "products", "inventory", "safety", "notes", "volumes", "documents"] as const;
 type Tab = (typeof TABS)[number];
@@ -62,30 +64,26 @@ export default function WellView() {
   const version = well ? String(well.detailSyncedAt || "") : "";
   const derived = (well?.derived || {}) as Record<string, unknown>;
   const busy = request?.status === "pending" || request?.status === "working";
+  const model = useOverview(id, well, version);
   const counts: Partial<Record<Tab, number>> = { reports: Number(derived.reportCount) || row?.reports || undefined, documents: Number(derived.documents) || undefined };
   const refresh = () => { setAskError(""); requestWellDetail(id).catch((error) => setAskError(messageOf(error, "The well could not be refreshed."))); };
 
   if (rows && !row && well === null) return <WellsPage title="Well" backTo="/wells"><p className="portal-empty">That well is not in the list.</p></WellsPage>;
   const name = row?.name || String(well?.name || "Well");
   return <WellsPage title={name} eyebrow="Wells · Well" backTo="/wells">
-    <p className="wx-sub">{row && <StatusPill status={row.status} />} {[row?.lsd, row?.operator, [row?.contractor, row?.rig && `Rig ${row.rig}`].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}{version ? ` · details synced ${whenLabel(version)}` : ""}</p>
+    <p className="wx-sub">{row && <StatusPill status={row.status} />} {[row?.lsd, (row?.licence || well?.license) ? `Licence ${row?.licence || well?.license}` : "", row?.operator, [row?.contractor, row?.rig && `Rig ${row.rig}`].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}{version ? ` · details synced ${whenLabel(version)}` : ""}</p>
     <div className="wx-actions">
       <button className="wx-btn" type="button" onClick={refresh} disabled={busy} aria-busy={busy}><RefreshCw size={18} aria-hidden="true" /> {busy ? "Refreshing…" : "Refresh this well"}</button>
       {row?.lat != null && row?.lon != null && <a className="wx-btn" href={`https://www.google.com/maps?q=${row.lat},${row.lon}`} target="_blank" rel="noreferrer"><ExternalLink size={18} aria-hidden="true" /> Map</a>}
     </div>
     {askError && <p className="portal-empty" role="alert">{askError}</p>}
     {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
-    <div className="wx-facts">
-      <Fact label="Licence" value={row?.licence || well?.license} />
-      <Fact label="Spud → release" value={`${dayLabel(row?.spud)} → ${row?.released ? dayLabel(row.released) : "—"}`} />
-      <Fact label="Total depth" value={row?.td ? `${grouped(row.td, 0)} m MD` : "—"} />
-      <Fact label="Formation · field" value={[row?.formation, row?.field].filter(Boolean).join(" · ")} />
-    </div>
+    <TopRow row={row} well={well} model={model} />
     <nav className="wx-tabs" aria-label="Well sections">
       {TABS.map((item) => <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
     </nav>
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>
-      {current === "overview" && <Overview id={id} well={well || null} version={version} request={request} />}
+      {current === "overview" && (well ? <OverviewBody id={id} well={well} model={model}><div className="wo-s12 wo-props"><Properties well={well} /></div></OverviewBody> : <DetailWaiting well={well} request={request} />)}
       {current === "reports" && <Reports id={id} version={version} />}
       {current === "nearby" && <Nearby rows={rows || []} row={row} />}
       {current === "products" && <Products id={id} version={version} />}
@@ -104,27 +102,9 @@ function DetailWaiting({ well, request }: { well: Well | null | undefined; reque
   return <section className="wx-card" aria-live="polite"><h2>Loading this well&apos;s full details</h2><p className="wx-note">This is the first time anyone opened this well, so its reports are being copied from the mud man app. It usually takes about a minute; this page updates by itself.</p></section>;
 }
 
-function Fact({ label, value }: { label: string; value: unknown }) {
-  const text = value == null || value === "" ? "—" : String(value);
-  return <div className="wx-fact"><small>{label}</small><b>{text}</b></div>;
-}
 function Kv({ label, value }: { label: string; value: unknown }) {
   const text = value == null || value === "" ? "—" : String(value);
   return <div><dt>{label}</dt><dd>{text}</dd></div>;
-}
-
-function Overview({ id, well, version, request }: { id: string; well: Well | null; version: string; request: DetailRequest | null }) {
-  const reports = useGroup(id, "reports", version);
-  const latest = Object.entries(reports || {}).map(([rid, r]) => ({ id: rid, ...(r as Record<string, unknown>) }) as Record<string, unknown> & { id: string }).sort((a, b) => b.id.localeCompare(a.id)).slice(0, 5);
-  return <>
-      <section className="wx-card"><h2>Mud reports</h2>
-        {!well ? <p className="wx-note">{request?.status === "error" ? "Details failed to load." : "Loading this well's reports from the mud man app…"}</p> : !reports ? <p className="wx-note">Loading reports…</p> : latest.length === 0 ? <p className="wx-note">No reports on this well.</p> : <>
-          {latest.map((report) => <div className="wx-rep" key={report.id}><span>#{String(report.reportNumber ?? "")}</span><span>{dayLabel(report.reportDay || report.date)}</span><Link to={`/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(report.id)}`}>{activityLine(report)}</Link><span /></div>)}
-          <p><Link to={`/wells/${encodeURIComponent(id)}/reports`}>All {String((well.derived as Record<string, unknown> | undefined)?.reportCount ?? "")} reports</Link></p>
-        </>}
-      </section>
-    {well && <Properties well={well} />}
-  </>;
 }
 
 function Properties({ well }: { well: Well }) {

@@ -10,6 +10,7 @@ Assigned staff and super admins. Routes under `/wells`, guarded by `RequireMiniA
 | --- | --- |
 | `/wells` | Every well (`WellsList.tsx`): segments Active / All / Completed / Removed (`?seg=`), search (`?q=`), province (`?prov=`), sort (`?sort=`), 100 rows then Show more. The list remembers its spot (segment, search, province, sort, how many rows are shown, scroll position) in `sessionStorage` (`src/wells/listState.ts`, per person), so Back from a well, or leaving to the dashboard and returning, shows the list exactly as it was without a reload; rows already in memory render on the first frame. The URL's filter parameters win when present. Logging out clears it |
 | `/wells/:wellId` | Redirects to `overview` |
+| `/wells/:wellId/3d` | Full 3D wellbore on its own page (`overview/Well3DPage.tsx`, standard top bar with Back to the Overview): legs chips (show or hide each leg), Sections / Mud weight colouring, Casing, Progress, vertical exaggeration 1× / 5× / 10× (below the target-zone top only), zoom, and a side panel with per-leg stats, casing and daily progress. three.js loads lazily, only on this page and the Overview preview |
 | `/wells/:wellId/:tab` | One well (`WellView.tsx`) |
 | `/wells/:wellId/reports/:reportId` | One daily report (`ReportPage.tsx`) |
 
@@ -17,7 +18,10 @@ Segments: Active = status starts with "active"; Removed = status starts with "re
 
 Tabs, in order: Overview, Reports, Nearby, Products, Inventory, Safety, Notes, Volume tracking, Documents. There is no Costs tab and no AER data (the Wells page holds well info only; AER lives in its own mini app).
 
-- Overview: the latest mud reports and the well's properties.
+- Header (every tab): name, then a meta line with LSD, licence (plain text), operator, contractor and rig; then a top row of three cards with small visuals (Spud → Release with a day strip coloured by hole section, Total depth with a depth gauge that branches per leg, Formation · Field with a decorative strata column) and a satellite map tile (Leaflet + Esri World Imagery and its reference labels, loaded lazily) with a pin and each leg's lateral drawn in its leg colour.
+- Overview (`src/wells/overview/`): 3D preview (opens `/wells/:id/3d`), rig card (illustration image `public/images/wells/rig-illustration.jpg`, captioned "Illustration"), depth vs day (one series per leg), hole sections and casing, well story, mud property sparklines, top products (quantities only, litres and sacks/pails apart, never prices), safety / notes / documents rings, the well's properties, then the latest mud reports. Everything comes from the well doc; a missing value shows as a dash or the card is left out, never a made-up number.
+- Legs: from the volume tracking sheet (`numberOfLegs`, `hg_LegStart[i]` / `hg_LegEnd[i]`); each report is assigned to a leg by its depth. Without a tracking sheet a drop of more than 100 m in the main hole starts a new leg (its kickoff marked est.). Colours: leg 1 teal, leg 2 orange, then blue, pink, lime and onwards (`legColor` in `overview/model.ts`); surface and intermediate keep their own colours. Works for any number of legs, including single-leg wells.
+- The path is approximate: there are no survey files, so `overview/model.ts` walks the daily reports' MD, inclination, azimuth and TVD (reported TVD honoured; a 0° inclination deep in a deviated hole counts as missing; a lateral report without TVD takes the nearest lateral TVD). Legs branch from the parent at their kickoff; a leg with no reports follows the parent's direction. Formation tops are not in the data, so the strata are decorative and only the target zone (from lateral TVDs) is drawn.
 - Nearby: our 10 nearest wells (haversine on the list's lat/lon, in the browser).
 - Header buttons: Refresh this well, Map.
 
@@ -30,7 +34,7 @@ One top-level collection, `wellsApp`. Browsers read (rules: `canReadWells`) and 
 - `wellsApp/main/meta/index` — `version`, `builtAt`, `lastDailyAt`, `count`, `pages`, `counts`, `bounds` [{first, last}] per page
 - `wellsApp/main/index/{000..}` — `rows` (about 800 per page, sorted by id): id, name, lsd, licence, operator, contractor, rig, status, province, field, formation, spud, released, td, lat, lon, reports, firstReport, lastReport, source
 - `wellsApp/main/wells/{wellId}` — one doc per well (`layout: "onedoc-v1"`, written by the box's `wells_bulk.mjs` / `onedoc.mjs`): the well's root fields as before, plus `x.*` JSON strings that hold its reports, per-report inventory (each distinct line stored once, referenced by index), products, inventory, safety, notes, volume tracking and documents (PDF links). A rare well over ~900 KB continues in `wellsApp/main/wells/{wellId}__part2` (and `__part3`), listed in `xParts`. `src/wells/onedoc.ts` rebuilds the old per-tab docs in memory, so opening a well is one read and every tab and report page is served from it.
-- Wells not migrated yet (no `layout`) still use the old subcollections `reports` (+ `reports/{id}/inventory`), `products`, `inventory`, `safety`, `notes`, `tracking`, `documents`; `data.ts` falls back to them automatically. An on-demand refresh (`requests`) still writes that old layout until the next bulk run repacks the well.
+- Wells not migrated yet (no `layout`) still use the old subcollections `reports` (+ `reports/{id}/inventory`), `products`, `inventory`, `safety`, `notes`, `tracking`, `documents`; `data.ts` falls back to them automatically. An on-demand refresh (`requests`) writes the one-doc layout too (`detail.mjs` via `onedoc_write.mjs`, the same encoder as the bulk load): it checks the encoding round-trips losslessly, writes, reads it back, and only then removes that well's old subcollections.
 - `wellsApp/main/requests/{wellId}` — `status` pending | working | done | error, written by `requestWellDetail` and the box
 
 The old `wellsApp/main/olderWells/**` and `meta/olderWells` copy (it carried prices) is denied to browsers and no screen reads it.
@@ -45,12 +49,12 @@ The old `wellsApp/main/olderWells/**` and `meta/olderWells` copy (it carried pri
 
 - `build_index.mjs --build` (one time) / `--weekly`: the list from the mirror's daily JSON exports.
 - `daily.mjs` (inside `app_sync.mjs --daily`): new wells, a refresh of active wells and wells with a report in the last 14 days (status, report counts, and the detail copy when it exists, for PDF links), the weekly export diff, then the AER feed + summary rebuild + load.
-- `detail.mjs`: the on-demand copy, run by `app_sync.mjs --requests`, which now checks about every minute.
+- `detail.mjs`: the on-demand copy, run by `app_sync.mjs --requests`, which now checks about every minute; it writes one-doc through `onedoc_write.mjs`.
 - `aer_load.mjs` plus `/workspace/aer-wells/` (`reader_local.py`, `build.py`, `feed.py`): AER/Petrinex summaries joined by licence number. The reader is isolated so it can be swapped for BigQuery.
 
 ## Code
 
-- Frontend: `src/wells/WellsApp.tsx`, `WellsList.tsx`, `WellView.tsx`, `ReportPage.tsx`, `ProductionChart.tsx`, `chrome.tsx`, `data.ts`, `onedoc.ts`, `listState.ts`, `wells.css`.
+- Frontend: `src/wells/WellsApp.tsx`, `WellsList.tsx`, `WellView.tsx`, `ReportPage.tsx`, `ProductionChart.tsx`, `chrome.tsx`, `data.ts`, `onedoc.ts`, `listState.ts`, `wells.css`; Overview and 3D in `src/wells/overview/` (`model.ts` builds legs, sections, casing and steps from the well doc and is tested in `model.test.ts`; `Overview.tsx`, `charts.tsx`, `MapTile.tsx`, `Well3D.tsx`, `Well3DPage.tsx`, `useOverview.ts`, `overview.css`).
 - Functions: `functions/wells-functions.js` (`requestWellDetail`), `functions/wells.js` (helpers). `functions/scripts/product-usage.mjs` (Inventory Bot) reads `wellsApp` report history with the Admin SDK.
 
 ## Connections
