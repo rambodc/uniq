@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Archive, ArchiveRestore, ArrowRight, DatabaseZap, Drill, Fuel, MessageSquarePlus } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowRight, DatabaseZap, Fuel, MessageSquarePlus } from "lucide-react";
+import WellIcon from "../auth/WellIcon";
 import { AppIcon } from "../auth/AppIcon";
 import ConfirmDialog from "../auth/ConfirmDialog";
 import { aerArchiveChat, messageOf } from "../core/api";
@@ -40,7 +41,7 @@ export default function ChatList() {
   return <PageShell title="AER" eyebrow="Ask the data" appId="aer" back>
     <ReadyToast chat={toast} onClose={dismiss} />
     <p className="portal-lead">Ask about public AER and Petrinex data (Alberta and Saskatchewan){wells ? " and our app's wells, reports and documents" : ""}, by typing or by voice. AER looks it up, replies here usually within a minute or two, and can attach CSV, Excel, PDF, charts and maps. Your chats are private to you.</p>
-    <div className="aer-scope"><span><DatabaseZap size={14} aria-hidden="true" /> AER</span><span><Fuel size={14} aria-hidden="true" /> Petrinex</span>{wells && <span><Drill size={14} aria-hidden="true" /> Our wells</span>}</div>
+    <div className="aer-scope"><span><DatabaseZap size={14} aria-hidden="true" /> AER</span><span><Fuel size={14} aria-hidden="true" /> Petrinex</span>{wells && <span><WellIcon size={16} aria-hidden="true" /> Our wells</span>}</div>
     {status?.paused && <p className="aer-paused" role="status">Answers are paused right now. You can still ask: questions wait in the queue and are answered when answers resume.</p>}
     {lastChat && <div className="aer-resume">{lastChat.unread && <span className="aer-unread" title="Unread" />}<span className="grow"><small>Continue your last chat</small><strong>{lastChat.title}</strong></span><Link className="aer-ghost" to={`/aer/${lastChat.id}`}>Open <ArrowRight size={16} aria-hidden="true" /></Link></div>}
     <div className="aer-actions"><Link className="aer-primary" to="/aer/new"><MessageSquarePlus size={18} aria-hidden="true" /> New chat</Link>{left != null && <span className="aer-quota">{left} of {status!.limits.perUserPerDay} questions left today</span>}</div>
@@ -52,7 +53,7 @@ export default function ChatList() {
       <p className="mail-count">{shown.length === 1 ? "1 chat" : `${shown.length} chats`}{archived ? " archived" : ""} · <button type="button" className="aer-toggle" onClick={() => setArchived((v) => !v)}>{archived ? "Show current chats" : "Show archived"}</button></p>
       {shown.length === 0 ? <p className="portal-empty">{archived ? "No archived chats." : needle ? "No chats match." : "No chats yet. Start one with New chat."}</p> : <ul className="mail-list">
         {shown.map((chat) => { const label = statusLabel(chat.lastStatus); const ActionIcon = chat.archived ? ArchiveRestore : Archive; return <li key={chat.id} className="aer-chat-item"><Link className="mail-row" to={`/aer/${chat.id}`}>
-          <AppIcon icon={chat.context?.type === "well" ? Drill : DatabaseZap} />
+          <AppIcon icon={chat.context?.type === "well" ? WellIcon : DatabaseZap} />
           <span className="mail-row-body">
             <span className="mail-row-top"><strong>{chat.title}</strong><time dateTime={chat.updatedAt}>{timeLabel(chat.updatedAt)}</time></span>
             {label && <span className={`aer-status ${label.tone}`}>{label.tone === "work" && <i className="aer-dot" />}{label.text}</span>}

@@ -83,6 +83,11 @@ export async function loadReport(wellId: string, reportId: string): Promise<{ re
   ]);
   return { report: reportSnap.exists() ? reportSnap.data() : null, inventory: Object.fromEntries(inventorySnap.docs.map((item) => [item.id, item.data()])) };
 }
+/** Per-report inventory for every report (one-doc wells only, where it is already in memory); null on the old layout. */
+export async function loadInventories(wellId: string): Promise<Record<string, DocMap> | null> {
+  const { packed } = await loaded(wellId).catch(() => ({ packed: null }) as { packed: Expanded | null });
+  return packed ? packed.inventory : null;
+}
 export function watchRequest(wellId: string, onChange: (request: DetailRequest | null) => void) {
   return onSnapshot(doc(root(), "requests", wellId), (snap) => onChange(snap.exists() ? (snap.data() as DetailRequest) : null), () => onChange(null));
 }
