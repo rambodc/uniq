@@ -28,6 +28,11 @@
 /* detail */
 .wx-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}
 .wx-sub{margin:0 0 14px;color:var(--portal-muted);font-size:14px}
+.wx-refresh{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin:0 0 0 4px;padding:0;vertical-align:middle;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-panel-solid);color:var(--portal-muted);cursor:pointer;transition:color .15s,border-color .15s}
+.wx-refresh:hover{color:var(--portal-teal,#12caa7);border-color:currentColor}
+.wx-refresh:focus-visible{outline:2px solid var(--portal-teal,#12caa7);outline-offset:2px}
+.wx-refresh.busy{cursor:default;opacity:.7}.wx-refresh.busy svg{animation:wx-spin 1s linear infinite}
+@keyframes wx-spin{to{transform:rotate(360deg)}}
 .wx-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
 .wx-fact{display:grid;gap:3px;padding:12px 14px;border:1px solid var(--portal-line);border-radius:14px;background:var(--portal-panel)}
 .wx-fact small{color:var(--portal-muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
