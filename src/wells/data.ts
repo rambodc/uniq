@@ -1,5 +1,6 @@
 import { collection, doc, getDoc, getDocs, onSnapshot, type DocumentData } from "firebase/firestore";
 import { db } from "../core/firebase";
+import { expandWell, isOneDoc, type Expanded } from "./onedoc";
 
 /** One row of the wells list (wellsApp/main/index/{page}.rows), written by the box from the mud man app's mirror. */
 export type WellRow = {
@@ -43,15 +44,39 @@ export async function loadIndex(): Promise<{ meta: IndexMeta | null; rows: WellR
   indexCache = { version: meta.version, meta, rows };
   return { meta, rows };
 }
+type Loaded = { root: DocumentData | null; packed: Expanded | null };
+/** Latest load per well. New layout: the whole well is one doc (plus a rare __part2/3), read once and served to every tab and
+ *  report page from memory. Wells not migrated yet still read the old subcollections. */
+const wellLoads = new Map<string, Promise<Loaded>>();
+function fetchWell(id: string): Promise<Loaded> {
+  const promise = (async (): Promise<Loaded> => {
+    const snap = await getDoc(doc(root(), "wells", id));
+    if (!snap.exists()) return { root: null, packed: null };
+    const data = snap.data();
+    if (!isOneDoc(data)) return { root: { id: snap.id, ...data }, packed: null };
+    const partIds = Array.isArray(data.xParts) ? (data.xParts as string[]) : [];
+    const parts = await Promise.all(partIds.map((partId) => getDoc(doc(root(), "wells", partId))));
+    const packed = expandWell(data, parts.map((part) => part.data() || {}));
+    return { root: { id: snap.id, ...packed.root }, packed };
+  })();
+  wellLoads.set(id, promise);
+  if (wellLoads.size > 12) wellLoads.delete(wellLoads.keys().next().value as string);
+  promise.catch(() => { if (wellLoads.get(id) === promise) wellLoads.delete(id); });
+  return promise;
+}
+const loaded = (id: string) => wellLoads.get(id) || fetchWell(id);
 export async function loadWell(id: string): Promise<DocumentData | null> {
-  const snap = await getDoc(doc(root(), "wells", id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  return (await fetchWell(id)).root;
 }
 export async function loadGroup(wellId: string, group: string): Promise<DocMap> {
+  const { packed } = await loaded(wellId).catch(() => ({ packed: null }) as { packed: Expanded | null });
+  if (packed) return packed.groups[group] || {};
   const snap = await getDocs(collection(root(), "wells", wellId, group));
   return Object.fromEntries(snap.docs.map((item) => [item.id, item.data()]));
 }
 export async function loadReport(wellId: string, reportId: string): Promise<{ report: DocumentData | null; inventory: DocMap }> {
+  const { packed } = await loaded(wellId).catch(() => ({ packed: null }) as { packed: Expanded | null });
+  if (packed) return { report: packed.reports[reportId] || null, inventory: packed.inventory[reportId] || {} };
   const [reportSnap, inventorySnap] = await Promise.all([
     getDoc(doc(root(), "wells", wellId, "reports", reportId)),
     getDocs(collection(root(), "wells", wellId, "reports", reportId, "inventory")),
