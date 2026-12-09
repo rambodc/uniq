@@ -42,6 +42,6 @@ export default function ChatList() {
         </Link></li>; })}
       </ul>}
     </>}
-    <p className="aer-foot">In scope: AER and Petrinex public data (licences, well records, spuds, production, locations){wells ? ", and our app's well data (status, reports, products used, notes, safety, documents)" : ""}. Not Inventory Bot data. No prices or dollar figures. Each person can ask {status?.limits.perUserPerDay ?? 20} questions a day; questions are up to {status?.limits.maxChars ?? 2000} characters. Files in answers are kept for 90 days.</p>
+    <p className="aer-foot">In scope: AER and Petrinex public data (licences, well records, spuds, production, locations){wells ? ", and our app's well data (status, reports, products used, notes, safety, documents)" : ""}. Not Inventory Bot data. No prices or dollar figures. Each person can ask {status?.limits.perUserPerDay ?? 100} questions a day; questions are up to {status?.limits.maxChars ?? 2000} characters. Files in answers are kept for 90 days.</p>
   </PageShell>;
 }
