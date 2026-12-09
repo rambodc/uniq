@@ -84,3 +84,23 @@ test("a PDF from final_answer with no table gets the last query's rows, in the P
   assert.deepEqual(result.blocks.map((b) => b.type), ["text", "table", "file"]);
   assert.equal(saved[0].body.subarray(0, 4).toString("latin1"), "%PDF");
 });
+
+test("a tool call written as XML in the message text is read as a tool call, so its file is built", async () => {
+  const xml = `<final_answer>
+<text> The data comes from the most recent rows.</text>
+<files>
+<kind>xlsx</kind>
+<name>recent_wells</name>
+<sheets>
+<name>Wells</name>
+<sql>SELECT well_name FROM petrinex_well_infrastructure LIMIT 20</sql>
+</sheets>
+</files>
+</final_answer>`;
+  const bigQuery = { query: async () => ({ columns: ["well_name"], rows: [["A"], ["B"]], totalRows: 2, truncated: false, bytes: 1 }) };
+  const saved = [];
+  const result = await runAnswer({ apiKey: "k", fetchImpl: async () => grokReply({ content: xml }), bigQuery, question: "Give me an Excel file of the wells", today: "d", saveFile: async (name, body) => { saved.push(name); return { path: name, size: body.length }; } });
+  assert.deepEqual(saved, ["recent_wells.xlsx"]);
+  assert.equal(result.blocks[0].text, "The data comes from the most recent rows.");
+  assert.ok(result.blocks.some((b) => b.type === "file"));
+});
