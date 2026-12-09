@@ -29,9 +29,8 @@ One top-level collection, `wellsApp`. Browsers read (rules: `canReadWells`) and 
 
 - `wellsApp/main/meta/index` — `version`, `builtAt`, `lastDailyAt`, `count`, `pages`, `counts`, `bounds` [{first, last}] per page
 - `wellsApp/main/index/{000..}` — `rows` (about 800 per page, sorted by id): id, name, lsd, licence, operator, contractor, rig, status, province, field, formation, spud, released, td, lat, lon, reports, firstReport, lastReport, source
-- `wellsApp/main/meta/aerIndex` — `ids` of wells with an AER summary, `asOf`, `count` (not read by the Wells page; left for now)
-- `wellsApp/main/aer/{wellId}` — slim AER/Petrinex summary (not read by the Wells page; left for now)
-- `wellsApp/main/wells/{wellId}` and subcollections `reports` (+ `reports/{id}/inventory`), `products`, `inventory`, `safety`, `notes`, `tracking`, `documents` (pages of PDF links) — the on-demand detail copy
+- `wellsApp/main/wells/{wellId}` — one doc per well (`layout: "onedoc-v1"`, written by the box's `wells_bulk.mjs` / `onedoc.mjs`): the well's root fields as before, plus `x.*` JSON strings that hold its reports, per-report inventory (each distinct line stored once, referenced by index), products, inventory, safety, notes, volume tracking and documents (PDF links). A rare well over ~900 KB continues in `wellsApp/main/wells/{wellId}__part2` (and `__part3`), listed in `xParts`. `src/wells/onedoc.ts` rebuilds the old per-tab docs in memory, so opening a well is one read and every tab and report page is served from it.
+- Wells not migrated yet (no `layout`) still use the old subcollections `reports` (+ `reports/{id}/inventory`), `products`, `inventory`, `safety`, `notes`, `tracking`, `documents`; `data.ts` falls back to them automatically. An on-demand refresh (`requests`) still writes that old layout until the next bulk run repacks the well.
 - `wellsApp/main/requests/{wellId}` — `status` pending | working | done | error, written by `requestWellDetail` and the box
 
 The old `wellsApp/main/olderWells/**` and `meta/olderWells` copy (it carried prices) is denied to browsers and no screen reads it.
@@ -51,9 +50,9 @@ The old `wellsApp/main/olderWells/**` and `meta/olderWells` copy (it carried pri
 
 ## Code
 
-- Frontend: `src/wells/WellsApp.tsx`, `WellsList.tsx`, `WellView.tsx`, `ReportPage.tsx`, `ProductionChart.tsx`, `chrome.tsx`, `data.ts`, `wells.css`.
+- Frontend: `src/wells/WellsApp.tsx`, `WellsList.tsx`, `WellView.tsx`, `ReportPage.tsx`, `ProductionChart.tsx`, `chrome.tsx`, `data.ts`, `onedoc.ts`, `listState.ts`, `wells.css`.
 - Functions: `functions/wells-functions.js` (`requestWellDetail`), `functions/wells.js` (helpers). `functions/scripts/product-usage.mjs` (Inventory Bot) reads `wellsApp` report history with the Admin SDK.
 
 ## Connections
 
-AER links back here (`/wells/:id`) from chats about a well, and the AER bot reads `wellsApp/main/aer` and `index`. Inventory Bot keeps its own slim copy at `inventoryBot/main/appWells`; that is not this collection.
+AER links back here (`/wells/:id`) from chats about a well (AER reads our wells from BigQuery `wells`, not from Firestore). `wellsApp/main/aer` and `meta/aerIndex` were removed and are closed by the rules. Inventory Bot keeps its own slim copy at `inventoryBot/main/appWells`; that is not this collection.
