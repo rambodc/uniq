@@ -5,7 +5,7 @@ import { USER_TYPE_LABELS } from "../auth/miniApps";
 import { messageOf, sendUserInvite, setUserDisabled, type UserRecord } from "../core/api";
 import { PageShell } from "../auth/Shell";
 import Avatar from "../auth/Avatar";
-import ConfirmDialog from "./ConfirmDialog";
+import ConfirmDialog from "../auth/ConfirmDialog";
 import type { ToastTone } from "./Toasts";
 import { FILTERS, appChips, filterCounts, fullName, inviteBadge, lastSeen, needsAttention, visibleUsers, type UserFilter } from "./userHelpers";
 

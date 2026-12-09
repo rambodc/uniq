@@ -1,0 +1,28 @@
+/* Shared in-app confirmation (src/auth/ConfirmDialog.tsx). Same look as the User Access dialogs. */
+.portal-root{--users-danger:#c43e3a;--users-danger-bg:rgba(196,62,58,.12)}
+.portal-root[data-theme="dark"]{--users-danger:#ff8f88;--users-danger-bg:rgba(255,120,110,.14)}
+.users-dialog{width:min(420px,calc(100% - 32px));padding:0;border:1px solid var(--portal-line);border-radius:22px;background:var(--portal-panel-solid);color:var(--portal-text);box-shadow:0 30px 80px rgba(0,0,0,.35)}
+.users-dialog::backdrop{background:rgba(2,12,18,.55);backdrop-filter:blur(3px)}
+.users-dialog[open]{animation:users-pop .18s ease-out}
+.users-dialog-panel{display:grid;gap:10px;padding:22px}
+.users-dialog-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:color-mix(in srgb,var(--portal-teal) 15%,transparent);color:var(--portal-teal)}
+.users-dialog.is-danger .users-dialog-icon{background:var(--users-danger-bg);color:var(--users-danger)}
+.users-dialog h2{margin:4px 0 0;font-size:19px;letter-spacing:-.01em}
+.users-dialog p{margin:0;color:var(--portal-muted);font-size:14.5px;line-height:1.5;overflow-wrap:anywhere}
+.users-dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:10px}
+.users-dialog .users-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.users-dialog .users-btn:hover:not(:disabled){border-color:color-mix(in srgb,var(--portal-teal) 55%,var(--portal-line))}
+.users-dialog .users-btn:focus-visible{outline:2px solid var(--portal-teal);outline-offset:2px}
+.users-dialog .users-btn:disabled{opacity:.55;cursor:not-allowed}
+.users-dialog .users-btn.is-primary{border-color:transparent;color:#032018;background:linear-gradient(135deg,#35f5c7,#12caa7);box-shadow:0 10px 26px rgba(25,218,180,.18)}
+.users-dialog .users-btn.is-danger{border-color:transparent;color:#fff;background:#c43e3a;box-shadow:0 10px 26px rgba(196,62,58,.25)}
+@keyframes users-pop{from{opacity:0;transform:translateY(8px) scale(.98)}}
+@keyframes users-sheet{from{transform:translateY(100%)}}
+@media(max-width:800px){
+  .users-dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:22px 22px 0 0;border-bottom:0}
+  .users-dialog-panel{padding:22px 18px calc(18px + env(safe-area-inset-bottom))}
+  .users-dialog-actions{flex-direction:column-reverse}
+  .users-dialog-actions .users-btn{width:100%;min-height:52px}
+  .users-dialog[open]{animation:users-sheet .22s ease-out}
+}
+@media(prefers-reduced-motion:reduce){.users-dialog[open]{animation:none}}

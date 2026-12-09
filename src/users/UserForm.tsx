@@ -5,7 +5,7 @@ import { ASSIGNABLE_MINI_APP_IDS, ICONS, USER_TYPE_LABELS, miniAppById, type Min
 import { createUser, messageOf, updateUser, type UserInput, type UserRecord } from "../core/api";
 import { PageShell } from "../auth/Shell";
 import Avatar from "../auth/Avatar";
-import ConfirmDialog from "./ConfirmDialog";
+import ConfirmDialog from "../auth/ConfirmDialog";
 import type { ToastTone } from "./Toasts";
 import { EMPTY_USER, cleanInput, fullName, inviteBadge, lastSeen, validateUser, type FieldErrors } from "./userHelpers";
 

@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { auth, authReady } from "../core/firebase";
 import { getAccess, type Access, type Profile } from "../core/api";
 import type { MiniAppId, UserType } from "./miniApps";
+import { clearWellsListState } from "../wells/listState";
 import { accessErrorMessage } from "./signInMessages";
 
 export type AuthState = {
@@ -72,7 +73,7 @@ function AuthProviderLive({ children }: { children: ReactNode }) {
       accessError,
       accessLoading: Boolean(user && verified && !ready),
       can: (app) => miniApps.includes(app),
-      logout: () => signOut(auth),
+      logout: () => { clearWellsListState(); return signOut(auth); },
     };
   }, [user, loading, uid, verified, access, accessError]);
   return <Context.Provider value={value}>{children}</Context.Provider>;

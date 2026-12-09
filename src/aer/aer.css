@@ -137,3 +137,16 @@
   .aer-image figcaption{flex-wrap:wrap}.aer-image .aer-ghost{width:100%;justify-content:center}
 }
 @media(max-width:420px){.aer-talk-end span,.aer-talk-who .aer-talk-text{font-size:13px}.aer-wave{min-width:40px}}
+
+/* Chat list: archive / unarchive button on each row */
+.aer-chat-item{display:flex;align-items:stretch;border-bottom:1px solid var(--portal-line)}
+.aer-chat-item:last-child{border-bottom:0}
+.aer-chat-item .mail-row{flex:1;min-width:0;border-bottom:0;padding-right:8px}
+.aer-row-action{position:relative;flex:none;align-self:center;display:inline-flex;align-items:center;gap:6px;min-height:40px;margin:0 14px 0 0;padding:0 14px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-panel-solid);color:var(--portal-muted);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;transition:color .15s,border-color .15s,background .15s}
+.aer-row-action:hover,.aer-row-action:focus-visible{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--portal-line));background:color-mix(in srgb,var(--accent) 10%,var(--portal-panel-solid))}
+.aer-row-action:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:600px){
+  .aer-row-action{width:44px;height:44px;padding:0;margin-right:10px;justify-content:center}
+  .aer-row-action span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+  .aer-chat-item .mail-row{padding-left:14px}
+}

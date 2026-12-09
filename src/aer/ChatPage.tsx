@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Archive, AudioLines, Check, Download, Drill, FileText, Loader2, RotateCcw, Send, Square } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { PageShell } from "../auth/Shell";
+import ConfirmDialog from "../auth/ConfirmDialog";
 import { aerArchiveChat, aerAsk, aerCancel, aerMarkRead, aerRetry, messageOf } from "../core/api";
 import { loadIndex } from "../wells/data";
 import { fileUrl, sizeLabel, statusLabel, timeLabel, watchChat, watchMessages, type Block, type Chat, type Message } from "./data";
@@ -26,6 +27,8 @@ export default function ChatPage() {
   const [loadError, setLoadError] = useState(false);
   const wellParam = !chatId ? params.get("well") || "" : "";
   const [well, setWell] = useState<{ id: string; name: string } | null>(null);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const voice = useVoice();
   const setVoiceChat = voice?.setChatId;
   useEffect(() => { setVoiceChat?.(chatId); }, [chatId, setVoiceChat]);
@@ -61,7 +64,7 @@ export default function ChatPage() {
     {loadError && <p className="portal-empty" role="alert">This chat could not be loaded. Refresh the page to try again.</p>}
     {context && <p className="aer-context"><Drill size={15} aria-hidden="true" /> About <Link to={`/wells/${encodeURIComponent(context.wellId)}`}>{context.name}</Link></p>}
     {chat && <div className="aer-head-row"><h2>{chat.messageCount} messages · started {timeLabel(chat.createdAt)}</h2>
-      <button className="aer-ghost" type="button" onClick={() => aerArchiveChat(chat.id, !chat.archived).then(() => navigate("/aer"))}><Archive size={16} aria-hidden="true" /> {chat.archived ? "Unarchive" : "Archive"}</button></div>}
+      <button className="aer-ghost" type="button" onClick={() => setConfirmArchive(true)}><Archive size={16} aria-hidden="true" /> {chat.archived ? "Unarchive" : "Archive"}</button></div>}
     <div className="aer-chat">
       {messages.map((message) => message.role === "user" ? <UserMessage key={message.id} message={message} /> : <BotMessage key={message.id} message={message} paused={!!status?.paused} onChange={reload} />)}
       <div ref={bottom} />
@@ -69,7 +72,18 @@ export default function ChatPage() {
     {(chat !== undefined || !chatId) && !(chatId && chat === null) && <Composer chatId={chatId} wellId={well?.id} emailDefault={status?.emailPref ?? false} chips={messages.length ? [] : well ? WELL_CHIPS : CHIPS}
       limit={status?.limits.maxChars ?? 2000} left={status ? Math.max(0, status.limits.perUserPerDay - status.usage.today) : null} busy={open >= (status?.limits.inFlightPerUser ?? 2)}
       onSent={(id) => { reload(); if (!chatId) navigate(`/aer/${id}`, { replace: true }); }} />}
-  </PageShell>;
+  <ConfirmDialog
+      open={confirmArchive && !!chat}
+      icon={chat?.archived ? "unarchive" : "archive"}
+      title={chat?.archived ? "Unarchive this chat?" : "Archive this chat?"}
+      body={chat ? (chat.archived ? `“${chat.title}” moves back to your current chats.` : `“${chat.title}” moves to your archived chats. You can unarchive it any time from Show archived on the chat list.`) : ""}
+      confirmLabel={chat?.archived ? "Unarchive" : "Archive"}
+      busyLabel={chat?.archived ? "Unarchiving…" : "Archiving…"}
+      busy={archiving}
+      onConfirm={() => { if (!chat) return; setArchiving(true); aerArchiveChat(chat.id, !chat.archived).then(() => navigate("/aer")).catch(() => setArchiving(false)); }}
+      onCancel={() => { if (!archiving) setConfirmArchive(false); }}
+    />
+    </PageShell>;
 }
 
 function UserMessage({ message }: { message: Message }) {

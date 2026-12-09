@@ -10,7 +10,7 @@ Staff ask questions, by typing or by voice, about public AER and Petrinex data (
 
 | Path | Screen |
 | --- | --- |
-| `/aer` | Chat list (`ChatList.tsx`): continue last chat, New chat, questions left today, search, archived toggle, unread dots |
+| `/aer` | Chat list (`ChatList.tsx`): continue last chat, New chat, questions left today, search, archived toggle, unread dots. Each row has an Archive button (Unarchive in the archived view) that opens the shared in-app confirmation (`src/auth/ConfirmDialog.tsx`; Cancel, Escape or a click outside closes it) before calling `aerArchiveChat`; the Archive / Unarchive button inside a chat asks the same way |
 | `/aer/new` | New chat (`ChatPage.tsx`); `?well=ID` starts a chat about one well (checked on the server) |
 | `/aer/:chatId` | One chat: messages, live progress steps, answer blocks (text, table, file chips, inline image previews, sources), Stop / Retry, Archive, composer with the round voice button |
 
