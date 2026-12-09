@@ -38,6 +38,11 @@ export default function Well3DPage() {
   const dens = model?.reports.map((r) => r.density).filter((d): d is number => d != null) || [];
   const lo = dens.length ? Math.min(...dens) : 0, hi = dens.length ? Math.max(...dens) : 0;
   const toggle = (i: number) => setHidden((h) => (h.includes(i) ? h.filter((x) => x !== i) : [...h, i]));
+  const allVisible = model ? hidden.length === 0 : false;
+  const toggleAll = () => {
+    if (!model) return;
+    setHidden((h) => (h.length === 0 ? model.legs.map((l) => l.index) : []));
+  };
   return <WellsPage title={name} eyebrow="Wells · Well · 3D view" backTo={back}>
     <p className="wx-sub">{meta}</p>
     {!model || !view ? <p className="wx-note">Loading the 3D view…</p> : <div className="wo-open3d">
@@ -48,7 +53,7 @@ export default function Well3DPage() {
           <span className="wo-chipgrp" aria-label="Vertical exaggeration">{[1, 5, 10].map((k) => <button key={k} type="button" className={exag === k ? "on" : ""} onClick={() => setExag(k)} disabled={!model.lateralTvd && k > 1} title={model.lateralTvd ? "Stretch depth below the top of the lateral zone" : "Needs lateral TVDs"}>{k}×</button>)}</span>
         </div>
         {model.legs.length > 1 && <div className="wo-chips wo-legchips" role="group" aria-label="Show or hide legs">{model.legs.map((l) => <button key={l.index} type="button" aria-pressed={!hidden.includes(l.index)} className={`wo-legchip${hidden.includes(l.index) ? "" : " on"}`} style={{ "--c": l.color } as CSSProperties} onClick={() => toggle(l.index)}><i />{l.label}</button>)}
-          <button type="button" className="wo-legchip" onClick={() => setHidden([])}>All</button></div>}
+          <button type="button" aria-pressed={allVisible} className={`wo-legchip${allVisible ? " on" : ""}`} onClick={toggleAll}>All</button></div>}
         <div className="wo-stage">
           <Suspense fallback={<p className="wx-note">Loading 3D…</p>}><Well3D model={model} mode="full" view={view} cmd={cmd} /></Suspense>
           <div className="wo-zoom"><button type="button" aria-label="Zoom in" onClick={() => setCmd({ id: cmd.id + 1, kind: "in" })}>+</button><button type="button" aria-label="Zoom out" onClick={() => setCmd({ id: cmd.id + 1, kind: "out" })}>−</button><button type="button" aria-label="Reset view" onClick={() => setCmd({ id: cmd.id + 1, kind: "reset" })}>⟲</button></div>
