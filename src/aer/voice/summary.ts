@@ -16,7 +16,7 @@ export function answerSummary(message: Message, max = 3500) {
     parts.push(`Table${b.title ? ` "${b.title}"` : ""} (${b.rows.length} rows, shown in the chat): ${b.columns.join(" | ")}; ${rows.join("; ")}`);
   }
   const files = blocks.filter((b) => b.type === "file" || b.type === "image").map((b) => ("name" in b ? b.name : ""));
-  if (files.length) parts.push(`Files added to the chat: ${files.join(", ")}.`);
+  parts.push(files.length ? `Files added to the chat: ${files.join(", ")}.` : "No file was added to the chat. If the person asked for a file, say it could not be made.");
   const text = parts.join("\n");
   return text.length > max ? `${text.slice(0, max)}…` : text || "AER answered in the chat.";
 }

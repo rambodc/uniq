@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import { HttpsError } from "firebase-functions/v2/https";
 
-export const AER_LIMITS = Object.freeze({ perUserPerDay: 20, globalPerDay: 150, inFlightPerUser: 2, maxChars: 2000, fileDays: 90, queuedStaleMinutes: 5, workingTimeoutMinutes: 15 });
+export const AER_LIMITS = Object.freeze({ perUserPerDay: 100, globalPerDay: 150, inFlightPerUser: 2, maxChars: 2000, fileDays: 90, queuedStaleMinutes: 5, workingTimeoutMinutes: 15 });
 export const SYSTEM_ID = "_system";
 export const OPEN_STATUSES = ["queued", "working"];
 export const FINAL_STATUSES = ["done", "refused", "failed", "cancelled"];

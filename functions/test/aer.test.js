@@ -5,14 +5,14 @@ import { AER_LIMITS, allowedSources, chatTitle, docId, edmontonDay, limitReason,
 import { buildAerReadyEmail, EMAIL_FROM } from "../mailer.js";
 import { findWellRow, needsRequest, pageFor } from "../wells.js";
 
-test("AER limits are 20 a day each, 150 a day in all, 2 in flight, 2,000 characters, files kept 90 days", () => {
-  assert.equal(AER_LIMITS.perUserPerDay, 20);
+test("AER limits are 100 a day each, 150 a day in all, 2 in flight, 2,000 characters, files kept 90 days", () => {
+  assert.equal(AER_LIMITS.perUserPerDay, 100);
   assert.equal(AER_LIMITS.globalPerDay, 150);
   assert.equal(AER_LIMITS.inFlightPerUser, 2);
   assert.equal(AER_LIMITS.maxChars, 2000);
   assert.equal(AER_LIMITS.fileDays, 90);
   assert.equal(limitReason({ dayCount: 19, globalCount: 149, inFlight: 1 }), null);
-  assert.match(limitReason({ dayCount: 20 }), /20 questions today/);
+  assert.match(limitReason({ dayCount: 100 }), /100 questions today/);
   assert.match(limitReason({ globalCount: 150 }), /everyone/);
   assert.match(limitReason({ inFlight: 2 }), /2 questions being answered/);
 });

@@ -175,6 +175,8 @@ export function systemPrompt(today, { wells = false } = {}) {
     "- Quantities only. Never give prices, costs, revenue or any dollar figure. Use units (m³, e3m³, hours, km).",
     `- In scope: public AER/Petrinex data${wells ? " and our app's well data (wells, reports, products used, notes, safety, documents)" : ""}. If the question needs something else (Inventory Bot, warehouse stock, pricing${wells ? "" : ", our own app well data (this person does not have the Wells app)"}, or anything unrelated), call final_answer with refuse set to a short, friendly reason that says what you can answer.`,
     "- When done, call final_answer exactly once. Lead with a direct answer in plain sentences (no markdown, no ** bold, no bullet lists). Add tables for comparisons (at most 500 rows each, every row the same length as columns, numbers as numbers, readable column names with units). Add sources naming the tables used and how current they are.",
+    "- Never write tables as comma-separated or pipe-separated lines inside text. Put every list or comparison in final_answer.tables so it shows as a real table.",
+    "- Never say a file (PDF, Excel, CSV, chart, map) is ready, attached or included unless you put it in final_answer.files in this same final_answer. The server builds the file; if it is not in files, it does not exist. If the person asks for a file, include it in files.",
     "- Files (final_answer.files, at most 6): each is built by the server from a SELECT you give, so numbers come from the data. kind csv (sql) or xlsx (sheets: [{name, sql}]) when a file, spreadsheet or Excel is asked for or the data is long; chart (sql + chart {type line|bar, x, y:[columns]} or {type, x, series_by, value}) for trends; map (sql returning label (the well name, or uwi_key when there is no name), lat, lon, role 'target'|'app'|'public', approx bool (true for v_well_locations_approx), read from the tables, never typed-in coordinates; include the target and the wells you list) when a map, image, picture or 'what is around' view is asked for; pdf when a report or PDF is asked for (it contains your text, tables and any chart/map in this answer); report_pdf (well_id, doc_key from wells.documents) to return an existing report PDF or photo. Mention the files briefly in the text.",
     "- If the data does not have something, say so plainly instead of guessing.",
   );
@@ -383,6 +385,98 @@ export async function buildFiles(specs, deps, limits = ANSWER_LIMITS) {
   return { blocks: built, bytes };
 }
 
+// ---------- inline tables and file claims ----------
+/** Splits one delimited line (CSV or a markdown | row) into cells. */
+function splitLine(line) {
+  const s = line.trim();
+  if (s.startsWith("|")) {
+    return s.replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
+  }
+  const cells = [];
+  let cur = "", quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '"') { if (quoted && s[i + 1] === '"') { cur += '"'; i++; } else quoted = !quoted; }
+    else if (ch === "," && !quoted) { cells.push(cur.trim()); cur = ""; }
+    else cur += ch;
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+const cellValue = (v) => {
+  const s = String(v ?? "").trim();
+  if (s === "" || s === "—" || s.toLowerCase() === "null") return s === "—" ? null : s === "" ? "" : null;
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) return Number(s.replace(/,/g, ""));
+  if (/^-?\d+(\.\d+)?$/.test(s) && !/^0\d/.test(s)) return Number(s);
+  return s;
+};
+const isMarkdownSep = (line) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line);
+const isDelimited = (line) => (line.includes("|") && line.trim().startsWith("|")) || (line.match(/,/g) || []).length >= 1;
+
+/**
+ * Finds tables written as comma or pipe lines inside the answer text and turns them into table blocks, so the page shows
+ * real tables. Returns the blocks in order (text, table, text...). Pure.
+ */
+export function splitInlineTables(text, limits = ANSWER_LIMITS) {
+  const lines = String(text || "").split(/\r?\n/);
+  const out = [];
+  let prose = [];
+  const flush = () => { const t = prose.join("\n").replace(/\n{3,}/g, "\n\n").trim(); if (t) out.push({ type: "text", text: t }); prose = []; };
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const md = line.trim().startsWith("|");
+    if (isDelimited(line) && !isMarkdownSep(line)) {
+      const header = splitLine(line);
+      let j = i + 1;
+      if (md && j < lines.length && isMarkdownSep(lines[j])) j++;
+      const rows = [];
+      while (j < lines.length && lines[j].trim() && isDelimited(lines[j]) && !isMarkdownSep(lines[j]) && splitLine(lines[j]).length === header.length) { rows.push(splitLine(lines[j]).map(cellValue)); j++; }
+      const headerOk = header.length >= 2 && header.every((c) => c && !/^\d+(\.\d+)?$/.test(c));
+      if (rows.length >= 2 && headerOk) {
+        flush();
+        out.push({ type: "table", columns: header.map((c) => c.slice(0, 120)), rows: rows.slice(0, limits.tableRows) });
+        i = j;
+        continue;
+      }
+    }
+    prose.push(line);
+    i++;
+  }
+  flush();
+  return out;
+}
+
+const FILE_WORDS = { pdf: /\bpdf\b/i, xlsx: /\b(excel|xlsx|spreadsheet)\b/i, csv: /\bcsv\b/i, chart: /\b(chart|graph|plot)\b/i, map: /\bmap\b/i };
+/** Which file kinds the person asked for (pdf, xlsx, csv, chart, map). */
+export function requestedFileKinds(question) {
+  return Object.entries(FILE_WORDS).filter(([, re]) => re.test(String(question || ""))).map(([k]) => k);
+}
+const FILE_NOUN = "(?:pdf|excel|xlsx|spreadsheet|csv|file|files|report|chart|map|document|download)";
+const CLAIM_RES = [
+  new RegExp(`\\b(?:the |a |an |this )?${FILE_NOUN}(?: file)?(?: \\w+){0,2}? (?:is|are|was|has been|have been) (?:now )?(?:ready|attached|included|available|provided|generated|created)\\b[^.!?\\n]*[.!?]?`, "gi"),
+  new RegExp(`\\b(?:attached|included|provided) (?:below|above|here|to (?:this|the) chat)\\b[^.!?\\n]*[.!?]?`, "gi"),
+  new RegExp(`\\b(?:the |a |an )?${FILE_NOUN}(?: file)? (?:below|above)\\b[^.!?\\n]*[.!?]?`, "gi"),
+  /\b(?:i(?:'ve| have)?|we(?:'ve| have)?) (?:attached|included|added|created|generated|prepared) (?:the |a |an )?[\w ]{0,30}?(?:pdf|excel|xlsx|spreadsheet|csv|file|report|chart|map)\b[^.!?\n]*[.!?]?/gi,
+  /\bhere (?:is|are) (?:the |a |an |your )?(?:pdf|excel|xlsx|spreadsheet|csv|file|chart|map)\b[^.!?\n]*[.!?]?/gi,
+];
+/** Removes sentences that say a file is attached or ready (used when no file was made). */
+export function stripFileClaims(text) {
+  let out = String(text || "");
+  for (const re of CLAIM_RES) out = out.replace(re, "");
+  return out.replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").split("\n").map((l) => l.trimEnd()).join("\n").trim();
+}
+export const claimsFile = (text) => CLAIM_RES.some((re) => { re.lastIndex = 0; return re.test(String(text || "")); });
+
+/** A short title for a fallback PDF from the question. */
+export function pdfTitle(question) {
+  let t = String(question || "").replace(/\s+/g, " ").trim();
+  t = t.replace(/^(?:please\s+)?(?:can you\s+|could you\s+)?(?:please\s+)?(?:create|make|give me|send me|put|generate)\s+(?:a|an|the)?\s*(?:pdf|excel|csv)?\s*(?:file|report)?\s*(?:containing|of|with|that has)?\s*/i, "").trim();
+  t = t.split(/(?<=\w)[.?!](?:\s|$)/)[0].replace(/[,.]?\s*(?:and|&) (?:attach|send).*$/i, "").trim();
+  if (!t) return "AER report";
+  return (t[0].toUpperCase() + t.slice(1)).slice(0, 80);
+}
+
 // ---------- the loop ----------
 /**
  * Runs one answer. deps: { apiKey, fetchImpl, bigQuery, history: [{role, content}], question, context, today, onStep(steps),
@@ -404,6 +498,73 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
   let bytes = 0;
   let queries = 0;
   let nudged = false;
+  let fileNudges = 0;
+  const asked = requestedFileKinds(question);
+  const queryLog = []; // successful run_sql results, newest last, for files built from the data
+
+  /** Orders blocks, splits inline comma/pipe tables out of text, makes sure requested files exist, and removes false file claims. */
+  async function finish(blocks, sources, specs) {
+    const expanded = [];
+    for (const b of blocks) {
+      if (b.type !== "text") { expanded.push(b); continue; }
+      for (const part of splitInlineTables(b.text, limits)) {
+        if (part.type === "table") {
+          if ([...part.columns, ...part.rows.flat()].some((c) => moneyKey(String(c ?? "")) || hasMoney(c))) { expanded.push({ type: "text", text: [part.columns.join(", "), ...part.rows.map((r) => r.join(", "))].join("\n") }); continue; }
+        }
+        expanded.push(part);
+      }
+    }
+    let files = { blocks: [], bytes: 0 };
+    // A PDF with no table of its own gets the last query's rows, so the PDF holds the list the person asked for.
+    const lastQuery = [...queryLog].reverse().find((q) => q.rows.length && !q.columns.some((c) => moneyKey(c)));
+    if (specs.some((f) => f?.kind === "pdf") && !expanded.some((b) => b.type === "table") && lastQuery) {
+      expanded.push({ type: "table", columns: lastQuery.columns, rows: lastQuery.rows.slice(0, limits.tableRows) });
+    }
+    if (specs.length) {
+      files = await buildFiles(specs, { bigQuery, saveFile, fetchDocument, answer: { text: expanded.filter((b) => b.type === "text").map((b) => b.text).join("\n\n"), tables: expanded.filter((b) => b.type === "table"), sources: sources?.items || [] } }, limits);
+      bytes += files.bytes;
+    }
+    const made = () => files.blocks.map((b) => (b.contentType === "application/pdf" ? "pdf" : /\.xlsx$/i.test(b.name) ? "xlsx" : /\.csv$/i.test(b.name) ? "csv" : b.type === "image" ? "image" : "other"));
+    // Fallback: a requested PDF/Excel/CSV that Grok did not produce is built here from the answer's table or the last query.
+    const have = () => { const k = made(); return new Set([...k, ...(k.includes("image") ? ["chart", "map"] : [])]); };
+    const missing = asked.filter((k) => ["pdf", "xlsx", "csv"].includes(k) && !have().has(k));
+    let fallbackFailed = false;
+    if (missing.length && saveFile) {
+      let table = expanded.find((b) => b.type === "table");
+      if (!table) {
+        const q = [...queryLog].reverse().find((q) => q.rows.length && !q.columns.some((c) => moneyKey(c)));
+        if (q) table = { type: "table", columns: q.columns, rows: q.rows.slice(0, limits.tableRows) };
+      }
+      if (table) {
+        await step("Making the file");
+        const text = expanded.filter((b) => b.type === "text").map((b) => b.text).join("\n\n");
+        const title = pdfTitle(question);
+        const fb = missing.map((k) => (k === "pdf" ? { kind: "pdf", name: "aer_report", title } : k === "xlsx" ? { kind: "xlsx", name: "aer_data", sheets: [{ name: table.title || "Data", sql: "__table__" }] } : { kind: "csv", name: "aer_data", sql: "__table__" }));
+        // Serve the table itself to the file builders without another BigQuery query.
+        const tableQuery = { query: async (sql, params, opts) => (sql === "__table__" ? { columns: table.columns, rows: table.rows, totalRows: table.rows.length, truncated: false, bytes: 0 } : bigQuery.query(sql, params, opts)) };
+        try {
+          const extra = await buildFiles(fb, { bigQuery: tableQuery, saveFile, fetchDocument, answer: { text, tables: [table], sources: sources?.items || [] } }, limits);
+          files.blocks.push(...extra.blocks);
+        } catch (error) {
+          fallbackFailed = true;
+          console.error("AER fallback file failed", error instanceof Error ? error.message.slice(0, 200) : "error");
+        }
+      } else fallbackFailed = true;
+    }
+    const anyFile = files.blocks.length > 0;
+    if (!anyFile) {
+      for (const b of expanded) if (b.type === "text" && claimsFile(b.text)) b.text = stripFileClaims(b.text) || "Here is what I found.";
+      if (fallbackFailed || asked.some((k) => ["pdf", "xlsx", "csv"].includes(k))) expanded.push({ type: "text", text: "I could not make the file for this answer. Ask again and I will try once more." });
+    }
+    const images = files.blocks.filter((b) => b.type === "image");
+    const docs = files.blocks.filter((b) => b.type === "file");
+    const body = expanded.filter((b) => b.type !== "text" || b.text);
+    // Order: first text, images, the rest of the answer (tables, more text), file chips, sources.
+    const firstText = body.findIndex((b) => b.type === "text");
+    const all = firstText < 0 ? [...images, ...body, ...docs] : [...body.slice(0, firstText + 1), ...images, ...body.slice(firstText + 1), ...docs];
+    if (sources) all.push(sources);
+    return { kind: "done", blocks: all.slice(0, limits.blocks + limits.files), preview: previewOf(all), queries, bytes, files: files.blocks.map((b) => b.name) };
+  }
   for (let round = 0; round < limits.maxRounds; round++) {
     if (clock() - started > limits.deadlineMs) throw new AnswerError("timeout", "This took too long and was stopped.");
     if (!(await isOpen())) throw new AnswerError("cancelled", "Stopped.");
@@ -424,7 +585,7 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
       if (!text) throw new AnswerError("grok_error", "Grok returned an empty answer.");
       await step("Writing the answer");
       const blocks = answerBlocks({ text });
-      return { kind: "done", blocks, preview: previewOf(blocks), queries, bytes };
+      return finish(blocks, null, []);
     }
     messages.push({ role: "assistant", content: choice.content || "", tool_calls: calls });
     const final = calls.find((c) => c.function?.name === "final_answer");
@@ -442,14 +603,15 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
           }
           const blocks = answerBlocks(args, limits);
           const specs = [...(Array.isArray(args.files) ? args.files : []), ...(args.csv?.sql ? [{ kind: "csv", ...args.csv }] : [])];
-          await step(specs.length ? "Making the files" : "Writing the answer");
-          const sources = sourcesBlock(args.sources);
-          const files = await buildFiles(specs, { bigQuery, saveFile, fetchDocument, answer: { text: blocks[0].text, tables: blocks.filter((b) => b.type === "table"), sources: sources?.items || [] } }, limits);
-          bytes += files.bytes;
-          const images = files.blocks.filter((b) => b.type === "image");
-          const docs = files.blocks.filter((b) => b.type === "file");
-          const all = [blocks[0], ...images, ...blocks.slice(1), ...docs, ...(sources ? [sources] : [])];
-          return { kind: "done", blocks: all.slice(0, limits.blocks + limits.files), preview: previewOf(all), queries, bytes };
+          const missing = asked.filter((k) => !specs.some((f) => f?.kind === k || (k === "pdf" && f?.kind === "report_pdf")));
+          if (missing.length && fileNudges < 2 && !last) {
+            // The person asked for a file but final_answer has none: send it back so the file is really made.
+            fileNudges++;
+            result = { error: `The person asked for ${missing.join(" and ")} but files has no ${missing.join(" or ")}. Add it to final_answer.files with its SELECT (for pdf: kind "pdf"; it contains your text and tables), then call final_answer again.` };
+          } else {
+            await step(specs.length ? "Making the files" : "Writing the answer");
+            return finish(blocks, sourcesBlock(args.sources), specs);
+          }
         } catch (error) {
           if (!(error instanceof AnswerError) || !["rejected", "bad_query", "query_error"].includes(error.code) || last) throw error;
           result = { error: `final_answer was not accepted: ${error.message} Fix it and call final_answer again.` };
@@ -464,6 +626,7 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
             queries++;
             const data = await bigQuery.query(String(args.sql || ""), args.params);
             bytes += data.bytes;
+            queryLog.push({ sql: String(args.sql || ""), params: args.params, columns: data.columns, rows: data.rows });
             result = { columns: data.columns, rows: data.rows, totalRows: data.totalRows, truncated: data.truncated, gbScanned: +(data.bytes / 1e9).toFixed(3) };
           } catch (error) {
             if (!(error instanceof AnswerError)) throw error;

@@ -20,7 +20,7 @@ Voice (moved here from the dashboard, which no longer has a voice button or over
 
 ## Limits
 
-20 questions per person per day (Mountain time), 150 per day for everyone, 2 in flight per person, 2,000 characters per question, answer files kept 90 days. Overridable in `aer/_system/config/settings` (`enabled`, `dailyLimitPerUser`, `globalDailyLimit`, `maxInFlightPerUser`, `model` — default `grok-4.3`).
+100 questions per person per day (Mountain time), 150 per day for everyone, 2 in flight per person, 2,000 characters per question, answer files kept 90 days. Overridable in `aer/_system/config/settings` (`enabled`, `dailyLimitPerUser`, `globalDailyLimit`, `maxInFlightPerUser`, `model` — default `grok-4.3`).
 
 Per answer (`ANSWER_LIMITS` in `functions/aer-answer.js`): at most 10 Grok rounds and 4 queries per round, 3 GB scanned per query (dry run first, then `maximumBytesBilled`), 20 GB per answer, 200 rows back to Grok per query, 500 rows per table, at most 6 files (5 existing report PDFs), CSV/Excel up to 20,000 rows / 20 MB, maps up to 60 points, charts up to 2,000 rows, 8 minutes in all.
 
@@ -59,6 +59,8 @@ Answering (`functions/aer-answer.js`): Grok gets the table and column list (`fun
 
 - `aer` (public, Toronto): AER ST1/ST37/ST49 and the Petrinex Alberta tables (daily refresh on the box), plus Petrinex Saskatchewan `petrinex_sk_well_infrastructure`, `petrinex_sk_volumetrics` (2024-01 on) and views `v_sk_well_production_monthly` and `v_well_locations_approx` (AB + SK lat/lon from the legal land description, about 0.1–0.5 km). The SK tables and views are loaded by `/workspace/aer-bq-sk/load_sk.py` on the box and are not refreshed daily yet.
 - `wells` (our app data, quantities only): `wells`, `reports`, `report_inventory`, `products`, `notes`, `safety`, `documents` hold only the wells loaded so far; `well_index` has every app well and `v_well_links` adds `uwi_key` and `details_loaded`. Never match an SK well to Alberta tables by licence number (numbers repeat across provinces); match on `uwi_key`.
+
+Files and tables (Dec 8 fix): Grok sometimes answered in plain text and wrote the table as comma lines inside the text, saying "the PDF is ready" without putting a file in `files`. Now: comma or pipe (markdown) tables inside the text are turned into real table blocks; if the question asks for a PDF/Excel/CSV and `final_answer` has no such file, it is sent back (up to twice) to add it; if still missing, the server builds the requested PDF/Excel/CSV itself from the answer's table or the last query's rows (stored in our Storage like every other file); if no file exists, sentences claiming a file is attached are removed and the answer says the file could not be made. A PDF with no table gets the last query's rows. Voice: `ask_aer` always says whether files were added ("No file was added to the chat…" when none), and the voice instructions say to claim a file only when that result lists it.
 
 ## Old bot path (being retired)
 
