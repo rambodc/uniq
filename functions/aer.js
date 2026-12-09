@@ -1,10 +1,10 @@
-// AER mini app: pure helpers for the callables in aer-functions.js (limits, ids, validation, webhook signing).
+// AER mini app: pure helpers for the callables in aer-functions.js (limits, ids, validation, the lazy sweep).
 // Data lives in the one collection `aer`: aer/{uid} (profile), aer/{uid}/chats/{chatId}, aer/{uid}/chats/{chatId}/messages/{msgId},
 // and the private aer/_system/{config/settings, jobs/{jobId}, usage/{YYYY-MM-DD}} that browsers can never read.
 import crypto from "node:crypto";
 import { HttpsError } from "firebase-functions/v2/https";
 
-export const AER_LIMITS = Object.freeze({ perUserPerDay: 20, globalPerDay: 150, inFlightPerUser: 2, maxChars: 2000, fileDays: 90, queuedResendMinutes: 3, maxAttempts: 3, workingTimeoutMinutes: 30 });
+export const AER_LIMITS = Object.freeze({ perUserPerDay: 20, globalPerDay: 150, inFlightPerUser: 2, maxChars: 2000, fileDays: 90, queuedStaleMinutes: 5, workingTimeoutMinutes: 15 });
 export const SYSTEM_ID = "_system";
 export const OPEN_STATUSES = ["queued", "working"];
 export const FINAL_STATUSES = ["done", "refused", "failed", "cancelled"];
@@ -57,26 +57,17 @@ export function limitReason({ dayCount = 0, globalCount = 0, inFlight = 0 }, lim
   return null;
 }
 
-/** The webhook body is ids only (never the question). The signature is HMAC-SHA256 of `${timestamp}.${body}` with the key. */
-export function webhookRequest({ jobId, uid, chatId, messageId, nonce }, key, now = Date.now()) {
-  const body = JSON.stringify({ jobId, uid, chatId, messageId, nonce });
-  const timestamp = String(Math.floor(now / 1000));
-  const signature = crypto.createHmac("sha256", key).update(`${timestamp}.${body}`).digest("hex");
-  return { body, headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, "X-AER-Timestamp": timestamp, "X-AER-Signature": `sha256=${signature}` } };
-}
+/** Constant-time compare for job nonces (aerJobEvent). */
 export function sameSecret(a, b) {
   const x = Buffer.from(String(a ?? "")); const y = Buffer.from(String(b ?? ""));
   return x.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-/** What the lazy sweep should do with one open job: "resend", "timeout" or null. */
+/** What the lazy sweep should do with one open job: "stale" (queued but never started), "timeout" (working too long) or null.
+ *  Answers run in the aerAnswerJob task, so a job still queued after 5 minutes means the task never started. */
 export function sweepAction(job, now = Date.now(), limits = AER_LIMITS) {
   const at = (value) => (value ? Date.parse(value) : 0);
-  if (job.status === "queued") {
-    const last = at(job.lastTriedAt) || at(job.createdAt);
-    if ((job.attempts || 0) < limits.maxAttempts && now - last > limits.queuedResendMinutes * 60_000) return "resend";
-    return null;
-  }
+  if (job.status === "queued" && now - at(job.createdAt) > limits.queuedStaleMinutes * 60_000) return "stale";
   if (job.status === "working" && now - (at(job.startedAt) || at(job.createdAt)) > limits.workingTimeoutMinutes * 60_000) return "timeout";
   return null;
 }

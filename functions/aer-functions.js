@@ -1,14 +1,20 @@
 // AER mini app callables. Each staff member with the "aer" mini app has their own chats under aer/{uid}. The browser only
-// reads its own aer/{uid}/** (firestore.rules); every write goes through these callables or the AER answering bot.
-// Answering: aerAsk writes a private job (aer/_system/jobs/{jobId}) and POSTs ids only to the AER Grok Bot routine webhook
-// (secrets AER_WEBHOOK_URL / AER_WEBHOOK_KEY, read at run time). Without those secrets, or with the kill switch off, questions
-// stay queued and the page says answers are paused. The bot writes progress and the answer with its wrapper on the box, then
-// calls aerJobEvent so the optional "answer ready" email (a link only, never the answer) goes out from the website sender.
+// reads its own aer/{uid}/** (firestore.rules); every write goes through these functions.
+// Answering: aerAsk writes a private job (aer/_system/jobs/{jobId}) and enqueues the aerAnswerJob task (Cloud Tasks). That task
+// asks the xAI Grok API directly (secret XAI_API_KEY, the same key the dashboard voice chat and Inventory Bot use); Grok runs
+// read-only BigQuery queries on the public AER / Petrinex copy (dataset aer) through aer-answer.js, and the task writes the
+// steps, the answer or the failure into the same message and job docs, then sends the optional "answer ready" email.
+// With the kill switch off (aer/_system/config/settings.enabled = false) questions stay queued and the page says answers are paused.
 import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
+import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { defineSecret } from "firebase-functions/params";
 import { FieldValue } from "firebase-admin/firestore";
+import { applicationDefault } from "firebase-admin/app";
+import { getFunctions } from "firebase-admin/functions";
+import { getStorage } from "firebase-admin/storage";
 import { db, callable, requireMiniApp, resendApiKey } from "./core.js";
-import { AER_LIMITS, FINAL_STATUSES, SYSTEM_ID, allowedSources, chatTitle, docId, edmontonDay, limitReason, newNonce, preview, questionText, sameSecret, sortableId, sweepAction, webhookRequest, wellId as validWellId } from "./aer.js";
+import { AER_LIMITS, FINAL_STATUSES, SYSTEM_ID, allowedSources, chatTitle, docId, edmontonDay, limitReason, newNonce, preview, questionText, sameSecret, sortableId, sweepAction, wellId as validWellId } from "./aer.js";
+import { AER_MODEL, AnswerError, makeBigQuery, runAnswer } from "./aer-answer.js";
 import { sendAerReadyEmail } from "./mailer.js";
 import { findWellRow } from "./wells.js";
 
@@ -20,67 +26,56 @@ const chatRef = (uid, chatId) => profileRef(uid).collection("chats").doc(chatId)
 const messageRef = (uid, chatId, msgId) => chatRef(uid, chatId).collection("messages").doc(msgId);
 const now = () => new Date().toISOString();
 
-// ---- webhook secrets, read from Secret Manager at run time so a missing secret never breaks a deploy
-let secretCache = { at: 0, value: null };
-async function metadataToken() {
-  const response = await fetch("http://metadata.google.internal/computeMetadata/v1/instance/service-account/token", { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(3000) });
-  if (!response.ok) throw new Error(`metadata ${response.status}`);
-  return (await response.json()).access_token;
-}
-async function readSecret(name, token, project) {
-  const response = await fetch(`https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${name}/versions/latest:access`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
-  if (!response.ok) return null;
-  const data = (await response.json())?.payload?.data;
-  return data ? Buffer.from(data, "base64").toString("utf8").trim() : null;
-}
-// Bound with defineSecret: the platform injects both values as env vars, so no Secret Manager call happens at run time.
-// AER_WEBHOOK_URL and AER_WEBHOOK_KEY exist in Secret Manager (uniqenergy-de71c) and the runtime service account can read them.
-// If they are ever removed, drop them from aerCallable so deploys still succeed; answers then stay paused.
-const aerWebhookUrl = defineSecret("AER_WEBHOOK_URL");
-const aerWebhookKey = defineSecret("AER_WEBHOOK_KEY");
-const aerCallable = { ...callable, secrets: [...(callable.secrets || []), aerWebhookUrl, aerWebhookKey] };
-const injected = (secret) => { try { return (secret.value() || "").trim(); } catch { return ""; } };
+/** Same Secret Manager secret as voice chat and Inventory Bot. Never logged or sent to the browser. */
+const xaiApiKey = defineSecret("XAI_API_KEY");
+const PROJECT = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "uniqenergy-de71c";
+const REGION = "us-central1";
+const TASK = "aerAnswerJob";
+const BUCKET = "uniqenergy-de71c.firebasestorage.app";
+const ERROR_TEXT = {
+  timeout: "This took too long and was stopped.", not_started: "The answer never started. Try again.", start_failed: "The answer could not be started. Try again.",
+  grok_error: "Grok could not answer right now. Try again in a minute.", query_error: "A data query failed.", query_timeout: "A data query took too long.",
+  too_many_steps: "The question needed too many steps. Try asking for less at once.", rejected: "The answer could not be checked.", error: "Something went wrong while answering.",
+};
 
-/** { url, key } or null when either secret is missing or unreadable (answers paused). Cached for 5 minutes. Never logged. */
-async function webhookConfig() {
-  if (Date.now() - secretCache.at < 300_000) return secretCache.value;
-  let value = null;
-  const envUrl = injected(aerWebhookUrl), envKey = injected(aerWebhookKey);
-  if (envUrl && envKey && /^https:\/\//.test(envUrl)) value = { url: envUrl, key: envKey };
-  if (!value) {
-    // Fallback: read Secret Manager directly with the metadata-server token.
-    try {
-      const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "uniqenergy-de71c";
-      const token = await metadataToken();
-      const [url, key] = await Promise.all([readSecret("AER_WEBHOOK_URL", token, project), readSecret("AER_WEBHOOK_KEY", token, project)]);
-      value = url && key && /^https:\/\//.test(url) ? { url, key } : null;
-    } catch { value = null; }
-  }
-  secretCache = { at: Date.now(), value };
-  return value;
-}
 async function settings() {
   const data = (await system().collection("config").doc("settings").get()).data() || {};
-  return { enabled: data.enabled !== false, perUserPerDay: Number(data.dailyLimitPerUser) || AER_LIMITS.perUserPerDay, globalPerDay: Number(data.globalDailyLimit) || AER_LIMITS.globalPerDay, inFlightPerUser: Number(data.maxInFlightPerUser) || AER_LIMITS.inFlightPerUser };
+  return { enabled: data.enabled !== false, model: typeof data.model === "string" && data.model ? data.model : AER_MODEL, perUserPerDay: Number(data.dailyLimitPerUser) || AER_LIMITS.perUserPerDay, globalPerDay: Number(data.globalDailyLimit) || AER_LIMITS.globalPerDay, inFlightPerUser: Number(data.maxInFlightPerUser) || AER_LIMITS.inFlightPerUser };
 }
 async function pausedState() {
   const config = await settings();
-  const hook = config.enabled ? await webhookConfig() : null;
-  return { config, hook, paused: !hook };
+  return { config, paused: !config.enabled };
 }
-/** POSTs the ids to the routine. Returns true when the routine accepted it. Never throws. */
-async function sendJob(job, hook) {
-  if (!hook) return false;
+
+// ---- starting the answer task
+let tokenCache = { at: 0, token: "" };
+async function accessToken() {
+  if (Date.now() - tokenCache.at < 30 * 60_000 && tokenCache.token) return tokenCache.token;
+  const { access_token: token } = await applicationDefault().getAccessToken();
+  tokenCache = { at: Date.now(), token };
+  return token;
+}
+let taskUri = "";
+/** The Cloud Run URL of aerAnswerJob (the task's target and OIDC audience), from the Cloud Functions API. */
+async function answerTaskUri() {
+  if (taskUri) return taskUri;
   try {
-    const { body, headers } = webhookRequest(job, hook.key);
-    const response = await fetch(hook.url, { method: "POST", headers, body, signal: AbortSignal.timeout(8000) });
-    return response.ok;
-  } catch { return false; }
+    const response = await fetch(`https://cloudfunctions.googleapis.com/v2/projects/${PROJECT}/locations/${REGION}/functions/${TASK}`, { headers: { Authorization: `Bearer ${await accessToken()}` }, signal: AbortSignal.timeout(5000) });
+    if (response.ok) taskUri = (await response.json())?.serviceConfig?.uri || "";
+  } catch { /* fall back to the default URL */ }
+  return taskUri;
 }
-async function tryJob(jobId, job, hook) {
-  const ok = await sendJob({ jobId, uid: job.uid, chatId: job.chatId, messageId: job.messageId, nonce: job.nonce }, hook);
-  await jobs().doc(jobId).update({ attempts: FieldValue.increment(1), lastTriedAt: now(), lastSendOk: ok });
-  return ok;
+/** Enqueues the answer. Returns true when Cloud Tasks accepted it. Never throws. */
+async function startJob(jobId, nonce) {
+  try {
+    const uri = await answerTaskUri();
+    await getFunctions().taskQueue(`locations/${REGION}/functions/${TASK}`).enqueue({ jobId, nonce }, { dispatchDeadlineSeconds: 600, ...(uri ? { uri } : {}) });
+    await jobs().doc(jobId).update({ attempts: FieldValue.increment(1), lastTriedAt: now(), lastSendOk: true });
+    return true;
+  } catch (error) {
+    console.error("AER task enqueue failed", error instanceof Error ? error.message : "error");
+    return false;
+  }
 }
 
 async function openJobs(uid) {
@@ -88,19 +83,18 @@ async function openJobs(uid) {
   return snap.docs;
 }
 
-/** Status for the AER pages: paused or not, today's usage, limits, the remembered email choice. Also re-sends this person's
- *  queued jobs whose webhook call failed, and fails work stuck for over 30 minutes (there is no scheduled function). */
-export const aerStatus = onCall(aerCallable, async (request) => {
+/** Status for the AER pages: paused or not, today's usage, limits, the remembered email choice. Also the lazy sweep: fails this
+ *  person's jobs that never started (queued over 5 minutes while answers are on) or are stuck working over 15 minutes. */
+export const aerStatus = onCall(callable, async (request) => {
   const access = await requireMiniApp(request, "aer");
-  const { config, hook, paused } = await pausedState();
+  const { config, paused } = await pausedState();
   const open = await openJobs(access.uid);
   let inFlight = 0;
   for (const doc of open) {
     const job = doc.data();
     const action = sweepAction(job);
-    if (action === "timeout") { await finishJob(doc.id, job, "failed", { errorCode: "timeout" }); continue; }
+    if (action === "timeout" || (action === "stale" && !paused)) { await finishJob(doc.id, job, "failed", failFields(action === "timeout" ? "timeout" : "not_started")); continue; }
     inFlight++;
-    if (action === "resend" && hook) await tryJob(doc.id, job, hook);
   }
   const profile = (await profileRef(access.uid).get()).data() || {};
   const today = edmontonDay();
@@ -123,13 +117,13 @@ async function wellContext(access, raw) {
 }
 
 /** Asks a question: { chatId?, text, context?: { type: "well", wellId }, emailOnDone?: boolean }. */
-export const aerAsk = onCall(aerCallable, async (request) => {
+export const aerAsk = onCall(callable, async (request) => {
   const access = await requireMiniApp(request, "aer");
   const text = questionText(request.data?.text);
   const emailOnDone = request.data?.emailOnDone === true;
   const existingChat = request.data?.chatId ? docId(request.data.chatId, "chat") : null;
   const context = existingChat ? null : await wellContext(access, request.data?.context);
-  const { config, hook, paused } = await pausedState();
+  const { config, paused } = await pausedState();
   const uid = access.uid;
   const today = edmontonDay();
   const chatId = existingChat || sortableId();
@@ -159,11 +153,15 @@ export const aerAsk = onCall(aerCallable, async (request) => {
     tx.set(messageRef(uid, chatId, assistantId), { role: "assistant", replyTo: userMsgId, status: "queued", steps: [], blocks: [], refusal: null, createdAt: stamp, startedAt: null, doneAt: null, errorCode: null });
     tx.set(jobs().doc(assistantId), job);
   });
-  const sent = paused ? false : await tryJob(assistantId, job, hook);
+  const sent = paused ? false : await startJob(assistantId, nonce);
+  if (!paused && !sent) await finishJob(assistantId, job, "failed", failFields("start_failed"));
   return { chatId, messageId: assistantId, jobId: assistantId, paused, sent };
 });
 
-/** Ends a job and its assistant message with a final status (used by cancel and the 30-minute timeout). */
+function failFields(code, detail) {
+  return { errorCode: code, error: String(detail || ERROR_TEXT[code] || ERROR_TEXT.error).slice(0, 300) };
+}
+/** Ends a job and its assistant message with a final status (used by cancel, start failures and the lazy sweep). */
 async function finishJob(jobId, job, status, extra = {}) {
   const stamp = now();
   await jobs().doc(jobId).update({ status, open: false, doneAt: stamp, ...extra });
@@ -186,18 +184,19 @@ export const aerCancel = onCall(callable, async (request) => {
 });
 
 /** Asks again for a failed or cancelled answer (same message, a new nonce). Counts toward the in-flight limit, not the daily one. */
-export const aerRetry = onCall(aerCallable, async (request) => {
+export const aerRetry = onCall(callable, async (request) => {
   const access = await requireMiniApp(request, "aer");
   const { id, job } = await ownJob(access.uid, request.data?.messageId);
   if (!["failed", "cancelled"].includes(job.status)) throw new HttpsError("failed-precondition", "Only a failed or stopped answer can be retried.");
-  const { config, hook, paused } = await pausedState();
+  const { config, paused } = await pausedState();
   if ((await openJobs(access.uid)).length >= config.inFlightPerUser) throw new HttpsError("resource-exhausted", `You already have ${config.inFlightPerUser} questions being answered.`);
   const stamp = now();
   const nonce = newNonce();
-  await jobs().doc(id).update({ status: "queued", open: true, nonce, attempts: 0, createdAt: stamp, startedAt: null, lastTriedAt: null, doneAt: null, emailedAt: null, errorCode: null });
-  await messageRef(job.uid, job.chatId, id).set({ status: "queued", steps: [], blocks: [], refusal: null, startedAt: null, doneAt: null, errorCode: null }, { merge: true });
+  await jobs().doc(id).update({ status: "queued", open: true, nonce, attempts: 0, createdAt: stamp, startedAt: null, lastTriedAt: null, doneAt: null, emailedAt: null, errorCode: null, error: null });
+  await messageRef(job.uid, job.chatId, id).set({ status: "queued", steps: [], blocks: [], refusal: null, startedAt: null, doneAt: null, errorCode: null, error: null }, { merge: true });
   await chatRef(job.uid, job.chatId).set({ lastStatus: "working", updatedAt: stamp }, { merge: true });
-  const sent = paused ? false : await tryJob(id, { ...job, nonce }, hook);
+  const sent = paused ? false : await startJob(id, nonce);
+  if (!paused && !sent) { await finishJob(id, { ...job, nonce }, "failed", failFields("start_failed")); return { status: "failed", paused, sent }; }
   return { status: "queued", paused, sent };
 });
 
@@ -224,7 +223,7 @@ export const aerArchiveChat = onCall(callable, async (request) => {
   return { success: true };
 });
 
-/** Called by the AER bot's wrapper after it writes a final answer: POST { jobId, nonce }. Checks the nonce, closes the job,
+/** Kept for the old AER bot wrapper until that path is retired (the aerAnswerJob task sends its own email): POST { jobId, nonce }. Checks the nonce, closes the job,
  *  and sends the one "your answer is ready" email if the person ticked "Receive email" (a link only, never the answer). */
 export const aerJobEvent = onRequest({ region: "us-central1", maxInstances: 2, secrets: [resendApiKey] }, async (req, res) => {
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
@@ -245,4 +244,104 @@ export const aerJobEvent = onRequest({ region: "us-central1", maxInstances: 2, s
     console.error("AER ready email failed", error instanceof Error ? error.message : "error");
     res.status(502).json({ ok: false, emailed: false });
   }
+});
+
+// ---- the answer task
+
+/** Sends the one "answer ready" email when the person ticked "Receive email" (a link only, never the answer). Never throws. */
+async function readyEmail(jobId, job, status) {
+  if (!job.emailOnDone || job.emailedAt || !job.email) return;
+  try {
+    await sendAerReadyEmail({ to: job.email, firstName: job.firstName, chatId: job.chatId, status }, resendApiKey.value(), { idempotencyKey: `aer-ready/${jobId}/${job.nonce.slice(0, 8)}` });
+    await jobs().doc(jobId).update({ emailedAt: now() });
+  } catch (error) {
+    console.error("AER ready email failed", error instanceof Error ? error.message : "error");
+  }
+}
+
+/** Writes a final status if the job is still this run's (same nonce, still open). Returns false when it was stopped or retried. */
+async function finishRun(jobId, nonce, status, messageFields, chatStatus, previewText) {
+  return db.runTransaction(async (tx) => {
+    const fresh = (await tx.get(jobs().doc(jobId))).data();
+    if (!fresh || fresh.nonce !== nonce || !fresh.open || !["queued", "working"].includes(fresh.status)) return false;
+    const chat = (await tx.get(chatRef(fresh.uid, fresh.chatId))).data() || {};
+    const stamp = now();
+    tx.update(jobs().doc(jobId), { status, open: false, doneAt: stamp, errorCode: messageFields.errorCode ?? null, error: messageFields.error ?? null });
+    tx.set(messageRef(fresh.uid, fresh.chatId, fresh.messageId), { status, doneAt: stamp, ...messageFields }, { merge: true });
+    tx.set(chatRef(fresh.uid, fresh.chatId), { lastStatus: chatStatus, unread: true, updatedAt: stamp, lastPreview: previewText }, { merge: true });
+    if (!chat.unread) tx.set(profileRef(fresh.uid), { unreadCount: FieldValue.increment(1) }, { merge: true });
+    return true;
+  });
+}
+
+/** Earlier turns of the chat (before this question), oldest first, as plain text for Grok. */
+async function chatHistory(job) {
+  const snap = await chatRef(job.uid, job.chatId).collection("messages").get();
+  const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.id.localeCompare(b.id));
+  const question = docs.find((m) => m.id === job.replyTo)?.text || "";
+  const history = docs.filter((m) => m.id < job.replyTo).map((m) => ({
+    role: m.role,
+    content: m.role === "user" ? m.text || "" : m.status === "done" ? (m.blocks || []).filter((b) => b.type === "text").map((b) => b.text).join("\n") : "",
+  })).filter((m) => m.content);
+  return { question, history };
+}
+
+export async function answerJob(jobId, nonce, apiKey) {
+  const ref = jobs().doc(jobId);
+  const config = await settings();
+  if (!config.enabled) return "paused";
+  const claimed = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const job = snap.data();
+    if (!job || job.nonce !== nonce || !job.open || job.status !== "queued") return null;
+    const stamp = now();
+    tx.update(ref, { status: "working", startedAt: stamp, model: config.model });
+    tx.set(messageRef(job.uid, job.chatId, job.messageId), { status: "working", startedAt: stamp, steps: [{ at: stamp, label: "Reading the question", state: "now" }] }, { merge: true });
+    return job;
+  });
+  if (!claimed) return "skipped";
+  const job = claimed;
+  const msg = messageRef(job.uid, job.chatId, job.messageId);
+  const started = Date.now();
+  try {
+    const { question, history } = await chatHistory(job);
+    if (!question) throw new AnswerError("error", "The question was not found.");
+    const bigQuery = makeBigQuery({ fetchImpl: globalThis.fetch, getToken: accessToken });
+    const bucket = getStorage().bucket(BUCKET);
+    const result = await runAnswer({
+      apiKey, fetchImpl: globalThis.fetch, bigQuery, question, history, context: job.context, today: edmontonDay(), model: config.model,
+      onStep: (steps) => msg.set({ steps: steps.map((s) => ({ at: now(), ...s })) }, { merge: true }),
+      isOpen: async () => { const fresh = (await ref.get()).data(); return !!fresh && fresh.open && fresh.nonce === nonce; },
+      saveCsv: async (name, csv) => {
+        const path = `aer/${job.uid}/${job.chatId}/${job.messageId}/${name}`;
+        const body = Buffer.from(csv, "utf8");
+        await bucket.file(path).save(body, { contentType: "text/csv; charset=utf-8", resumable: false });
+        return { path, size: body.length };
+      },
+    });
+    const stats = { seconds: Math.round((Date.now() - started) / 1000), queries: result.queries, gbScanned: +(result.bytes / 1e9).toFixed(3) };
+    const doneSteps = ((await msg.get()).data()?.steps || []).map((s) => ({ ...s, state: "done" }));
+    const ok = result.kind === "refused"
+      ? await finishRun(jobId, nonce, "refused", { refusal: result.reason || null, blocks: [], steps: doneSteps, errorCode: null, error: null }, "refused", "Out of scope")
+      : await finishRun(jobId, nonce, "done", { blocks: result.blocks, steps: doneSteps, refusal: null, errorCode: null, error: null }, "ready", result.preview);
+    await ref.update({ stats });
+    if (ok) await readyEmail(jobId, job, result.kind === "refused" ? "refused" : "done");
+    return result.kind;
+  } catch (error) {
+    const code = error instanceof AnswerError ? error.code : "error";
+    if (code === "cancelled") return "cancelled";
+    console.error("AER answer failed", code, error instanceof Error ? error.message.slice(0, 300) : "error");
+    const detail = error instanceof AnswerError && ["query_error", "rejected"].includes(code) ? `${ERROR_TEXT[code]} ${error.message}` : ERROR_TEXT[code];
+    const ok = await finishRun(jobId, nonce, "failed", { ...failFields(ERROR_TEXT[code] ? code : "error", detail), blocks: [] }, "failed", "Something went wrong");
+    if (ok) await readyEmail(jobId, job, "failed");
+    return "failed";
+  }
+}
+
+/** Cloud Tasks target: { jobId, nonce } from aerAsk / aerRetry. One attempt; a crash is failed later by the lazy sweep. */
+export const aerAnswerJob = onTaskDispatched({ region: REGION, secrets: [xaiApiKey, resendApiKey], timeoutSeconds: 600, memory: "512MiB", maxInstances: 5, retryConfig: { maxAttempts: 1 }, rateLimits: { maxConcurrentDispatches: 5 } }, async (request) => {
+  const jobId = typeof request.data?.jobId === "string" ? request.data.jobId : "";
+  const nonce = typeof request.data?.nonce === "string" ? request.data.nonce : "";
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(jobId) || !nonce) return;
+  await answerJob(jobId, nonce, xaiApiKey.value());
 });

@@ -81,12 +81,12 @@ function BotMessage({ message, paused, onChange }: { message: Message; paused: b
     <div className="aer-bubble">
       {working && <>
         {(message.steps || []).length > 0 ? <ul className="aer-steps">{(message.steps || []).map((step, i) => <li key={i} className={step.state}>{step.state === "done" ? <span className="aer-tick"><Check size={13} aria-hidden="true" /></span> : step.state === "now" ? <span className="aer-spin"><Loader2 size={16} aria-hidden="true" /></span> : <span className="aer-ring" />}{step.label}</li>)}</ul>
-          : <p>{message.status === "queued" ? (paused ? "Waiting in the queue until answers resume." : "Waiting for the AER bot to pick this up…") : "Researching…"}</p>}
-        <div className="aer-wait"><span>Answers usually take a few minutes. You can leave this page; the chat list shows a dot when it is ready.</span><button className="aer-ghost" type="button" disabled={busy} onClick={() => act(() => aerCancel(message.id))}><Square size={14} aria-hidden="true" /> Stop</button></div>
+          : <p>{message.status === "queued" ? (paused ? "Waiting in the queue until answers resume." : "Starting…") : "Researching…"}</p>}
+        <div className="aer-wait"><span>Answers usually take under a minute or two. You can leave this page; the chat list shows a dot when it is ready.</span><button className="aer-ghost" type="button" disabled={busy} onClick={() => act(() => aerCancel(message.id))}><Square size={14} aria-hidden="true" /> Stop</button></div>
       </>}
       {message.status === "done" && (message.blocks || []).map((block, i) => <BlockView key={i} block={block} />)}
-      {message.status === "refused" && <p>{message.refusal || "That question is outside what AER can answer (AER and Petrinex data, our wells and inventory)."}</p>}
-      {(message.status === "failed" || message.status === "cancelled") && <div className="aer-wait"><span>{message.status === "failed" ? (message.errorCode === "timeout" ? "This took too long and was stopped." : "Something went wrong while answering.") : "You stopped this answer."}</span><button className="aer-ghost" type="button" disabled={busy} onClick={() => act(() => aerRetry(message.id))}><RotateCcw size={14} aria-hidden="true" /> Retry</button></div>}
+      {message.status === "refused" && <p>{message.refusal || "That question is outside what AER can answer (public AER and Petrinex data)."}</p>}
+      {(message.status === "failed" || message.status === "cancelled") && <div className="aer-wait"><span>{message.status === "failed" ? (message.error || (message.errorCode === "timeout" ? "This took too long and was stopped." : "Something went wrong while answering.")) : "You stopped this answer."}</span><button className="aer-ghost" type="button" disabled={busy} onClick={() => act(() => aerRetry(message.id))}><RotateCcw size={14} aria-hidden="true" /> Retry</button></div>}
       {error && <p className="aer-error" role="alert">{error}</p>}
     </div>
   </div>;
@@ -129,7 +129,7 @@ function Composer({ chatId, wellId, emailDefault, chips, limit, left, busy, onSe
   }
   return <form className="aer-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
     {chips.length > 0 && <div className="aer-chips">{chips.map((chip) => <button key={chip} className="aer-chip" type="button" onClick={() => setText(chip)}>{chip}</button>)}</div>}
-    <textarea aria-label="Your question" placeholder={chatId ? "Ask a follow-up…" : "Ask about AER, Petrinex, our wells or inventory…"} value={text} maxLength={limit + 200} onChange={(event) => setText(event.target.value)}
+    <textarea aria-label="Your question" placeholder={chatId ? "Ask a follow-up…" : "Ask about AER and Petrinex data…"} value={text} maxLength={limit + 200} onChange={(event) => setText(event.target.value)}
       onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); } }} />
     <div className="row">
       <label className="aer-email"><input type="checkbox" checked={emailOn} onChange={(event) => setEmail(event.target.checked)} /> Receive email when the answer is ready</label>
