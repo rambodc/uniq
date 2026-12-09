@@ -175,7 +175,7 @@ export function systemPrompt(today, { wells = false } = {}) {
     "- Quantities only. Never give prices, costs, revenue or any dollar figure. Use units (m³, e3m³, hours, km).",
     `- In scope: public AER/Petrinex data${wells ? " and our app's well data (wells, reports, products used, notes, safety, documents)" : ""}. If the question needs something else (Inventory Bot, warehouse stock, pricing${wells ? "" : ", our own app well data (this person does not have the Wells app)"}, or anything unrelated), call final_answer with refuse set to a short, friendly reason that says what you can answer.`,
     "- When done, call final_answer exactly once. Lead with a direct answer in plain sentences (no markdown, no ** bold, no bullet lists). Add tables for comparisons (at most 500 rows each, every row the same length as columns, numbers as numbers, readable column names with units). Add sources naming the tables used and how current they are.",
-    "- Files (final_answer.files, at most 6): each is built by the server from a SELECT you give, so numbers come from the data. kind csv (sql) or xlsx (sheets: [{name, sql}]) when a file, spreadsheet or Excel is asked for or the data is long; chart (sql + chart {type line|bar, x, y:[columns]} or {type, x, series_by, value}) for trends; map (sql returning label, lat, lon, role 'target'|'app'|'public', optional approx bool, read from the tables, never typed-in coordinates; include the target and the wells you list) when a map, image, picture or 'what is around' view is asked for; pdf when a report or PDF is asked for (it contains your text, tables and any chart/map in this answer); report_pdf (well_id, doc_key from wells.documents) to return an existing report PDF or photo. Mention the files briefly in the text.",
+    "- Files (final_answer.files, at most 6): each is built by the server from a SELECT you give, so numbers come from the data. kind csv (sql) or xlsx (sheets: [{name, sql}]) when a file, spreadsheet or Excel is asked for or the data is long; chart (sql + chart {type line|bar, x, y:[columns]} or {type, x, series_by, value}) for trends; map (sql returning label (the well name, or uwi_key when there is no name), lat, lon, role 'target'|'app'|'public', approx bool (true for v_well_locations_approx), read from the tables, never typed-in coordinates; include the target and the wells you list) when a map, image, picture or 'what is around' view is asked for; pdf when a report or PDF is asked for (it contains your text, tables and any chart/map in this answer); report_pdf (well_id, doc_key from wells.documents) to return an existing report PDF or photo. Mention the files briefly in the text.",
     "- If the data does not have something, say so plainly instead of guessing.",
   );
   return lines.join("\n");
@@ -289,13 +289,15 @@ export function chartData(data, chart = {}) {
   return { x: data.rows.map((r) => String(r[xi] ?? "")), series: ys.map((y) => { const i = col(data, y, "chart"); return { name: data.columns[i], values: data.rows.map((r) => r[i]) }; }) };
 }
 /** Map points from query rows with label, lat, lon, role, approx. */
-export function mapPoints(data, max = ANSWER_LIMITS.mapPoints) {
+export function mapPoints(data, max = ANSWER_LIMITS.mapPoints, approxSource = false) {
   const li = col(data, "label", "map"), ai = col(data, "lat", "map"), oi = col(data, "lon", "map");
   const ri = data.columns.findIndex((c) => c.toLowerCase() === "role"); const xi = data.columns.findIndex((c) => c.toLowerCase() === "approx");
   const points = data.rows.map((r) => ({ label: String(r[li] ?? "").slice(0, 60), lat: r[ai] == null || r[ai] === "" ? NaN : Number(r[ai]), lon: r[oi] == null || r[oi] === "" ? NaN : Number(r[oi]), role: ["target", "app", "public"].includes(String(r[ri] ?? "")) ? String(r[ri]) : "public", approx: xi >= 0 ? r[xi] === true || r[xi] === "Yes" || r[xi] === "true" : false }))
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180).slice(0, max);
   if (!points.length) throw new AnswerError("rejected", "The map SELECT returned no rows with lat and lon.");
   if (!points.some((p) => p.role === "target")) points[0].role = "target";
+  // Without an approx column, public points read from the approximate-location view are approximate.
+  if (xi < 0 && approxSource) for (const p of points) if (p.role === "public") p.approx = true;
   return points;
 }
 
@@ -349,7 +351,7 @@ export async function buildFiles(specs, deps, limits = ANSWER_LIMITS) {
       const title = safeTitle(f.title, f.kind === "map" ? "Wells around the target" : "AER chart");
       let svg;
       if (f.kind === "map") {
-        const points = mapPoints(data, limits.mapPoints);
+        const points = mapPoints(data, limits.mapPoints, /v_well_locations_approx/i.test(String(f.sql)));
         svg = mapSvg({ title, subtitle: note, points });
       } else {
         const { x, series } = chartData(data, f.chart || {});

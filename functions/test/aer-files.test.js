@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DATASETS, buildFiles, chartData, datasetsFor, dryRunProblem, hideLinks, mapPoints, systemPrompt, TOOLS } from "../aer-answer.js";
-import { mapSvg, svgToPng } from "../aer-files.js";
+import { mapSvg, outlineText, svgToPng, textWidth } from "../aer-files.js";
 import { indexRow } from "../aer-index.js";
 
 const ref = (datasetId, tableId = "t") => ({ statistics: { totalBytesProcessed: "10", query: { statementType: "SELECT", referencedTables: [{ projectId: "uniqenergy-de71c", datasetId, tableId }] } } });
@@ -77,6 +77,11 @@ test("the map is drawn from coordinates with a scale bar and labels", () => {
   assert.match(svg, /km/);
   assert.match(svg, /≈ N1/);
   assert.ok(svgToPng(svg).length > 1000);
+  // Letters are drawn as outlines from the bundled font, so any server renders the same text.
+  const outlined = outlineText(svg);
+  assert.equal(outlined.includes("<text"), false);
+  assert.match(outlined, /<path transform="translate\(/);
+  assert.ok(textWidth("SRLMEOTA", 13, true) > textWidth("SRLMEOTA", 13));
 });
 
 test("well index rows copy only index fields", () => {

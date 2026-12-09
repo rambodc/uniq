@@ -2,6 +2,7 @@
 // Maps and charts are drawn as SVG from the numbers (coordinates, values) and rasterised with resvg. No generated art.
 import { readFileSync } from "node:fs";
 import { Resvg } from "@resvg/resvg-js";
+import * as fontkit from "fontkit";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 
@@ -13,7 +14,40 @@ const PALETTE = ["#a45cf2", "#2f6fdf", "#e0822f", "#1f9d74", "#d93b3b", "#7a8394
 export const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const fmt = (n) => (n === 0 ? "0" : Math.abs(n) >= 1000 ? Math.round(n).toLocaleString("en-US") : Math.abs(n) >= 10 ? n.toFixed(0) : Math.abs(n) >= 1 ? n.toFixed(1) : n.toFixed(2));
 
+// Text is turned into glyph outlines (fontkit, bundled DejaVu fonts) before rasterising, so every server draws the same
+// letters whatever fonts it has. resvg still gets the font files as a fallback.
+let faces = null;
+const face = (bold) => { faces ||= { regular: fontkit.openSync(FONTS.regular), bold: fontkit.openSync(FONTS.bold) }; return bold ? faces.bold : faces.regular; };
+const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+const attr = (attrs, name) => { const m = new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attrs); return m ? m[1] : null; };
+/** One <text> element as filled glyph paths: x, y, font-size, font-weight, fill, text-anchor and transform are honoured. */
+export function textToPath(attrs, content) {
+  const text = unesc(content);
+  if (!text.trim()) return "";
+  const font = face(attr(attrs, "font-weight") === "bold");
+  const size = Number(attr(attrs, "font-size") || 16);
+  const scale = size / font.unitsPerEm;
+  const run = font.layout(text);
+  const width = run.positions.reduce((w, p) => w + p.xAdvance, 0) * scale;
+  const anchor = attr(attrs, "text-anchor");
+  let x = Number(attr(attrs, "x") || 0) - (anchor === "middle" ? width / 2 : anchor === "end" ? width : 0);
+  const y = Number(attr(attrs, "y") || 0);
+  const parts = [];
+  run.glyphs.forEach((glyph, i) => {
+    const pos = run.positions[i];
+    const d = glyph.path.toSVG();
+    if (d) parts.push(`<path transform="translate(${(x + pos.xOffset * scale).toFixed(2)} ${(y - pos.yOffset * scale).toFixed(2)}) scale(${scale.toFixed(5)} ${(-scale).toFixed(5)})" d="${d}"/>`);
+    x += pos.xAdvance * scale;
+  });
+  const transform = attr(attrs, "transform");
+  return `<g fill="${attr(attrs, "fill") || "#000"}"${transform ? ` transform="${transform}"` : ""}>${parts.join("")}</g>`;
+}
+/** Width in px of a line of text in the bundled font. */
+export const textWidth = (text, size, bold = false) => { const font = face(bold); return font.layout(String(text)).positions.reduce((w, p) => w + p.xAdvance, 0) * (size / font.unitsPerEm); };
+export const outlineText = (svg) => svg.replace(/<text\b([^>]*)>([^<]*)<\/text>/g, (_, attrs, content) => textToPath(attrs, content));
+
 export function svgToPng(svg, width) {
+  svg = outlineText(svg);
   const resvg = new Resvg(svg, { fitTo: { mode: "width", value: width }, font: { fontFiles: [FONTS.regular, FONTS.bold], loadSystemFonts: false, defaultFontFamily: "DejaVu Sans" }, background: "#ffffff" });
   return Buffer.from(resvg.render().asPng());
 }
@@ -36,10 +70,9 @@ export function mapSvg({ title, subtitle = "", points, note = "" }) {
   const kx = 111.32 * Math.cos((center.lat * Math.PI) / 180), ky = 111.2;
   const xy = pts.map((p) => ({ ...p, x: (p.lon - center.lon) * kx, y: (p.lat - center.lat) * ky }));
   const W = 1200, H = 900, top = 96, left = 40, right = 40, bottom = 110;
-  let minX = Math.min(...xy.map((p) => p.x)), maxX = Math.max(...xy.map((p) => p.x)), minY = Math.min(...xy.map((p) => p.y)), maxY = Math.max(...xy.map((p) => p.y));
-  const span = Math.max(maxX - minX, maxY - minY, 0.4);
-  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-  const half = span * 0.62;
+  // Centred on the target so the rings read as distance from it; the farthest well sets the extent.
+  const cx = 0, cy = 0;
+  const half = Math.max(0.25, ...xy.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y)))) * 1.18;
   const plotW = W - left - right, plotH = H - top - bottom;
   const scale = Math.min(plotW, plotH) / (2 * half);
   const sx = (x) => left + plotW / 2 + (x - cx) * scale, sy = (y) => top + plotH / 2 - (y - cy) * scale;
@@ -59,7 +92,7 @@ export function mapSvg({ title, subtitle = "", points, note = "" }) {
   const order = [...xy.keys()].sort((a, b) => (xy[a].role === "target" ? -1 : xy[b].role === "target" ? 1 : 0));
   const labels = [];
   for (const i of order) {
-    const p = xy[i]; const text = `${p.approx ? "≈ " : ""}${String(p.label || "").slice(0, 46)}`; const w = Math.max(24, text.length * 7.6 + 10), h = 22;
+    const p = xy[i]; const text = `${p.approx ? "≈ " : ""}${String(p.label || "").slice(0, 46)}`; const w = Math.max(24, textWidth(text, 13, p.role === "target") + 12), h = 22;
     const px = sx(p.x), py = sy(p.y);
     const offs = [[12, -h - 4], [12, 6], [-w - 12, -h - 4], [-w - 12, 6], [-w / 2, -h - 16], [-w / 2, 16], [16, -h / 2], [-w - 16, -h / 2], [24, -h - 26], [-w - 24, 28]];
     let pick = null;
