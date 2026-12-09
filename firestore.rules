@@ -47,6 +47,12 @@ service cloud.firestore {
       allow read: if uid != "_system" && request.auth != null && request.auth.uid == uid && canUseAer();
       allow write: if false;
     }
+    // AER Insights: weekly summary docs written by the box precompute. Everyone with AER reads them; the customers doc
+    // (operator tags and our well locations, from wells.*) also needs the Wells mini app. Browsers never write.
+    match /aer/_insights/summaries/{docId} {
+      allow read: if canUseAer() && (docId != "customers" || canReadWells());
+      allow write: if false;
+    }
     // Inventory Xpress is a published count. Staff with the inventory bot, and super admins, can read it. Browsers still cannot write it, and the rest of inventoryBot stays closed.
     function canReadInventoryBot() {
       return request.auth != null

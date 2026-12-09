@@ -10,13 +10,35 @@ Staff ask questions, by typing or by voice, about public AER and Petrinex data (
 
 | Path | Screen |
 | --- | --- |
-| `/aer` | Chat list (`ChatList.tsx`): continue last chat, New chat, questions left today, search, archived toggle, unread dots. Each row has an Archive button (Unarchive in the archived view) that opens the shared in-app confirmation (`src/auth/ConfirmDialog.tsx`; Cancel, Escape or a click outside closes it) before calling `aerArchiveChat`; the Archive / Unarchive button inside a chat asks the same way |
-| `/aer/new` | New chat (`ChatPage.tsx`); `?well=ID` starts a chat about one well (checked on the server) |
+| `/aer` (`?tab=overview`) | AER Insights (`insights/InsightsPage.tsx`): hero, tab bar, then the tab. Tabs: `overview`, `licences`, `map`, `drilling`, `operators`, `formations`, `leads`, `ask`. Each tab is its own URL (`/aer?tab=…`); Back goes to the dashboard |
+| `/aer?tab=ask` | Ask AI tab: the round Grok-style talk button (voice) and the chat list (`ChatList.tsx`): continue last chat, New chat, questions left today, search, archived toggle, unread dots. Each row has an Archive button (Unarchive in the archived view) that opens the shared in-app confirmation (`src/auth/ConfirmDialog.tsx`; Cancel, Escape or a click outside closes it) before calling `aerArchiveChat`; the Archive / Unarchive button inside a chat asks the same way |
+| `/aer/new` | New chat (`ChatPage.tsx`); `?well=ID` starts a chat about one well (checked on the server); `?q=…` pre-fills the question (Insights links use it). Back returns to `/aer?tab=ask` |
 | `/aer/:chatId` | One chat: messages, live progress steps, answer blocks (text, table, file chips, inline image previews, sources), Stop / Retry, Archive, composer with the round voice button |
 
 Composer: up to 2,000 characters, a "Receive email when the answer is ready" checkbox that remembers the last choice (`aer/{uid}.emailPref`). Notifications in the app: a toast when another chat's answer arrives, a dot on unread chats, and a badge on the dashboard tile (`aer/{uid}.unreadCount`). When the kill switch is off (`enabled: false`) the pages say answers are paused and questions stay queued.
 
 Voice (moved here from the dashboard, which no longer has a voice button or overlay): the round button next to Send starts a session; a talk bar slides in across the top of the chat with a live waveform, who is speaking (You / AER / looking it up), mute and End. No full-screen overlay. The browser gets a 5-minute client secret from `aerVoiceToken` and talks to xAI realtime (`grok-voice-latest`) directly. The voice model has one tool, `ask_aer`: the browser sends the question through `aerAsk` (`via: "voice"`, same limits, tools and data as typed questions), waits for the answer in Firestore, and gives the voice model the text, short table excerpts and file names to summarize aloud. What was said is logged into the same chat with `aerVoiceNote` (messages with `kind: "voice"`). Code: `src/aer/voice/` (`VoiceContext.tsx` holds the session above the routes so it survives the new-chat redirect, `TalkBar.tsx`, `session.ts`, `pcm.ts`, `summary.ts`).
+
+## Insights tabs
+
+Read-only summaries of public AER/Petrinex data, refreshed weekly (no live queries from the browser). Code: `src/aer/insights/` (`load.ts` reads the docs once per visit, `render.ts` builds each tab's HTML with every data string escaped, `map.ts` lazy-loads MapLibre with Esri tiles, `insights.css` is scoped under `.aeri`). Images: `public/aer/insights/` (AI-generated hero, rig and formation art). Operator logos are coloured initial badges, not company logos.
+
+| Tab | What it shows |
+| --- | --- |
+| Overview | KPIs (new-well licences 8 weeks, horizontal share, spuds last 7 days, producing wells), 3D township map, hot areas, who's licensing, target formations, new leads, Ask AI card |
+| New licences | weekly chart by substance, by area, operator × formation matrix, latest licences with filters (horizontal, new leads, formation) and a Map link per licence |
+| Map | full MapLibre map: licence pins coloured by formation, drop pins for the last 7 days, 3D township towers (12 months), spuds, our wells; search, 8/4/2-week window, Map/Satellite/Dark, layer switches, pin card with Ask AI and Directions |
+| Drilling activity | ST49 spuds per week (gap weeks hatched), latest spuds with rig, contractors, rig map |
+| Operators | operator cards with Customer / Past customer / New lead tags and filters |
+| Formations | depth cross-section (projected TD is measured depth), depth trend, monthly licences by formation |
+| Leads | operators licensing now that are not in our wells history; our customers' new licences |
+| Ask AI | see the table above |
+
+Customer tags, leads and the "our wells" layer come from `wells.wells` (operator name match only, so approximate). They are in a separate doc that needs the Wells mini app too; without it those parts say so. Insights never read Inventory Bot data and show no prices.
+
+Firestore: `aer/_insights/summaries/{meta, core, points, towers, drilling, customers}`, each `{ v, builtAt, asof, json }` where `json` is the summary as one JSON string (under 200 KB each). Rules: readable with `canUseAer()`; `customers` also needs `canReadWells()`; no browser writes.
+
+Precompute (box script, not in this repo): `node /workspace/inventory-bot/sync/aer/insights.mjs` (about 35 s; `--dry` writes only `out/insights.json`; `--asof YYYY-MM-DD` pins the date). BigQuery via the `bq` CLI (`aer.*` and `wells.wells`), Firestore via application default credentials. Run weekly. Dev screenshots: copy `out/insights.json` to `public/aer-insights-preview.json` (do not commit) and open `preview.html#/aer`.
 
 ## Limits
 

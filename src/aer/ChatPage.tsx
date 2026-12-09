@@ -57,7 +57,7 @@ export default function ChatPage() {
   const open = messages.filter((m) => m.role === "assistant" && (m.status === "queued" || m.status === "working")).length;
   const context = chat?.context || (well ? { type: "well" as const, wellId: well.id, name: well.name } : null);
 
-  return <PageShell title={title} eyebrow="AER" appId="aer" back backTo="/aer">
+  return <PageShell title={title} eyebrow="AER" appId="aer" back backTo="/aer?tab=ask">
     <TalkBar />
     <ReadyToast chat={toast} onClose={dismiss} />
     {status?.paused && <p className="aer-paused" role="status">Answers are paused right now. Your question is kept in the queue and answered when answers resume.</p>}
@@ -70,7 +70,7 @@ export default function ChatPage() {
       {messages.map((message) => message.role === "user" ? <UserMessage key={message.id} message={message} /> : <BotMessage key={message.id} message={message} paused={!!status?.paused} onChange={reload} />)}
       <div ref={bottom} />
     </div>
-    {(chat !== undefined || !chatId) && !(chatId && chat === null) && <Composer chatId={chatId} wellId={well?.id} emailDefault={status?.emailPref ?? false} chips={messages.length ? [] : well ? WELL_CHIPS : CHIPS}
+    {(chat !== undefined || !chatId) && !(chatId && chat === null) && <Composer chatId={chatId} wellId={well?.id} initial={!chatId ? (params.get("q") || "").slice(0, 2000) : ""} emailDefault={status?.emailPref ?? false} chips={messages.length ? [] : well ? WELL_CHIPS : CHIPS}
       limit={status?.limits.maxChars ?? 2000} left={status ? Math.max(0, status.limits.perUserPerDay - status.usage.today) : null} busy={open >= (status?.limits.inFlightPerUser ?? 2)}
       onSent={(id) => { reload(); if (!chatId) navigate(`/aer/${id}`, { replace: true }); }} />}
   <ConfirmDialog
@@ -81,7 +81,7 @@ export default function ChatPage() {
       confirmLabel={chat?.archived ? "Unarchive" : "Archive"}
       busyLabel={chat?.archived ? "Unarchiving…" : "Archiving…"}
       busy={archiving}
-      onConfirm={() => { if (!chat) return; setArchiving(true); aerArchiveChat(chat.id, !chat.archived).then(() => navigate("/aer")).catch(() => setArchiving(false)); }}
+      onConfirm={() => { if (!chat) return; setArchiving(true); aerArchiveChat(chat.id, !chat.archived).then(() => navigate("/aer?tab=ask")).catch(() => setArchiving(false)); }}
       onCancel={() => { if (!archiving) setConfirmArchive(false); }}
     />
     </PageShell>;
@@ -149,8 +149,8 @@ function ImageBlock({ block }: { block: Extract<Block, { type: "image" }> }) {
 }
 
 const EMAIL_KEY = "aer-email-choice";
-function Composer({ chatId, wellId, emailDefault, chips, limit, left, busy, onSent }: { chatId?: string; wellId?: string; emailDefault: boolean; chips: string[]; limit: number; left: number | null; busy: boolean; onSent: (chatId: string) => void }) {
-  const [text, setText] = useState("");
+function Composer({ chatId, wellId, initial = "", emailDefault, chips, limit, left, busy, onSent }: { chatId?: string; wellId?: string; initial?: string; emailDefault: boolean; chips: string[]; limit: number; left: number | null; busy: boolean; onSent: (chatId: string) => void }) {
+  const [text, setText] = useState(initial);
   const [email, setEmail] = useState<boolean | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
