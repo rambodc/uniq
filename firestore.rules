@@ -20,7 +20,7 @@ service cloud.firestore {
     // The old olderWells copy (it carried prices) and anything else under wellsApp stay closed.
     match /wellsApp/main/{group}/{docId} {
       allow read: if canReadWells()
-        && (group in ["index", "wells", "aer", "requests"] || (group == "meta" && docId in ["index", "aerIndex"]));
+        && (group in ["index", "wells", "requests"] || (group == "meta" && docId == "index"));
       allow write: if false;
     }
     match /wellsApp/main/wells/{wellId}/{rest=**} {

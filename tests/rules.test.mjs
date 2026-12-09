@@ -143,23 +143,24 @@ test("Wells users read the list, detail, AER summaries and requests, never the o
     await setDoc(doc(db, "users/ann"), record);
     await setDoc(doc(db, "users/other"), { ...record, email: "other@uniqenergy.com", miniApps: ["contact"] });
     await setDoc(doc(db, "wellsApp/main/meta/index"), { version: "1" });
-    await setDoc(doc(db, "wellsApp/main/meta/aerIndex"), { ids: [] });
     await setDoc(doc(db, "wellsApp/main/meta/olderWells"), { wells: [] });
     await setDoc(doc(db, "wellsApp/main/index/000"), { rows: [] });
     await setDoc(doc(db, "wellsApp/main/wells/w1"), { name: "W1" });
     await setDoc(doc(db, "wellsApp/main/wells/w1/reports/r1"), { reportNumber: 1 });
+    await setDoc(doc(db, "wellsApp/main/wells/w1__part2"), { layout: "onedoc-v1", wellId: "w1", part: 2, x: {} });
     await setDoc(doc(db, "wellsApp/main/aer/w1"), { uwi: "x" });
+    await setDoc(doc(db, "wellsApp/main/meta/aerIndex"), { ids: [] });
     await setDoc(doc(db, "wellsApp/main/requests/w1"), { status: "done" });
     await setDoc(doc(db, "wellsApp/main/olderWells/w1"), { name: "W1" });
     await setDoc(doc(db, "wellsApp/main/olderWells/w1/costs/daily"), { reports: [] });
   });
   const ann = environment.authenticatedContext("ann", { email: "ann@uniqenergy.com", email_verified: true }).firestore();
   const other = environment.authenticatedContext("other", { email: "other@uniqenergy.com", email_verified: true }).firestore();
-  for (const path of ["wellsApp/main/meta/index", "wellsApp/main/meta/aerIndex", "wellsApp/main/index/000", "wellsApp/main/wells/w1", "wellsApp/main/wells/w1/reports/r1", "wellsApp/main/aer/w1", "wellsApp/main/requests/w1"]) {
+  for (const path of ["wellsApp/main/meta/index", "wellsApp/main/index/000", "wellsApp/main/wells/w1", "wellsApp/main/wells/w1/reports/r1", "wellsApp/main/wells/w1__part2", "wellsApp/main/requests/w1"]) {
     await assertSucceeds(getDoc(doc(ann, path)));
     await assertFails(getDoc(doc(other, path)));
   }
-  for (const path of ["wellsApp/main/meta/olderWells", "wellsApp/main/olderWells/w1", "wellsApp/main/olderWells/w1/costs/daily"]) await assertFails(getDoc(doc(ann, path)));
+  for (const path of ["wellsApp/main/meta/olderWells", "wellsApp/main/meta/aerIndex", "wellsApp/main/aer/w1", "wellsApp/main/olderWells/w1", "wellsApp/main/olderWells/w1/costs/daily"]) await assertFails(getDoc(doc(ann, path)));
   await assertFails(setDoc(doc(ann, "wellsApp/main/requests/w1"), { status: "pending" }));
   await assertFails(setDoc(doc(ann, "wellsApp/main/wells/w1"), { name: "x" }));
 });
