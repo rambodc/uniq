@@ -41,7 +41,7 @@ Order and ids are `functions/miniApps.js`. One line each; the page has the scree
 - **Contact Form** (`contact`, assigned, `/contact-inbox`) — public-site messages. [docs/mini-apps/contact.md](docs/mini-apps/contact.md)
 - **Inventory Bot** (`inventoryBot`, assigned, `/inventory-bot`) — warehouse tickets, rig inventory, and the morning checks. [docs/mini-apps/inventoryBot.md](docs/mini-apps/inventoryBot.md)
 - **Wells** (`wells`, assigned, `/wells`) — every mud man app well, its reports, and AER data. [docs/mini-apps/wells.md](docs/mini-apps/wells.md)
-- **AER** (`aer`, assigned, `/aer`, `/aer/new`, `/aer/:chatId`) — per-person chats answered by the AER Grok Bot. [docs/mini-apps/aer.md](docs/mini-apps/aer.md)
+- **AER** (`aer`, assigned, `/aer`, `/aer/new`, `/aer/:chatId`) — per-person chats about public AER and Petrinex data, answered by the Grok API from BigQuery. [docs/mini-apps/aer.md](docs/mini-apps/aer.md)
 - **UniqGroup Logo** (`uniqGroupLogo`, assigned, `/uniqgroup-logo`) — the Uniq Group in 3D. [docs/mini-apps/uniqGroupLogo.md](docs/mini-apps/uniqGroupLogo.md)
 - **User Access** (`users`, super admins, `/users`, `/users/new`, `/users/:uid/edit`) — invites and which mini apps each person can open. [docs/mini-apps/users.md](docs/mini-apps/users.md)
 - **Builder** (`builder`, super admins, `/builder`) — a cloud agent opens a pull request. Also owns the super-admin "Report" screenshot button on every portal page (`src/report/`). [docs/mini-apps/builder.md](docs/mini-apps/builder.md)

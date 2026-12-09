@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, DatabaseZap, Drill, Fuel, MessageSquarePlus, Package } from "lucide-react";
-import { useAuth } from "../auth/AuthContext";
+import { ArrowRight, DatabaseZap, Drill, Fuel, MessageSquarePlus } from "lucide-react";
 import { AppIcon } from "../auth/AppIcon";
 import { PageShell } from "../auth/Shell";
 import { statusLabel, timeLabel } from "./data";
@@ -9,7 +8,6 @@ import { useAerStatus, useChats } from "./hooks";
 import { ReadyToast } from "./Toast";
 
 export default function ChatList() {
-  const { can } = useAuth();
   const { status } = useAerStatus();
   const { chats, error, toast, dismiss } = useChats();
   const [query, setQuery] = useState("");
@@ -21,8 +19,8 @@ export default function ChatList() {
 
   return <PageShell title="AER" eyebrow="Ask the data" appId="aer" back>
     <ReadyToast chat={toast} onClose={dismiss} />
-    <p className="portal-lead">Ask about AER and Petrinex data, our wells, and inventory. The AER bot researches it and replies here, usually in a few minutes. Your chats are private to you.</p>
-    <div className="aer-scope"><span><DatabaseZap size={14} aria-hidden="true" /> AER</span><span><Fuel size={14} aria-hidden="true" /> Petrinex</span>{can("wells") && <span><Drill size={14} aria-hidden="true" /> Our wells</span>}{can("inventoryBot") && <span><Package size={14} aria-hidden="true" /> Inventory</span>}</div>
+    <p className="portal-lead">Ask about public AER and Petrinex data. Grok looks it up in our copy of that data and replies here, usually within a minute or two. Your chats are private to you.</p>
+    <div className="aer-scope"><span><DatabaseZap size={14} aria-hidden="true" /> AER</span><span><Fuel size={14} aria-hidden="true" /> Petrinex</span></div>
     {status?.paused && <p className="aer-paused" role="status">Answers are paused right now. You can still ask: questions wait in the queue and are answered when answers resume.</p>}
     {lastChat && <div className="aer-resume">{lastChat.unread && <span className="aer-unread" title="Unread" />}<span className="grow"><small>Continue your last chat</small><strong>{lastChat.title}</strong></span><Link className="aer-ghost" to={`/aer/${lastChat.id}`}>Open <ArrowRight size={16} aria-hidden="true" /></Link></div>}
     <div className="aer-actions"><Link className="aer-primary" to="/aer/new"><MessageSquarePlus size={18} aria-hidden="true" /> New chat</Link>{left != null && <span className="aer-quota">{left} of {status!.limits.perUserPerDay} questions left today</span>}</div>
@@ -43,6 +41,6 @@ export default function ChatList() {
         </Link></li>; })}
       </ul>}
     </>}
-    <p className="aer-foot">In scope: AER and Petrinex public data, our wells (mud report data) and inventory counts. No prices or dollar figures. Each person can ask {status?.limits.perUserPerDay ?? 20} questions a day; questions are up to {status?.limits.maxChars ?? 2000} characters. Files in answers are kept for 90 days.</p>
+    <p className="aer-foot">In scope: AER and Petrinex public data (licences, well records, spuds, production). No prices or dollar figures. Each person can ask {status?.limits.perUserPerDay ?? 20} questions a day; questions are up to {status?.limits.maxChars ?? 2000} characters. Files in answers are kept for 90 days.</p>
   </PageShell>;
 }

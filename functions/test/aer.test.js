@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { AER_LIMITS, allowedSources, chatTitle, docId, edmontonDay, limitReason, questionText, sameSecret, sortableId, sweepAction, webhookRequest, wellId } from "../aer.js";
+import { AER_LIMITS, allowedSources, chatTitle, docId, edmontonDay, limitReason, questionText, sameSecret, sortableId, sweepAction, wellId } from "../aer.js";
 import { buildAerReadyEmail, EMAIL_FROM } from "../mailer.js";
 import { findWellRow, needsRequest, pageFor } from "../wells.js";
 
@@ -52,15 +51,6 @@ test("the day resets at midnight Mountain time", () => {
   assert.equal(edmontonDay(new Date("2026-12-09T08:00:00Z")), "2026-12-09");
 });
 
-test("the webhook carries ids only, with a bearer key and an HMAC signature", () => {
-  const { body, headers } = webhookRequest({ jobId: "j1", uid: "u1", chatId: "c1", messageId: "j1", nonce: "n1" }, "key-1", 1_700_000_000_000);
-  assert.deepEqual(JSON.parse(body), { jobId: "j1", uid: "u1", chatId: "c1", messageId: "j1", nonce: "n1" });
-  assert.equal(headers.Authorization, "Bearer key-1");
-  assert.equal(headers["X-AER-Timestamp"], "1700000000");
-  assert.equal(headers["X-AER-Signature"], `sha256=${crypto.createHmac("sha256", "key-1").update(`1700000000.${body}`).digest("hex")}`);
-  assert.doesNotMatch(body, /text|question/);
-});
-
 test("nonces compare in constant time and never match empty", () => {
   assert.equal(sameSecret("abc", "abc"), true);
   assert.equal(sameSecret("abc", "abd"), false);
@@ -68,13 +58,13 @@ test("nonces compare in constant time and never match empty", () => {
   assert.equal(sameSecret(undefined, "abc"), false);
 });
 
-test("the lazy sweep re-sends stale queued jobs up to 3 times and fails work stuck for 30 minutes", () => {
+test("the lazy sweep fails jobs that never started after 5 minutes and work stuck for 15 minutes", () => {
   const now = Date.parse("2026-12-08T12:00:00Z");
-  assert.equal(sweepAction({ status: "queued", attempts: 1, createdAt: "2026-12-08T11:50:00Z", lastTriedAt: "2026-12-08T11:55:00Z" }, now), "resend");
-  assert.equal(sweepAction({ status: "queued", attempts: 1, lastTriedAt: "2026-12-08T11:59:00Z" }, now), null);
-  assert.equal(sweepAction({ status: "queued", attempts: 3, lastTriedAt: "2026-12-08T11:00:00Z" }, now), null);
-  assert.equal(sweepAction({ status: "working", startedAt: "2026-12-08T11:20:00Z" }, now), "timeout");
-  assert.equal(sweepAction({ status: "working", startedAt: "2026-12-08T11:45:00Z" }, now), null);
+  assert.equal(sweepAction({ status: "queued", createdAt: "2026-12-08T11:54:00Z" }, now), "stale");
+  assert.equal(sweepAction({ status: "queued", createdAt: "2026-12-08T11:58:00Z" }, now), null);
+  assert.equal(sweepAction({ status: "working", startedAt: "2026-12-08T11:40:00Z" }, now), "timeout");
+  assert.equal(sweepAction({ status: "working", startedAt: "2026-12-08T11:50:00Z" }, now), null);
+  assert.equal(sweepAction({ status: "done", createdAt: "2026-12-08T10:00:00Z" }, now), null);
 });
 
 test("the answer-ready email is a link from the website sender and never the answer", () => {
