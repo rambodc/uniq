@@ -89,7 +89,7 @@ test("one answer: Grok queries, then answers with a table, a csv file and source
   const bigQuery = { query: async () => ({ columns: ["a"], rows: [[1]], totalRows: 1, truncated: false, bytes: 1e6 }) };
   const steps = [];
   const saved = [];
-  const result = await runAnswer({ apiKey: "k", fetchImpl, bigQuery, question: "5 closest wells?", today: "2026-12-08", onStep: async (s) => steps.push(s), saveCsv: async (name, csv) => { saved.push({ name, csv }); return { path: `aer/u/c/m/${name}`, size: csv.length }; } });
+  const result = await runAnswer({ apiKey: "k", fetchImpl, bigQuery, question: "5 closest wells?", today: "2026-12-08", onStep: async (s) => steps.push(s), saveFile: async (name, body, type) => { saved.push({ name, csv: body.toString(), type }); return { path: `aer/u/c/m/${name}`, size: body.length }; } });
   assert.equal(result.kind, "done");
   assert.deepEqual(result.blocks.map((b) => b.type), ["text", "table", "file", "sources"]);
   assert.equal(result.blocks[2].path, "aer/u/c/m/nearby.csv");

@@ -14,5 +14,6 @@ test("the functions entry loads, so a bad export fails before deploy", async () 
   assert.equal(typeof loaded.inventoryBotRequestWellRefresh, "function");
   assert.equal(typeof loaded.inventoryBotGrokSort, "function");
   assert.equal(typeof loaded.submitContactInquiry, "function");
-  assert.equal(typeof loaded.voiceChatToken, "function");
+  assert.equal(loaded.voiceChatToken, undefined);
+  for (const name of ["aerVoiceToken", "aerVoiceNote", "aerWellIndexSync", "aerFilesCleanup", "aerAnswerJob"]) assert.equal(typeof loaded[name], "function", name);
 });

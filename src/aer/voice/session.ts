@@ -1,14 +1,21 @@
-import { voiceChatToken } from "../core/api";
-import { SAMPLE_RATE, VOICE_SOCKET, audioDelta, base64ToPcm16, downsample, floatToPcm16, pcm16ToBase64, pcm16ToFloat, rmsLevel, sessionUpdate } from "./pcm";
+import { aerVoiceToken } from "../../core/api";
+import { SAMPLE_RATE, VOICE_SOCKET, base64ToPcm16, downsample, floatToPcm16, pcm16ToBase64, pcm16ToFloat, rmsLevel, sessionUpdate, toolOutput, voiceEvent } from "./pcm";
 
 export const MIC_MESSAGE = "Microphone access was blocked. Allow the microphone and try again.";
-export const CONNECT_MESSAGE = "Voice chat could not connect. Try again in a moment.";
+export const CONNECT_MESSAGE = "Voice could not connect. Try again in a moment.";
+export const DROPPED_MESSAGE = "Voice disconnected. Tap the mic to start again.";
 
-export type VoicePhase = "connecting" | "listening" | "speaking";
+/** connecting: opening; listening: waiting for you; user: you are speaking; working: AER is looking it up; speaking: AER is talking. */
+export type VoicePhase = "connecting" | "listening" | "user" | "working" | "speaking";
 
 type Handlers = {
   onPhase: (phase: VoicePhase) => void;
-  onLevel: (level: number) => void;
+  /** 0..1, from the microphone while you talk and from playback while AER talks. */
+  onLevel: (level: number, who: "you" | "aer") => void;
+  onUserText: (text: string) => void;
+  onBotText: (text: string) => void;
+  /** Runs a tool call (ask_aer) and returns the text sent back to the voice model. */
+  onTool: (name: string, args: Record<string, unknown>) => Promise<string>;
   onError: (message: string) => void;
 };
 
@@ -40,7 +47,7 @@ export async function connectVoice(handlers: Handlers): Promise<VoiceSession> {
 
   let token: string;
   try {
-    token = (await voiceChatToken()).token;
+    token = (await aerVoiceToken()).token;
   } catch {
     stream.getTracks().forEach((track) => track.stop());
     throw new Error(CONNECT_MESSAGE);
@@ -48,11 +55,15 @@ export async function connectVoice(handlers: Handlers): Promise<VoiceSession> {
 
   const context = new AudioContext();
   await context.resume();
-  const player = createPlayer(context, handlers);
+  let phase: VoicePhase = "connecting";
+  let tools = 0;
+  const setPhase = (next: VoicePhase) => { if (tools > 0 && next === "listening") next = "working"; phase = next; handlers.onPhase(next); };
+  const player = createPlayer(context, { onLevel: (level) => handlers.onLevel(level, "aer"), onIdle: () => { if (phase === "speaking") setPhase("listening"); } });
   let muted = false;
   let closed = false;
   let captureStop = () => {};
   const socket = new WebSocket(VOICE_SOCKET, [`xai-client-secret.${token}`]);
+  const send = (message: unknown) => { if (!closed && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); };
 
   const stop = () => {
     if (closed) return;
@@ -64,42 +75,52 @@ export async function connectVoice(handlers: Handlers): Promise<VoiceSession> {
     void context.close();
   };
 
+  let levelAt = 0;
   const sendAudio = (pcm: Int16Array) => {
-    if (muted || closed || socket.readyState !== WebSocket.OPEN || pcm.length === 0) return;
-    socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio: pcm16ToBase64(pcm) }));
+    if (closed || pcm.length === 0) return;
+    const at = performance.now();
+    if (at - levelAt > 60 && phase !== "speaking") { levelAt = at; handlers.onLevel(muted ? 0 : rmsLevel(pcm), "you"); }
+    if (muted || socket.readyState !== WebSocket.OPEN) return;
+    send({ type: "input_audio_buffer.append", audio: pcm16ToBase64(pcm) });
+  };
+
+  const runTool = async (name: string, callId: string, args: Record<string, unknown>) => {
+    tools++;
+    setPhase("working");
+    let output: string;
+    try { output = await handlers.onTool(name, args); } catch (error) { output = `AER could not answer: ${error instanceof Error ? error.message : "error"}`; }
+    tools--;
+    if (closed) return;
+    for (const message of toolOutput(callId, output)) send(message);
+    if (tools === 0 && phase === "working") setPhase("listening");
   };
 
   socket.addEventListener("open", () => {
     if (closed) return;
-    socket.send(JSON.stringify(sessionUpdate()));
+    send(sessionUpdate());
     startCapture(context, stream, sendAudio).then((stopCapture) => { captureStop = stopCapture; }).catch(() => {
       if (closed) return;
       stop();
       handlers.onError(CONNECT_MESSAGE);
     });
-    handlers.onPhase("listening");
+    setPhase("listening");
   });
 
   socket.addEventListener("message", (event) => {
     if (closed || typeof event.data !== "string") return;
-    let message: { type?: string; delta?: unknown; audio?: unknown };
-    try { message = JSON.parse(event.data) as typeof message; } catch { return; }
-    const type = message.type || "";
-    if (type === "input_audio_buffer.speech_started") {
-      player.stop();
-      handlers.onPhase("listening");
-      return;
-    }
-    if (type === "response.created" || type === "response.output_audio.delta" || type === "response.audio.delta") {
-      handlers.onPhase("speaking");
-      const delta = audioDelta(message);
-      if (delta) player.play(base64ToPcm16(delta));
-      return;
-    }
-    if (type === "response.done" || type === "response.audio.done" || type === "response.output_audio.done") player.finish();
-    if (type === "error") {
-      stop();
-      handlers.onError(CONNECT_MESSAGE);
+    let message: Record<string, unknown>;
+    try { message = JSON.parse(event.data) as Record<string, unknown>; } catch { return; }
+    const e = voiceEvent(message);
+    switch (e.kind) {
+      case "speech-start": player.stop(); setPhase("user"); break;
+      case "speech-stop": if (phase === "user") setPhase("listening"); break;
+      case "audio": setPhase("speaking"); player.play(base64ToPcm16(e.delta)); break;
+      case "audio-done": player.finish(); break;
+      case "user-text": handlers.onUserText(e.text); break;
+      case "bot-text": handlers.onBotText(e.text); break;
+      case "tool": void runTool(e.name, e.callId, e.args); break;
+      case "error": console.warn("AER voice error event", e.message.slice(0, 200)); break;
+      default: break;
     }
   });
 
@@ -116,13 +137,13 @@ export async function connectVoice(handlers: Handlers): Promise<VoiceSession> {
   socket.addEventListener("close", () => {
     if (closed) return;
     stop();
-    handlers.onError(CONNECT_MESSAGE);
+    handlers.onError(DROPPED_MESSAGE);
   });
 
-  return { stop, setMuted: (value) => { muted = value; } };
+  return { stop, setMuted: (value) => { muted = value; if (value) handlers.onLevel(0, "you"); } };
 }
 
-function createPlayer(context: AudioContext, handlers: Handlers) {
+function createPlayer(context: AudioContext, handlers: { onLevel: (level: number) => void; onIdle: () => void }) {
   let sources: AudioBufferSourceNode[] = [];
   let nextTime = 0;
   let responding = false;
@@ -140,14 +161,14 @@ function createPlayer(context: AudioContext, handlers: Handlers) {
     handlers.onLevel(rmsLevel(pcm));
     source.onended = () => {
       sources = sources.filter((item) => item !== source);
-      if (!responding && sources.length === 0) handlers.onPhase("listening");
+      if (!responding && sources.length === 0) { handlers.onLevel(0); handlers.onIdle(); }
     };
   };
   return {
     play,
     finish() {
       responding = false;
-      if (sources.length === 0) handlers.onPhase("listening");
+      if (sources.length === 0) { handlers.onLevel(0); handlers.onIdle(); }
     },
     stop() {
       responding = false;

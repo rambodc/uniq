@@ -12,7 +12,7 @@ The repo is `github.com/rambodc/uniq`. `production` is the default branch and th
 
 ## How the code is split
 
-- `src/` is the Vite/React site. Public pages live in `src/public/`. The private workspace lives under `src/auth/`, `src/contact/`, `src/inventory/`, `src/wells/`, `src/uniqgroup/`, `src/users/`, `src/profile/`, `src/builder/`, and `src/voice/`.
+- `src/` is the Vite/React site. Public pages live in `src/public/`. The private workspace lives under `src/auth/`, `src/contact/`, `src/inventory/`, `src/wells/`, `src/uniqgroup/`, `src/users/`, `src/profile/`, and `src/builder/`. Voice (xAI realtime) lives in `src/aer/voice/`.
 - `functions/` is Cloud Functions (Node 22). `functions/index.js` exports every callable.
 - `functions/miniApps.js` is the one registry of mini apps. The browser imports it (`src/auth/miniApps.ts` only adds icons). Add a mini app in that file, then guard its callables, add its routes, and add a noindex header in `firebase.json`. Tests fail if one of those is missing.
 - `firestore.rules` deny client access except: a Wells user may read `wellsApp`; an Inventory Bot user may read the published Inventory Xpress and Product Usage counts; a super admin may read `builder`. The browser talks to Cloud Functions for everything else. `storage.rules` allow Inventory Bot ticket PDF reads and Builder uploads under `builder/{uid}/…` (signed-in, email-verified, own folder only, 20 MB). Profile photos and every other path stay closed. Builder callables still require a super admin before a file is sent on.

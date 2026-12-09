@@ -15,12 +15,13 @@ export default function ChatList() {
   const needle = query.trim().toLowerCase();
   const shown = useMemo(() => (chats || []).filter((chat) => !!chat.archived === archived && (!needle || `${chat.title} ${chat.lastPreview}`.toLowerCase().includes(needle))), [chats, archived, needle]);
   const lastChat = (chats || []).find((chat) => !chat.archived);
+  const wells = !!status?.canUseWells;
   const left = status ? Math.max(0, status.limits.perUserPerDay - status.usage.today) : null;
 
   return <PageShell title="AER" eyebrow="Ask the data" appId="aer" back>
     <ReadyToast chat={toast} onClose={dismiss} />
-    <p className="portal-lead">Ask about public AER and Petrinex data. Grok looks it up in our copy of that data and replies here, usually within a minute or two. Your chats are private to you.</p>
-    <div className="aer-scope"><span><DatabaseZap size={14} aria-hidden="true" /> AER</span><span><Fuel size={14} aria-hidden="true" /> Petrinex</span></div>
+    <p className="portal-lead">Ask about public AER and Petrinex data (Alberta and Saskatchewan){wells ? " and our app's wells, reports and documents" : ""}, by typing or by voice. AER looks it up, replies here usually within a minute or two, and can attach CSV, Excel, PDF, charts and maps. Your chats are private to you.</p>
+    <div className="aer-scope"><span><DatabaseZap size={14} aria-hidden="true" /> AER</span><span><Fuel size={14} aria-hidden="true" /> Petrinex</span>{wells && <span><Drill size={14} aria-hidden="true" /> Our wells</span>}</div>
     {status?.paused && <p className="aer-paused" role="status">Answers are paused right now. You can still ask: questions wait in the queue and are answered when answers resume.</p>}
     {lastChat && <div className="aer-resume">{lastChat.unread && <span className="aer-unread" title="Unread" />}<span className="grow"><small>Continue your last chat</small><strong>{lastChat.title}</strong></span><Link className="aer-ghost" to={`/aer/${lastChat.id}`}>Open <ArrowRight size={16} aria-hidden="true" /></Link></div>}
     <div className="aer-actions"><Link className="aer-primary" to="/aer/new"><MessageSquarePlus size={18} aria-hidden="true" /> New chat</Link>{left != null && <span className="aer-quota">{left} of {status!.limits.perUserPerDay} questions left today</span>}</div>
@@ -41,6 +42,6 @@ export default function ChatList() {
         </Link></li>; })}
       </ul>}
     </>}
-    <p className="aer-foot">In scope: AER and Petrinex public data (licences, well records, spuds, production). No prices or dollar figures. Each person can ask {status?.limits.perUserPerDay ?? 20} questions a day; questions are up to {status?.limits.maxChars ?? 2000} characters. Files in answers are kept for 90 days.</p>
+    <p className="aer-foot">In scope: AER and Petrinex public data (licences, well records, spuds, production, locations){wells ? ", and our app's well data (status, reports, products used, notes, safety, documents)" : ""}. Not Inventory Bot data. No prices or dollar figures. Each person can ask {status?.limits.perUserPerDay ?? 20} questions a day; questions are up to {status?.limits.maxChars ?? 2000} characters. Files in answers are kept for 90 days.</p>
   </PageShell>;
 }

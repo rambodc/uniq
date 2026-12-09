@@ -92,3 +92,48 @@
   .aer-resume{flex-wrap:wrap}
   .aer-composer .row .aer-primary{width:100%}
 }
+/* files: inline image previews (maps, charts, photos) */
+.aer-image{margin:0;display:grid;gap:0;border:1px solid var(--portal-line);border-radius:14px;overflow:hidden;background:var(--portal-input)}
+.aer-image img{display:block;width:100%;height:auto;background:#fff}
+.aer-image-ph{display:grid;place-items:center;min-height:180px;color:var(--portal-muted);font-size:13px;padding:12px;text-align:center}
+.aer-spin-svg{animation:aer-rot .9s linear infinite;color:var(--accent)}
+.aer-image figcaption{display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--portal-line)}
+.aer-image figcaption .grow{flex:1;min-width:0;display:grid;gap:2px}
+.aer-image figcaption strong{overflow-wrap:anywhere;font-size:14px}
+.aer-image figcaption small{color:var(--portal-muted);font-size:12px}
+.aer-image .aer-ghost{flex:none;text-decoration:none}
+/* voice: round button next to Send, talk bar across the top of the chat */
+.aer-send{display:inline-flex;align-items:center;gap:10px}
+.aer-voice-btn{display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:50%;border:1px solid var(--portal-line);background:var(--portal-panel-solid);color:var(--portal-text);cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.aer-voice-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.aer-voice-btn.on{background:#d93b3b;border-color:#d93b3b;color:#fff}
+.aer-voice-btn:disabled{opacity:.5;cursor:default}
+.aer-voice-btn:focus-visible,.aer-talk-btn:focus-visible,.aer-talk-end:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.aer-talkbar{position:sticky;top:8px;z-index:20;display:flex;align-items:center;gap:14px;min-height:60px;padding:8px 10px 8px 16px;margin:0 0 16px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--portal-line));border-radius:999px;background:color-mix(in srgb,var(--accent) 9%,var(--portal-panel-solid));box-shadow:var(--portal-shadow);animation:aer-slide .28s ease-out}
+.aer-talkbar-error{border-color:color-mix(in srgb,#c43e3a 50%,var(--portal-line));background:color-mix(in srgb,#c43e3a 8%,var(--portal-panel-solid));color:#c43e3a;border-radius:16px}
+.portal-root[data-theme="dark"] .aer-talkbar-error{color:#ffb4af}
+.aer-talkbar-error .aer-talk-text{flex:1}
+@keyframes aer-slide{from{transform:translateY(-120%);opacity:0}to{transform:none;opacity:1}}
+.aer-talk-who{display:inline-flex;align-items:center;gap:8px;min-width:0;flex:0 1 auto;font-weight:750;font-size:14px;color:var(--portal-muted)}
+.aer-talk-who.you{color:var(--portal-teal)}
+.aer-talk-who.aer{color:var(--accent)}
+.aer-talk-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aer-wave{flex:1;min-width:60px;height:34px;display:flex;align-items:center;justify-content:center;gap:3px;color:var(--portal-muted)}
+.aer-wave i{display:block;flex:1;max-width:5px;height:100%;border-radius:3px;background:currentColor;transform-origin:center;transition:transform 70ms linear}
+.aer-wave.user{color:var(--portal-teal)}
+.aer-wave.speaking,.aer-wave.working{color:var(--accent)}
+.aer-talk-actions{display:inline-flex;align-items:center;gap:8px;flex:none}
+.aer-talk-btn{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;border:1px solid var(--portal-line);background:var(--portal-panel-solid);color:var(--portal-text);cursor:pointer}
+.aer-talk-btn.on{background:color-mix(in srgb,#e5a50e 18%,var(--portal-panel-solid));border-color:#e5a50e;color:#a86f00}
+.portal-root[data-theme="dark"] .aer-talk-btn.on{color:#ffd27a}
+.aer-talk-end{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:0 16px;border:0;border-radius:999px;background:#d93b3b;color:#fff;font-weight:750;cursor:pointer}
+.aer-msg.voice .aer-bubble{padding:10px 14px;font-size:14px;border-style:dashed}
+.aer-msg.voice .aer-who svg{color:var(--accent)}
+@media(prefers-reduced-motion:reduce){.aer-talkbar{animation:none}.aer-wave i{transition:none}.aer-spin-svg{animation:none}}
+@media(max-width:800px){
+  .aer-send{width:100%}.aer-composer .row .aer-send .aer-primary{flex:1;width:auto}
+  .aer-talkbar{gap:10px;padding:8px 8px 8px 12px;top:6px}
+  .aer-talk-end{padding:0 12px}
+  .aer-image figcaption{flex-wrap:wrap}.aer-image .aer-ghost{width:100%;justify-content:center}
+}
+@media(max-width:420px){.aer-talk-end span,.aer-talk-who .aer-talk-text{font-size:13px}.aer-wave{min-width:40px}}

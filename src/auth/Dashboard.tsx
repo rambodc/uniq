@@ -5,7 +5,6 @@ import { AppIcon } from "./AppIcon";
 import { ICONS, MINI_APPS, USER_TYPE_LABELS } from "./miniApps";
 import Avatar from "./Avatar";
 import Shell from "./Shell";
-import VoiceChat from "../voice/VoiceChat";
 import { watchProfile } from "../aer/data";
 import "../aer/aer.css";
 
@@ -15,7 +14,7 @@ export default function Dashboard() {
   const { can, profile, type, user } = useAuth();
   const apps = MINI_APPS.filter((app) => can(app.id));
   const aerUnread = useAerUnread(user?.uid, can("aer"));
-  return <><Shell title={profile ? `${greeting(new Date().getHours())}, ${profile.firstName}` : "Dashboard"} eyebrow="Workspace" watermark>
+  return <Shell title={profile ? `${greeting(new Date().getHours())}, ${profile.firstName}` : "Dashboard"} eyebrow="Workspace" watermark>
     {profile && <div className="portal-welcome">
       <Avatar src={profile.photo} firstName={profile.firstName} lastName={profile.lastName} size={56} />
       <p className="portal-lead">{type ? USER_TYPE_LABELS[type] : ""} · {profile.email}</p>
@@ -30,9 +29,7 @@ export default function Dashboard() {
         </Link>;
       })}
     </section>
-  </Shell>
-  {type && <VoiceChat />}
-  </>;
+  </Shell>;
 }
 
 /** New AER answers for the dashboard tile badge (aer/{uid}.unreadCount, kept by the AER bot and aerMarkRead). */
