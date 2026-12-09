@@ -34,6 +34,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return <ThemeContext.Provider value={value}><div className="portal-root" data-theme={theme}>{children}</div></ThemeContext.Provider>;
 }
 
+/** The current portal theme (dark when there is no provider). */
+export function usePortalTheme(): PortalTheme {
+  return useContext(ThemeContext)?.theme ?? "dark";
+}
+
 export function ThemeToggle() {
   const theme = useContext(ThemeContext);
   if (!theme) return null;

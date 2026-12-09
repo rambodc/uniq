@@ -5,11 +5,11 @@ import WellIcon from "../auth/WellIcon";
 import { AppIcon } from "../auth/AppIcon";
 import ConfirmDialog from "../auth/ConfirmDialog";
 import { aerArchiveChat, messageOf } from "../core/api";
-import { PageShell } from "../auth/Shell";
 import { statusLabel, timeLabel, type Chat } from "./data";
 import { useAerStatus, useChats } from "./hooks";
 import { ReadyToast } from "./Toast";
 
+/** The Ask AI tab of AER Insights: your chats (typed or voice). Chats open on their own page (/aer/:chatId). */
 export default function ChatList() {
   const { status } = useAerStatus();
   const { chats, error, toast, dismiss } = useChats();
@@ -38,7 +38,7 @@ export default function ChatList() {
   }
   const left = status ? Math.max(0, status.limits.perUserPerDay - status.usage.today) : null;
 
-  return <PageShell title="AER" eyebrow="Ask the data" appId="aer" back>
+  return <>
     <ReadyToast chat={toast} onClose={dismiss} />
     <p className="portal-lead">Ask about public AER and Petrinex data (Alberta and Saskatchewan){wells ? " and our app's wells, reports and documents" : ""}, by typing or by voice. AER looks it up, replies here usually within a minute or two, and can attach CSV, Excel, PDF, charts and maps. Your chats are private to you.</p>
     <div className="aer-scope"><span><DatabaseZap size={14} aria-hidden="true" /> AER</span><span><Fuel size={14} aria-hidden="true" /> Petrinex</span>{wells && <span><WellIcon size={16} aria-hidden="true" /> Our wells</span>}</div>
@@ -78,5 +78,5 @@ export default function ChatList() {
       onCancel={() => { if (!busy) setPending(null); }}
     />
     <p className="aer-foot">In scope: AER and Petrinex public data (licences, well records, spuds, production, locations){wells ? ", and our app's well data (status, reports, products used, notes, safety, documents)" : ""}. Not Inventory Bot data. No prices or dollar figures. Each person can ask {status?.limits.perUserPerDay ?? 100} questions a day; questions are up to {status?.limits.maxChars ?? 2000} characters. Files in answers are kept for 90 days.</p>
-  </PageShell>;
+  </>;
 }

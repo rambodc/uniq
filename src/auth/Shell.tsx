@@ -7,13 +7,15 @@ import { ICONS, miniAppById, type MiniAppId } from "./miniApps";
 import { ThemeToggle } from "./Theme";
 
 /** Shared chrome for every mini app: the same top bar, logo, and Back button as Profile. */
-export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", watermark, children }: {
+export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", watermark, hideHead, children }: {
   title: string;
   eyebrow?: string;
   appId?: MiniAppId;
   back?: boolean;
   backTo?: string;
   watermark?: boolean;
+  /** The page draws its own title block (e.g. a hero with the h1). */
+  hideHead?: boolean;
   children: ReactNode;
 }) {
   const { profile } = useAuth();
@@ -33,13 +35,13 @@ export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", 
     </header>
     <main className="portal-main">
       {back && <Link className="portal-back-link" to={backTo}><ArrowLeft size={18} aria-hidden="true" /> Back</Link>}
-      <div className="portal-page-head">
+      {!hideHead && <div className="portal-page-head">
         {Icon && <AppIcon icon={Icon} />}
         <div>
           {eyebrow && <p className="portal-eyebrow">{eyebrow}</p>}
           <h1>{title}</h1>
         </div>
-      </div>
+      </div>}
       {children}
     </main>
   </div>;

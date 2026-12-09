@@ -50,3 +50,4 @@ storage-debug.log*
 uniqenergy-firestore-export-*.json
 uniqenergy-firestore-export-*.json.tmp
 .lighthouse-*.json
+public/aer-insights-preview.json

@@ -204,3 +204,22 @@ test("AER users read only their own chats; _system and every write stay closed",
   await assertFails(getBytes(ref(ctx("nope").storage(`gs://${bucketName}`), "aer/nope/c1/m2/table.csv")));
   await assertFails(uploadBytes(ref(ctx("ann").storage(`gs://${bucketName}`), "aer/ann/c1/m3/x.csv"), new Uint8Array([1])));
 });
+
+test("AER Insights summaries: AER users read them, customers also needs Wells, nobody writes", async () => {
+  const record = { email: "ins@uniqenergy.com", firstName: "In", lastName: "Sights", type: "staff", miniApps: ["aer"], disabled: false };
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users/ins"), record);
+    await setDoc(doc(db, "users/both"), { ...record, email: "both@uniqenergy.com", miniApps: ["aer", "wells"] });
+    await setDoc(doc(db, "users/wellsonly"), { ...record, email: "wellsonly@uniqenergy.com", miniApps: ["wells"] });
+    await setDoc(doc(db, "aer/_insights/summaries/core"), { json: "{}" });
+    await setDoc(doc(db, "aer/_insights/summaries/customers"), { json: "{}" });
+  });
+  const ctx = (uid) => environment.authenticatedContext(uid, { email: `${uid}@uniqenergy.com`, email_verified: true }).firestore();
+  await assertSucceeds(getDoc(doc(ctx("ins"), "aer/_insights/summaries/core")));
+  await assertFails(getDoc(doc(ctx("ins"), "aer/_insights/summaries/customers")));
+  await assertSucceeds(getDoc(doc(ctx("both"), "aer/_insights/summaries/customers")));
+  await assertFails(getDoc(doc(ctx("wellsonly"), "aer/_insights/summaries/core")));
+  await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), "aer/_insights/summaries/core")));
+  await assertFails(setDoc(doc(ctx("both"), "aer/_insights/summaries/core"), { json: "x" }));
+});
