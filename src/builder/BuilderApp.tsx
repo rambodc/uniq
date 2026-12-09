@@ -659,11 +659,13 @@ export default function BuilderApp() {
     <div className="bd-body">
       <button className="bd-backdrop" type="button" aria-label="Close builds" onClick={() => setDrawer(false)} />
       <aside className="bd-side" aria-label="Builds">
-        <div className="bd-side-top"><button className="bd-new" type="button" onClick={() => { setDrawer(false); setMenu(false); navigate("/builder"); }}>+ New build</button></div>
+        <div className="bd-side-top">
+          <button className="bd-new" type="button" onClick={() => { setDrawer(false); setMenu(false); navigate("/builder"); }}>+ New build</button>
+          <Link className="bd-dash" to="/dashboard" onClick={() => setDrawer(false)}>Dashboard</Link>
+        </div>
         {!items && !error && <div className="ws-empty">Loading builds…</div>}
         {items && <BuildList items={items} current={conversationId} />}
         {items && hasMoreBuilds && <button type="button" className="bd-more-builds" disabled={loadingMoreBuilds} onClick={loadMoreBuilds}>{loadingMoreBuilds ? "Loading…" : "Load more"}</button>}
-        <div className="bd-side-foot"><Link className="bd-dash" to="/dashboard">← Dashboard</Link></div>
       </aside>
       <section className="bd-main" aria-label="Build conversation">
         <header className="bd-head">
