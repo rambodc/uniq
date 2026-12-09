@@ -51,9 +51,6 @@ test("the day resets at midnight Mountain time", () => {
   assert.equal(edmontonDay(new Date("2026-12-09T08:00:00Z")), "2026-12-09");
 });
 
-test("nonces compare in constant time and never match empty", () => {
-});
-
 test("the lazy sweep fails jobs that never started after 5 minutes and work stuck for 15 minutes", () => {
   const now = Date.parse("2026-12-08T12:00:00Z");
   assert.equal(sweepAction({ status: "queued", createdAt: "2026-12-08T11:54:00Z" }, now), "stale");
