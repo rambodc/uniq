@@ -480,6 +480,56 @@ export function pdfTitle(question) {
   return (t[0].toUpperCase() + t.slice(1)).slice(0, 80);
 }
 
+// ---------- tool calls written as XML text ----------
+const xmlUnescape = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+function xmlChildren(xml) {
+  const out = [];
+  const re = /<([A-Za-z_][\w.-]*)\s*(?:\/>|>([\s\S]*?)<\/\1\s*>)/g;
+  let m;
+  while ((m = re.exec(xml))) out.push({ tag: m[1], inner: m[2] ?? "" });
+  return out;
+}
+const hasTags = (s) => /<[A-Za-z_][\w.-]*\s*(\/>|>)/.test(s);
+function xmlValue(inner) {
+  if (!hasTags(inner)) return xmlUnescape(inner).trim();
+  const kids = xmlChildren(inner);
+  if (kids.length && kids.every((k) => k.tag === "item")) return kids.map((k) => xmlValue(k.inner));
+  const obj = {};
+  for (const k of kids) {
+    const v = xmlValue(k.inner);
+    if (k.tag in obj) obj[k.tag] = Array.isArray(obj[k.tag]) ? [...obj[k.tag], v] : [obj[k.tag], v];
+    else obj[k.tag] = v;
+  }
+  return obj;
+}
+/**
+ * Grok sometimes writes a tool call as XML in its message text instead of a tool call, e.g.
+ * <final_answer><text>…</text><files><kind>xlsx</kind>…</files></final_answer>. Returns the calls, or [] if none.
+ */
+export function xmlToolCalls(text) {
+  const calls = [];
+  for (const name of ["final_answer", "run_sql"]) {
+    const re = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "g");
+    let m;
+    while ((m = re.exec(String(text || "")))) {
+      const args = {};
+      for (const k of xmlChildren(m[1])) {
+        const v = xmlValue(k.inner);
+        if (k.tag in args) args[k.tag] = Array.isArray(args[k.tag]) ? [...args[k.tag], v] : [args[k.tag], v];
+        else args[k.tag] = v;
+      }
+      if (name === "final_answer") {
+        if (args.files && !Array.isArray(args.files)) args.files = [args.files];
+        for (const f of args.files || []) if (f && typeof f === "object" && f.sheets && !Array.isArray(f.sheets)) f.sheets = [f.sheets];
+        if (args.sources && !Array.isArray(args.sources)) args.sources = [args.sources];
+        if (args.tables && !Array.isArray(args.tables)) args.tables = [args.tables];
+      }
+      calls.push({ id: `xml_${calls.length + 1}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
+    }
+  }
+  return calls;
+}
+
 // ---------- the loop ----------
 /**
  * Runs one answer. deps: { apiKey, fetchImpl, bigQuery, history: [{role, content}], question, context, today, onStep(steps),
@@ -575,7 +625,11 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
     const payload = await grok({ apiKey, fetchImpl, model, messages, toolChoice: last ? { type: "function", function: { name: "final_answer" } } : "auto", timeoutMs: limits.grokTimeoutMs });
     const choice = payload.choices?.[0]?.message;
     if (!choice) throw new AnswerError("grok_error", "Grok returned no answer.");
-    const calls = Array.isArray(choice.tool_calls) ? choice.tool_calls : [];
+    let calls = Array.isArray(choice.tool_calls) ? choice.tool_calls : [];
+    if (!calls.length && /<(final_answer|run_sql)>/.test(String(choice.content || ""))) {
+      calls = xmlToolCalls(choice.content);
+      if (calls.length) choice.content = "";
+    }
     if (!calls.length) {
       const text = String(choice.content || "").trim();
       if (!nudged && !last) {
