@@ -12,7 +12,7 @@ import { TalkBar, VoiceButton } from "./voice/TalkBar";
 import { useVoice } from "./voice/VoiceContext";
 
 const WELL_CHIPS = ["Compare this well's production with the 10 nearest wells", "What does AER have on this licence?", "Summarize our mud reports for this well"];
-const CHIPS = ["How many of our wells are active right now?", "New licences this week near our active wells", "Map the 5 closest producing wells to one of our wells"];
+const CHIPS = ["How many wells are active in Alberta right now?", "New licences issued this week, by company", "Wells spudded this week, with a map", "Which companies drilled the most wells this year?", "Compare one of our wells to nearby AER wells"];
 
 export default function ChatPage() {
   const { chatId } = useParams();
