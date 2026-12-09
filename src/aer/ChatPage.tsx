@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Archive, AudioLines, Check, Download, Drill, FileText, Loader2, RotateCcw, Send, Square } from "lucide-react";
+import { Archive, AudioLines, Check, Download, FileText, Loader2, RotateCcw, Send, Square } from "lucide-react";
+import WellIcon from "../auth/WellIcon";
 import { useAuth } from "../auth/AuthContext";
 import { PageShell } from "../auth/Shell";
 import ConfirmDialog from "../auth/ConfirmDialog";
@@ -62,7 +63,7 @@ export default function ChatPage() {
     {status?.paused && <p className="aer-paused" role="status">Answers are paused right now. Your question is kept in the queue and answered when answers resume.</p>}
     {chatId && chat === null && !loadError && <p className="portal-empty">That chat was not found.</p>}
     {loadError && <p className="portal-empty" role="alert">This chat could not be loaded. Refresh the page to try again.</p>}
-    {context && <p className="aer-context"><Drill size={15} aria-hidden="true" /> About <Link to={`/wells/${encodeURIComponent(context.wellId)}`}>{context.name}</Link></p>}
+    {context && <p className="aer-context"><WellIcon size={18} aria-hidden="true" /> About <Link to={`/wells/${encodeURIComponent(context.wellId)}`}>{context.name}</Link></p>}
     {chat && <div className="aer-head-row"><h2>{chat.messageCount} messages · started {timeLabel(chat.createdAt)}</h2>
       <button className="aer-ghost" type="button" onClick={() => setConfirmArchive(true)}><Archive size={16} aria-hidden="true" /> {chat.archived ? "Unarchive" : "Archive"}</button></div>}
     <div className="aer-chat">

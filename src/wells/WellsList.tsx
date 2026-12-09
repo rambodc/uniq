@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Drill } from "lucide-react";
+import WellIcon from "../auth/WellIcon";
 import { AppIcon } from "../auth/AppIcon";
 import { useAuth } from "../auth/AuthContext";
 import { dayLabel, inSegment, cachedIndex, loadIndex, matches, segmentOf, whenLabel, type IndexMeta, type Segment, type WellRow } from "./data";
@@ -121,7 +121,7 @@ export default function WellsList() {
       <div className="wx-count"><span>{shown.length.toLocaleString()} {shown.length === 1 ? "well" : "wells"}</span><span>Updated {whenLabel(meta.lastDailyAt || meta.builtAt)}</span></div>
       {shown.length === 0 ? <p className="portal-empty">No wells match.</p> : <ul className="wx-list">
         {shown.slice(0, limit).map((row) => <li key={row.id}><Link className="wx-row" to={`/wells/${encodeURIComponent(row.id)}`}>
-          <AppIcon icon={Drill} />
+          <AppIcon icon={WellIcon} />
           <span className="wx-main"><strong>{row.name}</strong><small>{[row.status, [row.field, row.province].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</small></span>
           <span className="wx-cell"><span className="wx-mono">{row.lsd || "—"}</span><small>{row.operator || "—"}</small></span>
           <span className="wx-cell"><span>{row.contractor || "—"}</span><small>{row.rig ? `Rig ${row.rig} · ` : ""}{dayLabel(row.spud)} → {row.released ? dayLabel(row.released) : "—"}</small></span>

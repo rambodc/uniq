@@ -9,6 +9,7 @@ import { readWellsListState, saveWellsListState, type DocsType } from "./listSta
 import { useAuth } from "../auth/AuthContext";
 import OverviewBody, { TopRow } from "./overview/Overview";
 import { useOverview } from "./overview/useOverview";
+import ReportsTab from "./reports/ReportsTab";
 
 const TABS = ["overview", "reports", "nearby", "products", "inventory", "safety", "notes", "volumes", "documents"] as const;
 type Tab = (typeof TABS)[number];
@@ -80,7 +81,7 @@ export default function WellView() {
     </nav>
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>
       {current === "overview" && (well ? <OverviewBody id={id} well={well} model={model}><div className="wo-s12 wo-props"><Properties well={well} /></div></OverviewBody> : <DetailWaiting well={well} request={request} />)}
-      {current === "reports" && <Reports id={id} version={version} />}
+      {current === "reports" && <ReportsTab id={id} version={version} />}
       {current === "nearby" && <Nearby rows={rows || []} row={row} />}
       {current === "products" && <Products id={id} version={version} />}
       {current === "inventory" && <Inventory id={id} version={version} />}
@@ -122,30 +123,6 @@ function Properties({ well }: { well: Well }) {
       <Kv label="Last report" value={`${dayLabel(derived.lastReportDate)}${derived.lastReportNumber ? ` · #${derived.lastReportNumber}` : ""}`} /><Kv label="Inventory came from" value={imported.fromWellName} /><Kv label="Inventory sent to" value={exported.toWellName} />
     </dl></section>
   </>;
-}
-
-function Reports({ id, version }: { id: string; version: string }) {
-  const docs = useGroup(id, "reports", version);
-  const [query, setQuery] = useState("");
-  const rows = useMemo(() => Object.entries(docs || {}).map(([reportId, report]) => ({ id: reportId, ...(report as Record<string, unknown>) }) as Record<string, unknown> & { id: string }).sort((a, b) => b.id.localeCompare(a.id)), [docs]);
-  const needle = query.trim().toLowerCase();
-  const shown = rows.filter((row) => !needle || `${row.reportNumber} ${row.reportDay || row.date} ${row.holeSectionType} ${row.propertyType} ${activityLine(row)}`.toLowerCase().includes(needle));
-  if (!docs) return <p className="wx-note">Loading reports…</p>;
-  return <section className="wx-card"><h2>Daily reports</h2>
-    <p className="wx-note">{rows.length} submitted reports. Open one to see it on its own page. Report PDFs are on the Documents tab.</p>
-    <div className="wx-filters" style={{ gridTemplateColumns: "1fr" }}><input type="search" aria-label="Search reports" placeholder="Search report #, date, hole section or activity…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-    <div className="wx-scroll"><table className="wx-table"><thead><tr><th>#</th><th>Date</th><th>Hole section</th><th>Fluid system</th><th>Activity · depth</th></tr></thead><tbody>
-      {shown.map((row) => <tr key={row.id}><td><Link to={`/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(row.id)}`}>#{String(row.reportNumber ?? "")}</Link></td><td>{dayLabel(row.reportDay || row.date)}</td><td>{String(row.holeSectionType || "—")}</td><td>{String(row.propertyType || "—")}</td><td>{activityLine(row)}</td></tr>)}
-    </tbody></table></div>
-  </section>;
-}
-
-export function activityLine(row: Record<string, unknown>) {
-  const info = ((row.drilling as Record<string, unknown> | undefined)?.drillinginfo || {}) as Record<string, unknown>;
-  const activity = String(info.activity || "");
-  const depth = info.depthMD;
-  if (!activity && (depth == null || depth === "")) return "Report";
-  return [activity, depth != null && depth !== "" ? `MD ${grouped(depth, 0)} m` : ""].filter(Boolean).join(" · ");
 }
 
 function Nearby({ rows, row }: { rows: WellRow[]; row: WellRow | null }) {

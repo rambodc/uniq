@@ -109,6 +109,7 @@
 .users-apps-tools{display:flex;gap:4px;margin:-6px 0 0 -6px}
 .users-apps-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .users-app-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:9px;color:#fff;background:var(--accent,var(--portal-teal))}
+.users-app-icon:has(.well-icon){background:linear-gradient(165deg,#164a5c,#06171f)}
 .users-app-name{flex:1;font-weight:650;font-size:14.5px}
 .users-app-tick{display:grid;place-items:center;flex:none;width:24px;height:24px;border:1.5px solid var(--portal-line);border-radius:7px;color:#032018}
 .users-app.is-on .users-app-tick{border-color:transparent;background:var(--portal-teal)}
