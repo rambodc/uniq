@@ -1,17 +1,24 @@
 // AER answers: the site asks the xAI Grok API directly. Grok may call read-only, parameterized BigQuery queries against
-// the public AER / Petrinex copy in uniqenergy-de71c.aer, then hands back its answer as blocks the AER pages already show
-// (text, table, file, sources). Pure logic with injected fetch and token getter so tests never touch the network.
-// Guards: every query is dry-run first and must be one SELECT that reads only the aer dataset, under a bytes cap; the real
-// run sets maximumBytesBilled too. Tool rounds, calls per round, rows returned and the total bytes per answer are capped.
+// the public AER / Petrinex copy (Alberta and Saskatchewan) in uniqenergy-de71c.aer and, for people with the Wells mini app,
+// our mud man app data in uniqenergy-de71c.wells. It hands back its answer as blocks the AER pages show (text, table,
+// file, image, sources) plus files built from query results (CSV, Excel, PDF, chart and map PNGs, existing report PDFs).
+// Pure logic with injected fetch, token getter and storage so tests never touch the network.
+// Guards: every query is dry-run first and must be one SELECT that reads only the allowed datasets, under a bytes cap; the
+// real run sets maximumBytesBilled too. Tool rounds, calls per round, rows returned and the total bytes per answer are capped.
+// Inventory Bot data (Xpress, MIM, inventoryBot/*) is not in BigQuery and is never readable here.
 // No prices or dollar figures in any block (same checks the AER bot wrapper used).
-import { AER_TABLES } from "./aer-schema.js";
+import { AER_TABLES, WELLS_TABLES } from "./aer-schema.js";
+import { CONTENT_TYPES, buildPdf, buildXlsx, chartSvg, mapSvg, svgToPng } from "./aer-files.js";
 
 export const AER_MODEL = "grok-4.3";
 export const CHAT_URL = "https://api.x.ai/v1/chat/completions";
 export const BQ = Object.freeze({ project: "uniqenergy-de71c", dataset: "aer", location: "northamerica-northeast2" });
+export const DATASETS = Object.freeze({ public: ["aer"], withWells: ["aer", "wells"] });
+/** Datasets one person may read: the public copy always, our app data only with the Wells mini app. */
+export const datasetsFor = (allowedSources = []) => (allowedSources.includes("wells") ? [...DATASETS.withWells] : [...DATASETS.public]);
 export const ANSWER_LIMITS = Object.freeze({
   maxRounds: 10, maxCallsPerRound: 4, maxQueryBytes: 3e9, maxAnswerBytes: 20e9, toolRows: 200, toolChars: 40_000,
-  csvRows: 20_000, csvBytes: 20 * 1024 * 1024, tableRows: 500, blocks: 30, grokTimeoutMs: 150_000, queryTimeoutMs: 90_000, deadlineMs: 8 * 60_000,
+  csvRows: 20_000, csvBytes: 20 * 1024 * 1024, files: 6, reportPdfs: 5, fileBytes: 20 * 1024 * 1024, mapPoints: 60, chartRows: 2000, tableRows: 500, blocks: 30, grokTimeoutMs: 150_000, queryTimeoutMs: 90_000, deadlineMs: 8 * 60_000,
 });
 
 const MONEY_KEY = /price|cost|invoice|^gst$|^pst$|^hst$|sale|amount|pricelist|accounting|discount|revenue|dollar|\$/i;
@@ -37,12 +44,12 @@ export function sqlProblem(sql) {
   return null;
 }
 /** Checks the dry-run job: a SELECT that reads only tables in the aer dataset, under the bytes cap. */
-export function dryRunProblem(job, limits = ANSWER_LIMITS) {
+export function dryRunProblem(job, limits = ANSWER_LIMITS, datasets = DATASETS.public) {
   const stats = job?.statistics || {};
   const type = stats.query?.statementType;
   if (type && type !== "SELECT") return "Only SELECT queries are allowed.";
   for (const t of stats.query?.referencedTables || []) {
-    if (t.projectId !== BQ.project || t.datasetId !== BQ.dataset) return `Only tables in ${BQ.project}.${BQ.dataset} can be read.`;
+    if (t.projectId !== BQ.project || !datasets.includes(t.datasetId)) return `Only tables in ${datasets.map((d) => `${BQ.project}.${d}`).join(" and ")} can be read.`;
   }
   const bytes = Number(stats.totalBytesProcessed || stats.query?.totalBytesProcessed || 0);
   if (bytes > limits.maxQueryBytes) return `This query would scan ${(bytes / 1e9).toFixed(1)} GB; the limit is ${(limits.maxQueryBytes / 1e9).toFixed(0)} GB. Filter petrinex_volumetrics or v_well_production_monthly by production_month and select fewer columns.`;
@@ -76,12 +83,19 @@ function cell(value, field) {
     default: return String(value);
   }
 }
+const LINK = /\bhttps?:\/\/[^\s"'<>]+/gi;
+/** Links (report PDF and photo URLs carry access tokens) never reach the model or a file. */
+export function hideLinks(out) {
+  const urlCols = out.columns.map((c) => /url|link|token/i.test(c));
+  out.rows = out.rows.map((r) => r.map((v, i) => (v == null ? v : urlCols[i] ? "[hidden]" : typeof v === "string" ? v.replace(LINK, "[link hidden]") : v)));
+  return out;
+}
 export function decodeRows(schema, rows = []) {
   const fields = schema?.fields || [];
   return { columns: fields.map((f) => f.name), rows: rows.map((r) => (r.f || []).map((c, i) => cell(c.v, fields[i]))) };
 }
 
-export function makeBigQuery({ fetchImpl, getToken, limits = ANSWER_LIMITS }) {
+export function makeBigQuery({ fetchImpl, getToken, limits = ANSWER_LIMITS, datasets = DATASETS.public }) {
   const base = `https://bigquery.googleapis.com/bigquery/v2/projects/${BQ.project}`;
   async function call(path, body, method = "POST") {
     const token = await getToken();
@@ -93,13 +107,13 @@ export function makeBigQuery({ fetchImpl, getToken, limits = ANSWER_LIMITS }) {
   const defaultDataset = { projectId: BQ.project, datasetId: BQ.dataset };
   return {
     /** Dry run, guard, then the real query. Returns { columns, rows, totalRows, bytes, truncated }. */
-    async query(sql, params, { maxRows = limits.toolRows } = {}) {
+    async query(sql, params, { maxRows = limits.toolRows, showLinks = false } = {}) {
       const problem = sqlProblem(sql);
       if (problem) throw new AnswerError("bad_query", problem);
       const queryParams = queryParameters(params);
       const shared = { query: sql, useLegacySql: false, defaultDataset, ...(queryParams.length ? { parameterMode: "NAMED", queryParameters: queryParams } : {}) };
       const dry = await call("/jobs", { configuration: { dryRun: true, query: shared }, jobReference: { projectId: BQ.project, location: BQ.location } });
-      const dryProblem = dryRunProblem(dry, limits);
+      const dryProblem = dryRunProblem(dry, limits, datasets);
       if (dryProblem) throw new AnswerError("bad_query", dryProblem);
       const estimate = Number(dry?.statistics?.totalBytesProcessed || 0);
       let result = await call("/queries", { ...shared, location: BQ.location, maximumBytesBilled: String(Math.floor(limits.maxQueryBytes)), timeoutMs: 60_000, maxResults: Math.min(maxRows, 10_000), labels: { app: "aer" } });
@@ -118,45 +132,80 @@ export function makeBigQuery({ fetchImpl, getToken, limits = ANSWER_LIMITS }) {
       }
       const totalRows = Number(result.totalRows || out.rows.length);
       out.rows = out.rows.slice(0, maxRows);
+      if (!showLinks) hideLinks(out);
       return { ...out, totalRows, truncated: totalRows > out.rows.length, bytes: Number(result.totalBytesProcessed || estimate) };
     },
   };
 }
 
 // ---------- prompt and tools ----------
-export function systemPrompt(today) {
-  return [
-    "You are AER, the research assistant on UniqEnergy's private staff site. You answer questions about public Alberta Energy Regulator (AER) and Petrinex data.",
+export function systemPrompt(today, { wells = false } = {}) {
+  const lines = [
+    "You are AER, the research assistant on UniqEnergy's private staff site (UniqEnergy supplies drilling fluids; its mud men file daily mud reports in our app).",
     `Today is ${today} (Mountain time).`,
-    "The only data you can read is the BigQuery dataset `uniqenergy-de71c.aer` (default dataset, so write table names bare, e.g. FROM petrinex_well_infrastructure). Use the run_sql tool. Every query must be one read-only SELECT (or WITH ... SELECT) in GoogleSQL. Put user-supplied values in named parameters (@name) instead of pasting them into the SQL.",
-    "Tables and columns:",
+    `You can read BigQuery dataset \`uniqenergy-de71c.aer\` (public AER and Petrinex data for Alberta and Saskatchewan)${wells ? " and dataset `uniqenergy-de71c.wells` (our own mud man app data)" : ""}. Use the run_sql tool. Every query must be one read-only SELECT (or WITH ... SELECT) in GoogleSQL. Write tables as aer.<table>${wells ? " or wells.<table>" : ""} (default dataset is aer). Put user-supplied values in named parameters (@name) instead of pasting them into the SQL.`,
+    "Public data tables (dataset aer):",
     ...AER_TABLES.map((t) => `- ${t}`),
-    "Notes:",
-    "- licence_number is a 7-digit string with leading zeros (e.g. '0523664'); it joins AER and Petrinex tables most reliably. uwi_key is 'EE/LL-SS-TTT-RRWM/E' (location exception, LSD-section-township-range W meridian, event sequence as an integer), e.g. '00/04-02-057-04W4/0' for UWI 100/04-02-057-04W4/00.",
-    "- Monthly production per well: v_well_production_monthly (oil_m3, gas_e3m3, water_m3, cond_m3, hours_on; production_month is the first day of the month; join on uwi_key or well_id). Raw rows are in petrinex_volumetrics (partitioned by production_month; always filter production_month and select only needed columns). Petrinex covers 2024-01 to the latest published month; check MAX(production_month) when the latest month matters.",
-    "- Locations: aer_st37_surface_hole has sh_actual_latitude/sh_actual_longitude by licence_number; aer_st37_bottom_hole has bh_latitude/bh_longitude; aer_licence_list has latitude/longitude. Use ST_DISTANCE(ST_GEOGPOINT(lon, lat), ST_GEOGPOINT(lon2, lat2)) for distances in metres. For 'closest' or 'nearby' wells, use surface-hole locations from aer_st37_surface_hole unless asked otherwise, count distinct licences (not well events), exclude the well itself, and say which location you measured from.",
-    "- A licence can have several well events (uwi_key event sequences). For production per well, sum all events of the licence unless asked for one event.",
-    "- Well names, status, licensee, spud and drill dates: petrinex_well_infrastructure (one row per well event), petrinex_well_licence, aer_st37_*. Recent licences: aer_st1_licences; spuds: aer_st49_spuds. _load_log shows when each table was last loaded.",
-    "- Each query may scan at most 3 GB, and you have a limited number of tool rounds, so plan a few precise queries (filter early, aggregate in SQL, LIMIT results). Results come back capped at 200 rows.",
+  ];
+  if (wells) lines.push(
+    "Our app data tables (dataset wells, quantities only, no prices):",
+    ...WELLS_TABLES.map((t) => `- ${t}`),
+  );
+  lines.push(
+    "Public data notes:",
+    "- AER tables (aer_*) and petrinex_* tables without _sk_ are Alberta. petrinex_sk_well_infrastructure, petrinex_sk_volumetrics and v_sk_well_production_monthly are Saskatchewan (same columns as the Alberta tables). Never match an SK well to an Alberta record by licence number: licence numbers repeat across provinces. Match on uwi_key.",
+    "- licence_number in Alberta is a 7-digit string with leading zeros (e.g. '0523664'); it joins AER and Petrinex Alberta tables. uwi_key is 'EE/LL-SS-TTT-RRWM/E' (location exception, LSD-section-township-range W meridian, event sequence as an integer), e.g. '00/04-02-057-04W4/0' for UWI 100/04-02-057-04W4/00. For horizontal wells Petrinex keys the well by its bottom-hole location, so a pad's surface LSD may not match; then search nearby by location and by licensee.",
+    "- Monthly production per well: v_well_production_monthly (Alberta) and v_sk_well_production_monthly (Saskatchewan): oil_m3, gas_e3m3, water_m3, cond_m3, hours_on; production_month is the first day of the month; join on uwi_key. Raw rows are in petrinex_volumetrics / petrinex_sk_volumetrics (partitioned by production_month; always filter production_month). Data covers 2024-01 to the latest published month; check MAX(production_month) when 'latest' or 'past year' matters.",
+    "- Locations: Alberta surface holes have exact coordinates in aer_st37_surface_hole (sh_actual_latitude/longitude by licence_number). v_well_locations_approx gives lat_approx/lon_approx for every Alberta and Saskatchewan well from its legal location (accurate to roughly 0.1-0.5 km; say 'approximate'). Use ST_DISTANCE(ST_GEOGPOINT(lon, lat), ST_GEOGPOINT(lon2, lat2)) for metres. For 'closest' or 'nearby' wells: count distinct wells (well_id or licence), exclude the target itself, prefer exact coordinates when they exist, and say which locations you used. petrinex well infrastructure tables have several rows per well (one per facility link); use DISTINCT or QUALIFY.",
+    "- Saskatchewan infrastructure has no well names (well_name is empty); label SK wells by uwi_key and licensee. Horizontal SK wells are often listed under their bottom-hole location, so a new pad's own wells may not be in the public data yet; say so when the target is missing.",
+    "- Well names, status, licensee, spud and drill dates: petrinex_well_infrastructure / petrinex_sk_well_infrastructure, petrinex_well_licence, aer_st37_*. Recent Alberta licences: aer_st1_licences; spuds: aer_st49_spuds. _load_log shows when each table was last loaded.",
+  );
+  if (wells) lines.push(
+    "Our app data notes:",
+    "- wells.well_index has EVERY app well (about 6,200) with its app status: active, active-pause, completed or completed-reviewed. Use it for counts and lists ('how many wells are active': give the 'active' count, the 'active-pause' count and their total, and say the counts come from the app's well index). wells.v_well_links adds uwi_key (from the app LSD/UWI), licence_digits and details_loaded.",
+    "- The detail tables (wells.wells, reports, report_inventory, products, notes, safety, documents) hold only the wells loaded so far (details_loaded = true). If a well the person asks about is in well_index but not loaded, say its reports and products are not loaded yet and answer with what well_index has.",
+    "- 'Closest wells' or 'what is around' a well means public AER/Petrinex wells (they have production) nearest the target's surface location, excluding the target and wells on the same licence; use v_well_locations_approx (and ST37 exact coordinates in Alberta), compute distance in SQL and order by it. Also mention nearby app wells when that helps (e.g. other wells on the same pad).",
+    "- To find an app well, match the name with LOWER(name) LIKE '%...%' on words from the question (names vary in spacing, e.g. 'SRLMEOTA' vs 'SRL MEOTA'); show the match you used. App lat/lon are the surface location. Match app wells to public data by uwi_key (from v_well_links), else by location; licence_digits compares to Alberta licence_number with leading zeros stripped.",
+    "- documents lists each well's report PDFs, auto report PDFs, ticket PDFs and photos (doc_key, name, date, source). Link columns are hidden from you; to give a document, use files kind report_pdf with well_id and doc_key.",
+    "- Never read or mention Inventory Bot data (Xpress, MIM, warehouse stock or tickets outside the wells reports); it is not available to you.",
+  );
+  lines.push(
+    "Each query may scan at most 3 GB and you have a limited number of tool rounds, so plan a few precise queries (filter early, aggregate in SQL, LIMIT results). Results come back capped at 200 rows.",
     "Answer rules:",
     "- Quantities only. Never give prices, costs, revenue or any dollar figure. Use units (m³, e3m³, hours, km).",
-    "- If the question is not about AER/Petrinex public data (for example UniqEnergy's own inventory, tickets, pricing, or anything unrelated), call final_answer with refuse set to a short, friendly reason.",
-    "- When done, call final_answer exactly once. Lead with a direct answer in plain sentences (no markdown headings, no ** bold). Add tables for comparisons (at most 500 rows each, every row the same length as columns, numbers as numbers, readable column names with units). Add a csv (with a SELECT that builds it) only when the person asks for a file/CSV/download or the full data is too long for a table. Add sources naming the tables used and how current they are.",
+    `- In scope: public AER/Petrinex data${wells ? " and our app's well data (wells, reports, products used, notes, safety, documents)" : ""}. If the question needs something else (Inventory Bot, warehouse stock, pricing${wells ? "" : ", our own app well data (this person does not have the Wells app)"}, or anything unrelated), call final_answer with refuse set to a short, friendly reason that says what you can answer.`,
+    "- When done, call final_answer exactly once. Lead with a direct answer in plain sentences (no markdown, no ** bold, no bullet lists). Add tables for comparisons (at most 500 rows each, every row the same length as columns, numbers as numbers, readable column names with units). Add sources naming the tables used and how current they are.",
+    "- Files (final_answer.files, at most 6): each is built by the server from a SELECT you give, so numbers come from the data. kind csv (sql) or xlsx (sheets: [{name, sql}]) when a file, spreadsheet or Excel is asked for or the data is long; chart (sql + chart {type line|bar, x, y:[columns]} or {type, x, series_by, value}) for trends; map (sql returning label, lat, lon, role 'target'|'app'|'public', optional approx bool, read from the tables, never typed-in coordinates; include the target and the wells you list) when a map, image, picture or 'what is around' view is asked for; pdf when a report or PDF is asked for (it contains your text, tables and any chart/map in this answer); report_pdf (well_id, doc_key from wells.documents) to return an existing report PDF or photo. Mention the files briefly in the text.",
     "- If the data does not have something, say so plainly instead of guessing.",
-  ].join("\n");
+  );
+  return lines.join("\n");
 }
 
 const str = (description) => ({ type: "string", description });
+const paramList = { type: "array", description: "Named query parameters", items: { type: "object", additionalProperties: false, required: ["name", "value"], properties: { name: str("Parameter name without @"), type: str("STRING, INT64, FLOAT64, BOOL, DATE or TIMESTAMP (default STRING)"), value: { description: "Value, or a list of values for an ARRAY parameter" } } } };
+export const FILE_KINDS = ["csv", "xlsx", "chart", "map", "pdf", "report_pdf"];
 export const TOOLS = [
-  { type: "function", function: { name: "run_sql", description: "Run one read-only GoogleSQL SELECT against the aer dataset. Returns columns, up to 200 rows, totalRows and bytes scanned.", parameters: { type: "object", additionalProperties: false, required: ["purpose", "sql"], properties: {
+  { type: "function", function: { name: "run_sql", description: "Run one read-only GoogleSQL SELECT. Returns columns, up to 200 rows, totalRows and GB scanned.", parameters: { type: "object", additionalProperties: false, required: ["purpose", "sql"], properties: {
     purpose: str("Short progress label shown to the person, e.g. 'Finding wells near 4-2-57-4' (under 80 characters)"),
     sql: str("One SELECT statement. Use @name for parameters."),
-    params: { type: "array", description: "Named query parameters", items: { type: "object", additionalProperties: false, required: ["name", "value"], properties: { name: str("Parameter name without @"), type: str("STRING, INT64, FLOAT64, BOOL, DATE or TIMESTAMP (default STRING)"), value: { description: "Value, or a list of values for an ARRAY parameter" } } } },
+    params: paramList,
   } } } },
   { type: "function", function: { name: "final_answer", description: "Give the final answer (or a refusal). Call once, at the end.", parameters: { type: "object", additionalProperties: false, properties: {
     text: str("The answer in plain sentences. Required unless refuse is set."),
     tables: { type: "array", items: { type: "object", additionalProperties: false, required: ["columns", "rows"], properties: { title: str("Table title"), columns: { type: "array", items: { type: "string" } }, rows: { type: "array", items: { type: "array", items: {} } }, note: str("Short note under the table") } } },
-    csv: { type: "object", additionalProperties: false, required: ["name", "sql"], properties: { name: str("File name ending in .csv"), sql: str("SELECT that produces the file rows"), params: { type: "array", items: { type: "object" } }, note: str("What the file holds") } },
+    files: { type: "array", description: "Files built from your SELECTs", items: { type: "object", additionalProperties: false, required: ["kind"], properties: {
+      kind: { type: "string", enum: FILE_KINDS },
+      name: str("File name without extension, e.g. nearby_wells_production"),
+      title: str("Title shown on the chart, map or PDF"),
+      note: str("Short note shown with the file"),
+      sql: str("SELECT that produces the rows (csv, chart, map)"),
+      params: paramList,
+      sheets: { type: "array", description: "xlsx sheets", items: { type: "object", additionalProperties: false, required: ["name", "sql"], properties: { name: str("Sheet name"), sql: str("SELECT for this sheet"), params: paramList } } },
+      chart: { type: "object", additionalProperties: false, properties: { type: { type: "string", enum: ["line", "bar"] }, x: str("Column for the x axis"), y: { type: "array", items: { type: "string" }, description: "Value columns, one line or bar series each" }, series_by: str("Column whose values become series (long format)"), value: str("Value column when series_by is used"), y_label: str("Y axis label with unit") } },
+      well_id: str("report_pdf: the app well_id"),
+      doc_key: str("report_pdf: the doc_key from wells.documents"),
+    } } },
+    csv: { type: "object", description: "Deprecated: use files with kind csv", additionalProperties: false, required: ["name", "sql"], properties: { name: str("File name"), sql: str("SELECT"), params: { type: "array", items: { type: "object" } }, note: str("Note") } },
     sources: { type: "array", items: { type: "object", additionalProperties: false, required: ["name"], properties: { name: str("Source name"), asOf: str("How current, e.g. 'October 2026'") } } },
     refuse: str("Set only when the question is out of scope: the reason shown to the person."),
   } } } },
@@ -199,10 +248,12 @@ export function sourcesBlock(items) {
     .map((i) => ({ name: String(i.name).slice(0, 120), ...(i.asOf ? { asOf: String(i.asOf).slice(0, 40) } : {}) }));
   return list.length ? { type: "sources", items: list } : null;
 }
-export function csvName(raw) {
-  const base = String(raw || "aer_data").replace(/\.csv$/i, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "aer_data";
+export function csvName(raw) { return fileName(raw, "csv"); }
+/** Safe file name with the given extension. */
+export function fileName(raw, ext, fallback = "aer_data") {
+  const base = String(raw || fallback).replace(/\.(csv|xlsx|pdf|png)$/i, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || fallback;
   if (moneyKey(base)) throw new AnswerError("rejected", "The file name looks like pricing.");
-  return `${base}.csv`;
+  return `${base}.${ext}`;
 }
 export function toCsv(columns, rows) {
   const esc = (v) => { if (v == null) return ""; const s = String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -213,22 +264,138 @@ export function previewOf(blocks) {
   return t ? t.text.replace(/\s+/g, " ").trim().slice(0, 140) : "Answer ready";
 }
 function clip(value, max) { const s = JSON.stringify(value); return s.length > max ? `${s.slice(0, max)}…(cut)` : s; }
+const safeNote = (v, max = 250) => (v && !hasMoney(String(v)) ? String(v).replace(/\s+/g, " ").trim().slice(0, max) : "");
+const safeTitle = (v, fallback) => { const t = safeNote(v, 90); return t || fallback; };
+function noMoneyColumns(data, what) {
+  if (data.columns.some((c) => moneyKey(c))) throw new AnswerError("rejected", `The ${what} has a money column; AER never shows prices.`);
+}
+const col = (data, name, what) => {
+  const i = data.columns.findIndex((c) => c.toLowerCase() === String(name || "").toLowerCase());
+  if (i < 0) throw new AnswerError("rejected", `The ${what} SELECT has no column ${JSON.stringify(name)} (columns: ${data.columns.join(", ")}).`);
+  return i;
+};
+
+/** Chart series from query rows: wide (x + y columns) or long (x, series_by, value). */
+export function chartData(data, chart = {}) {
+  const xi = col(data, chart.x || data.columns[0], "chart");
+  if (chart.series_by) {
+    const si = col(data, chart.series_by, "chart"); const vi = col(data, chart.value, "chart");
+    const xs = [...new Set(data.rows.map((r) => String(r[xi] ?? "")))];
+    const names = [...new Set(data.rows.map((r) => String(r[si] ?? "")))].slice(0, 8);
+    const series = names.map((n) => ({ name: n, values: xs.map((x) => { const row = data.rows.find((r) => String(r[xi] ?? "") === x && String(r[si] ?? "") === n); return row ? row[vi] : null; }) }));
+    return { x: xs, series };
+  }
+  const ys = (Array.isArray(chart.y) && chart.y.length ? chart.y : data.columns.filter((_, i) => i !== xi)).slice(0, 8);
+  return { x: data.rows.map((r) => String(r[xi] ?? "")), series: ys.map((y) => { const i = col(data, y, "chart"); return { name: data.columns[i], values: data.rows.map((r) => r[i]) }; }) };
+}
+/** Map points from query rows with label, lat, lon, role, approx. */
+export function mapPoints(data, max = ANSWER_LIMITS.mapPoints) {
+  const li = col(data, "label", "map"), ai = col(data, "lat", "map"), oi = col(data, "lon", "map");
+  const ri = data.columns.findIndex((c) => c.toLowerCase() === "role"); const xi = data.columns.findIndex((c) => c.toLowerCase() === "approx");
+  const points = data.rows.map((r) => ({ label: String(r[li] ?? "").slice(0, 60), lat: r[ai] == null || r[ai] === "" ? NaN : Number(r[ai]), lon: r[oi] == null || r[oi] === "" ? NaN : Number(r[oi]), role: ["target", "app", "public"].includes(String(r[ri] ?? "")) ? String(r[ri]) : "public", approx: xi >= 0 ? r[xi] === true || r[xi] === "Yes" || r[xi] === "true" : false }))
+    .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180).slice(0, max);
+  if (!points.length) throw new AnswerError("rejected", "The map SELECT returned no rows with lat and lon.");
+  if (!points.some((p) => p.role === "target")) points[0].role = "target";
+  return points;
+}
+
+/**
+ * Builds and saves the files final_answer asked for. deps: { bigQuery, saveFile(name, buffer, contentType) -> { path, size },
+ * fetchDocument(wellId, docKey) -> { name, buffer, contentType } | null, answer: { text, tables, sources } }.
+ * Returns { blocks, bytes }. Throws AnswerError("rejected") with a reason the model can fix.
+ */
+export async function buildFiles(specs, deps, limits = ANSWER_LIMITS) {
+  const { bigQuery, saveFile, fetchDocument, answer = {} } = deps;
+  const list = (Array.isArray(specs) ? specs : []).filter((f) => FILE_KINDS.includes(f?.kind));
+  if (list.length > limits.files) throw new AnswerError("rejected", `At most ${limits.files} files per answer.`);
+  if (list.filter((f) => f.kind === "report_pdf").length > limits.reportPdfs) throw new AnswerError("rejected", `At most ${limits.reportPdfs} report PDFs per answer.`);
+  if (list.length && !saveFile) throw new AnswerError("rejected", "Files are not available here; answer without files.");
+  const used = new Set();
+  const unique = (name) => { let n = name; let k = 2; while (used.has(n)) n = name.replace(/(\.[a-z]+)$/, `_${k++}$1`); used.add(n); return n; };
+  const built = [];
+  const images = [];
+  let bytes = 0;
+  const query = async (sql, params, maxRows) => {
+    if (!sql) throw new AnswerError("rejected", "Each csv, xlsx, chart and map file needs its SELECT in sql.");
+    const data = await bigQuery.query(String(sql), params, { maxRows });
+    bytes += data.bytes;
+    return data;
+  };
+  // PDFs last so they can include the charts and maps built in this answer.
+  const ordered = [...list.filter((f) => f.kind !== "pdf"), ...list.filter((f) => f.kind === "pdf")];
+  for (const f of ordered) {
+    const note = safeNote(f.note);
+    if (f.kind === "csv") {
+      const data = await query(f.sql, f.params, limits.csvRows); noMoneyColumns(data, "csv");
+      const csv = toCsv(data.columns, data.rows);
+      if (Buffer.byteLength(csv) > limits.csvBytes) throw new AnswerError("rejected", "The csv is over 20 MB; narrow it.");
+      const name = unique(fileName(f.name, "csv"));
+      const saved = await saveFile(name, Buffer.from(csv), CONTENT_TYPES.csv);
+      const n = [note, data.truncated ? `first ${data.rows.length.toLocaleString("en-US")} rows` : ""].filter(Boolean).join(" · ");
+      built.push({ type: "file", name, path: saved.path, size: saved.size, contentType: "text/csv", ...(n ? { note: n } : {}) });
+    } else if (f.kind === "xlsx") {
+      const sheets = Array.isArray(f.sheets) && f.sheets.length ? f.sheets : f.sql ? [{ name: "Data", sql: f.sql, params: f.params }] : [];
+      if (!sheets.length || sheets.length > 10) throw new AnswerError("rejected", "An xlsx needs 1 to 10 sheets, each with a SELECT.");
+      const out = [];
+      for (const s of sheets) { const data = await query(s.sql, s.params, limits.csvRows); noMoneyColumns(data, "spreadsheet"); out.push({ name: safeTitle(s.name, "Data"), columns: data.columns, rows: data.rows }); }
+      const buffer = await buildXlsx(out);
+      if (buffer.length > limits.fileBytes) throw new AnswerError("rejected", "The spreadsheet is over 20 MB; narrow it.");
+      const name = unique(fileName(f.name, "xlsx"));
+      const saved = await saveFile(name, buffer, CONTENT_TYPES.xlsx);
+      built.push({ type: "file", name, path: saved.path, size: saved.size, contentType: CONTENT_TYPES.xlsx, ...(note ? { note } : {}) });
+    } else if (f.kind === "chart" || f.kind === "map") {
+      if (!/\bFROM\s+`?(?:uniqenergy-de71c\.)?(?:aer|wells)\.|\bFROM\s+`?(?:v_|petrinex_|aer_)/i.test(String(f.sql || ""))) throw new AnswerError("rejected", `The ${f.kind} SELECT must read its values from the tables (FROM aer.<table> or wells.<table>), not typed-in values.`);
+      const data = await query(f.sql, f.params, f.kind === "map" ? limits.mapPoints : limits.chartRows); noMoneyColumns(data, f.kind);
+      const title = safeTitle(f.title, f.kind === "map" ? "Wells around the target" : "AER chart");
+      let svg;
+      if (f.kind === "map") {
+        const points = mapPoints(data, limits.mapPoints);
+        svg = mapSvg({ title, subtitle: note, points });
+      } else {
+        const { x, series } = chartData(data, f.chart || {});
+        svg = chartSvg({ title, subtitle: note, kind: f.chart?.type === "bar" ? "bar" : "line", x, series, yLabel: safeNote(f.chart?.y_label, 40) });
+      }
+      const png = svgToPng(svg);
+      const name = unique(fileName(f.name, "png", f.kind));
+      const saved = await saveFile(name, png, CONTENT_TYPES.png);
+      images.push({ title, png });
+      built.push({ type: "image", name, path: saved.path, size: saved.size, contentType: "image/png", alt: title, ...(note ? { note } : {}) });
+    } else if (f.kind === "pdf") {
+      const buffer = await buildPdf({ title: safeTitle(f.title, "AER report"), subtitle: note, text: answer.text || "", tables: answer.tables || [], images, sources: answer.sources || [] });
+      if (buffer.length > limits.fileBytes) throw new AnswerError("rejected", "The PDF is over 20 MB.");
+      const name = unique(fileName(f.name, "pdf", "aer_report"));
+      const saved = await saveFile(name, buffer, CONTENT_TYPES.pdf);
+      built.push({ type: "file", name, path: saved.path, size: saved.size, contentType: CONTENT_TYPES.pdf, ...(note ? { note } : {}) });
+    } else if (f.kind === "report_pdf") {
+      if (!fetchDocument) throw new AnswerError("rejected", "Well documents are not available to this person.");
+      if (!f.well_id || !f.doc_key) throw new AnswerError("rejected", "report_pdf needs well_id and doc_key from wells.documents.");
+      const doc = await fetchDocument(String(f.well_id), String(f.doc_key));
+      if (!doc) throw new AnswerError("rejected", `No document ${JSON.stringify(f.doc_key)} for well ${JSON.stringify(f.well_id)}; check wells.documents.`);
+      const ext = doc.contentType === "application/pdf" ? "pdf" : doc.contentType === "image/png" ? "png" : doc.contentType === "image/jpeg" ? "jpg" : "pdf";
+      const name = unique(`${fileName(f.name || doc.name, "pdf", "report").replace(/\.pdf$/, "")}.${ext}`);
+      const saved = await saveFile(name, doc.buffer, doc.contentType);
+      const kind = doc.contentType.startsWith("image/") ? "image" : "file";
+      built.push({ type: kind, name, path: saved.path, size: saved.size, contentType: doc.contentType, ...(kind === "image" ? { alt: doc.name || name } : {}), note: note || safeNote(doc.note) || "From the well's app documents" });
+    }
+  }
+  return { blocks: built, bytes };
+}
 
 // ---------- the loop ----------
 /**
  * Runs one answer. deps: { apiKey, fetchImpl, bigQuery, history: [{role, content}], question, context, today, onStep(steps),
- * isOpen() -> bool, saveCsv(name, csvText) -> { path, size }, now() }.
+ * isOpen() -> bool, saveFile(name, buffer, contentType) -> { path, size }, fetchDocument(wellId, docKey), wells (bool), now() }.
  * Returns { kind: "done", blocks, preview } or { kind: "refused", reason }. Throws AnswerError on failure.
  */
 export async function runAnswer(deps, limits = ANSWER_LIMITS) {
-  const { apiKey, fetchImpl, bigQuery, question, history = [], context, today, onStep = async () => {}, isOpen = async () => true, saveCsv, model = AER_MODEL } = deps;
+  const { apiKey, fetchImpl, bigQuery, question, history = [], context, today, onStep = async () => {}, isOpen = async () => true, saveFile, fetchDocument, wells = false, model = AER_MODEL } = deps;
   const clock = deps.now || Date.now;
   const started = clock();
   const steps = [{ label: "Reading the question", state: "now" }];
   const setSteps = async () => onStep(steps.slice(-12).map((s) => ({ ...s })));
   const step = async (label) => { for (const s of steps) s.state = "done"; steps.push({ label: label.slice(0, 120), state: "now" }); await setSteps(); };
   await setSteps();
-  const messages = [{ role: "system", content: systemPrompt(today) }];
+  const messages = [{ role: "system", content: systemPrompt(today, { wells }) }];
   for (const h of history.slice(-10)) if (h.content) messages.push({ role: h.role === "user" ? "user" : "assistant", content: String(h.content).slice(0, 4000) });
   const about = context?.type === "well" ? `\n\n(This chat is about the well ${context.name}${context.licence ? `, licence ${context.licence}` : ""}${context.lsd ? `, location ${context.lsd}` : ""}.)` : "";
   messages.push({ role: "user", content: question + about });
@@ -246,10 +413,10 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
     if (!calls.length) {
       const text = String(choice.content || "").trim();
       if (!nudged && !last) {
-        // Grok wrote the answer as plain text: ask once for it through final_answer so tables, the csv and sources come out as blocks.
+        // Grok wrote the answer as plain text: ask once for it through final_answer so tables, files and sources come out as blocks.
         nudged = true;
         messages.push({ role: "assistant", content: text });
-        messages.push({ role: "user", content: "Now give that answer by calling final_answer: plain sentences in text (no markdown), comparisons in tables, a csv (with its SELECT) if a file was asked for, and sources." });
+        messages.push({ role: "user", content: "Now give that answer by calling final_answer: plain sentences in text (no markdown), comparisons in tables, any files that were asked for (each with its SELECT), and sources." });
         continue;
       }
       if (!text) throw new AnswerError("grok_error", "Grok returned an empty answer.");
@@ -271,22 +438,16 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
             if (hasMoney(reason)) throw new AnswerError("rejected", "The reason has a dollar figure.");
             return { kind: "refused", reason, queries, bytes };
           }
-          await step("Writing the answer");
           const blocks = answerBlocks(args, limits);
-          if (args.csv?.sql && saveCsv) {
-            const fileName = csvName(args.csv.name);
-            const data = await bigQuery.query(String(args.csv.sql), args.csv.params, { maxRows: limits.csvRows });
-            bytes += data.bytes;
-            if (data.columns.some((c) => moneyKey(c))) throw new AnswerError("rejected", "The csv has a money column; AER never shows prices.");
-            const csv = toCsv(data.columns, data.rows);
-            if (Buffer.byteLength(csv) > limits.csvBytes) throw new AnswerError("rejected", "The csv is over 20 MB; narrow it.");
-            const saved = await saveCsv(fileName, csv);
-            const note = [args.csv.note && !hasMoney(String(args.csv.note)) ? String(args.csv.note).slice(0, 250) : "", data.truncated ? `first ${data.rows.length.toLocaleString("en-US")} rows` : ""].filter(Boolean).join(" · ");
-            blocks.push({ type: "file", name: fileName, path: saved.path, size: saved.size, contentType: "text/csv", ...(note ? { note } : {}) });
-          }
+          const specs = [...(Array.isArray(args.files) ? args.files : []), ...(args.csv?.sql ? [{ kind: "csv", ...args.csv }] : [])];
+          await step(specs.length ? "Making the files" : "Writing the answer");
           const sources = sourcesBlock(args.sources);
-          if (sources) blocks.push(sources);
-          return { kind: "done", blocks: blocks.slice(0, limits.blocks), preview: previewOf(blocks), queries, bytes };
+          const files = await buildFiles(specs, { bigQuery, saveFile, fetchDocument, answer: { text: blocks[0].text, tables: blocks.filter((b) => b.type === "table"), sources: sources?.items || [] } }, limits);
+          bytes += files.bytes;
+          const images = files.blocks.filter((b) => b.type === "image");
+          const docs = files.blocks.filter((b) => b.type === "file");
+          const all = [blocks[0], ...images, ...blocks.slice(1), ...docs, ...(sources ? [sources] : [])];
+          return { kind: "done", blocks: all.slice(0, limits.blocks + limits.files), preview: previewOf(all), queries, bytes };
         } catch (error) {
           if (!(error instanceof AnswerError) || !["rejected", "bad_query", "query_error"].includes(error.code) || last) throw error;
           result = { error: `final_answer was not accepted: ${error.message} Fix it and call final_answer again.` };
@@ -295,8 +456,8 @@ export async function runAnswer(deps, limits = ANSWER_LIMITS) {
         if (queries >= limits.maxRounds * limits.maxCallsPerRound || calls.indexOf(call) >= limits.maxCallsPerRound) result = { error: "Too many queries in this round; use the results you have." };
         else if (bytes > limits.maxAnswerBytes) result = { error: "This answer has used its query budget. Answer with what you have." };
         else {
-          const purpose = String(args.purpose || "Querying AER data").replace(/\s+/g, " ").trim();
-          await step(hasMoney(purpose) || moneyKey(purpose) ? "Querying AER data" : purpose);
+          const purpose = String(args.purpose || "Querying the data").replace(/\s+/g, " ").trim();
+          await step(hasMoney(purpose) || moneyKey(purpose) ? "Querying the data" : purpose);
           try {
             queries++;
             const data = await bigQuery.query(String(args.sql || ""), args.params);

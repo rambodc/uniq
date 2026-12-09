@@ -10,8 +10,9 @@ export type Block =
   | { type: "text"; text: string }
   | { type: "table"; title?: string; columns: string[]; rows: (string | number | null)[][]; note?: string }
   | { type: "file"; name: string; path: string; size?: number; contentType?: string; note?: string; expired?: boolean }
+  | { type: "image"; name: string; path: string; size?: number; contentType?: string; alt?: string; note?: string; expired?: boolean }
   | { type: "sources"; items: { name: string; asOf?: string }[] };
-export type Message = { id: string; role: "user" | "assistant"; text?: string; createdAt: string; status?: "queued" | "working" | "done" | "refused" | "failed" | "cancelled"; steps?: Step[]; blocks?: Block[]; refusal?: string | null; errorCode?: string | null; error?: string | null; doneAt?: string | null };
+export type Message = { id: string; role: "user" | "assistant"; kind?: "voice"; via?: "voice" | "text"; text?: string; createdAt: string; status?: "queued" | "working" | "done" | "refused" | "failed" | "cancelled"; steps?: Step[]; blocks?: Block[]; refusal?: string | null; errorCode?: string | null; error?: string | null; doneAt?: string | null };
 
 export function watchProfile(uid: string, onChange: (profile: AerProfile) => void) {
   return onSnapshot(doc(db, "aer", uid), (snap) => onChange((snap.data() as AerProfile) || {}), () => onChange({}));

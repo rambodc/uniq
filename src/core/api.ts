@@ -100,7 +100,6 @@ export const inventoryBotSaveCorrection = (data: { type: "pair" | "unpair" | "ri
 export const inventoryBotRecomputeXref = () => invoke<undefined, { ok: boolean; rigs: number; matched: number; onlyApp: number; onlyXpress: number; loose: number; since: string }>("inventoryBotRecomputeXref");
 export const inventoryBotUndoCorrection = (data: { id?: string; ids?: string[] }) => invoke<typeof data, { ok: boolean }>("inventoryBotUndoCorrection", data);
 export const inventoryBotOpenAppWell = (wellId: string) => invoke<{ wellId: string }, AppWellView>("inventoryBotOpenAppWell", { wellId });
-export const voiceChatToken = () => invoke<undefined, { token: string; expiresAt: number | null }>("voiceChatToken");
 
 export const setMyPhoto = (photo: { photo: string; thumb: string }) => invoke<typeof photo, { photo: string }>("setMyPhoto", photo);
 export const removeMyPhoto = () => invoke("removeMyPhoto");
@@ -130,10 +129,13 @@ export const getBuilderArtifact = (conversationId: string, path: string) => invo
 export const requestWellDetail = (wellId: string) => invoke<{ wellId: string }, { status: string }>("requestWellDetail", { wellId });
 
 export type AerStatus = { paused: boolean; enabled: boolean; limits: { perUserPerDay: number; inFlightPerUser: number; maxChars: number }; usage: { today: number; inFlight: number }; emailPref: boolean; unreadCount: number; canUseWells: boolean };
-export type AerAskInput = { chatId?: string; text: string; context?: { type: "well"; wellId: string }; emailOnDone: boolean };
+export type AerAskInput = { chatId?: string; text: string; context?: { type: "well"; wellId: string }; emailOnDone: boolean; via?: "voice" };
 export const aerStatus = () => invoke<undefined, AerStatus>("aerStatus");
 export const aerAsk = (data: AerAskInput) => invoke<AerAskInput, { chatId: string; messageId: string; paused: boolean; sent: boolean }>("aerAsk", data);
 export const aerCancel = (messageId: string) => invoke("aerCancel", { messageId });
 export const aerRetry = (messageId: string) => invoke<{ messageId: string }, { status: string; paused: boolean }>("aerRetry", { messageId });
 export const aerMarkRead = (chatId: string) => invoke<{ chatId: string }, { unreadCount: number }>("aerMarkRead", { chatId });
 export const aerArchiveChat = (chatId: string, archived: boolean) => invoke("aerArchiveChat", { chatId, archived });
+export const aerVoiceToken = () => invoke<undefined, { token: string; expiresAt: number | null }>("aerVoiceToken");
+export type AerVoiceItem = { role: "user" | "assistant"; text: string };
+export const aerVoiceNote = (data: { chatId?: string; items: AerVoiceItem[] }) => invoke<typeof data, { chatId: string | null }>("aerVoiceNote", data);

@@ -2,7 +2,7 @@
 
 Assigned staff and super admins (`requireMiniApp("aer")`; give it per person in User Access). Routes under `/aer`, guarded by `RequireMiniApp app="aer"`. Accent `#a45cf2`, icon `DatabaseZap`.
 
-Staff ask questions about public AER and Petrinex data. The site answers them itself: a Cloud Tasks function calls the xAI Grok API (secret `XAI_API_KEY`, the same key voice chat and Inventory Bot use), Grok runs read-only BigQuery queries on the dataset `uniqenergy-de71c.aer`, and the function writes the answer back to Firestore. AER is kept separate from Wells: it reads no wells or inventory data. No prices or dollar figures.
+Staff ask questions, by typing or by voice, about public AER and Petrinex data (Alberta and Saskatchewan) and, if they also have the Wells mini app, our own mud man app well data. The site answers them itself: a Cloud Tasks function calls the xAI Grok API (secret `XAI_API_KEY`, the same key Inventory Bot uses), Grok runs read-only BigQuery queries on the datasets `uniqenergy-de71c.aer` and `uniqenergy-de71c.wells`, and the function writes the answer and any files back to Firestore and Storage. AER never reads Inventory Bot data (`inventoryBot/*`, Xpress, MIM). No prices or dollar figures.
 
 ## Screens
 
@@ -12,15 +12,17 @@ Staff ask questions about public AER and Petrinex data. The site answers them it
 | --- | --- |
 | `/aer` | Chat list (`ChatList.tsx`): continue last chat, New chat, questions left today, search, archived toggle, unread dots |
 | `/aer/new` | New chat (`ChatPage.tsx`); `?well=ID` starts a chat about one well (checked on the server) |
-| `/aer/:chatId` | One chat: messages, live progress steps, answer blocks (text, table, file, sources), Stop / Retry, Archive, composer |
+| `/aer/:chatId` | One chat: messages, live progress steps, answer blocks (text, table, file chips, inline image previews, sources), Stop / Retry, Archive, composer with the round voice button |
 
 Composer: up to 2,000 characters, a "Receive email when the answer is ready" checkbox that remembers the last choice (`aer/{uid}.emailPref`). Notifications in the app: a toast when another chat's answer arrives, a dot on unread chats, and a badge on the dashboard tile (`aer/{uid}.unreadCount`). When the kill switch is off (`enabled: false`) the pages say answers are paused and questions stay queued.
+
+Voice (moved here from the dashboard, which no longer has a voice button or overlay): the round button next to Send starts a session; a talk bar slides in across the top of the chat with a live waveform, who is speaking (You / AER / looking it up), mute and End. No full-screen overlay. The browser gets a 5-minute client secret from `aerVoiceToken` and talks to xAI realtime (`grok-voice-latest`) directly. The voice model has one tool, `ask_aer`: the browser sends the question through `aerAsk` (`via: "voice"`, same limits, tools and data as typed questions), waits for the answer in Firestore, and gives the voice model the text, short table excerpts and file names to summarize aloud. What was said is logged into the same chat with `aerVoiceNote` (messages with `kind: "voice"`). Code: `src/aer/voice/` (`VoiceContext.tsx` holds the session above the routes so it survives the new-chat redirect, `TalkBar.tsx`, `session.ts`, `pcm.ts`, `summary.ts`).
 
 ## Limits
 
 20 questions per person per day (Mountain time), 150 per day for everyone, 2 in flight per person, 2,000 characters per question, answer files kept 90 days. Overridable in `aer/_system/config/settings` (`enabled`, `dailyLimitPerUser`, `globalDailyLimit`, `maxInFlightPerUser`, `model` — default `grok-4.3`).
 
-Per answer (`ANSWER_LIMITS` in `functions/aer-answer.js`): at most 10 Grok rounds and 4 queries per round, 3 GB scanned per query (dry run first, then `maximumBytesBilled`), 20 GB per answer, 200 rows back to Grok per query, 500 rows per table, CSV files up to 20,000 rows / 20 MB, 8 minutes in all.
+Per answer (`ANSWER_LIMITS` in `functions/aer-answer.js`): at most 10 Grok rounds and 4 queries per round, 3 GB scanned per query (dry run first, then `maximumBytesBilled`), 20 GB per answer, 200 rows back to Grok per query, 500 rows per table, at most 6 files (5 existing report PDFs), CSV/Excel up to 20,000 rows / 20 MB, maps up to 60 points, charts up to 2,000 rows, 8 minutes in all.
 
 ## Firestore
 
@@ -28,26 +30,35 @@ One collection, `aer`. A person reads only `aer/{their uid}/**` (rules: `canUseA
 
 - `aer/{uid}` — lastChatId, lastOpenedAt, unreadCount, day, dayCount, emailPref, createdAt
 - `aer/{uid}/chats/{chatId}` — title, createdAt, updatedAt, lastPreview, lastStatus (working | ready | refused | failed | idle), unread, messageCount, archived, context (null or {type:"well", wellId, name, lsd, licence})
-- `aer/{uid}/chats/{chatId}/messages/{msgId}` — ids sort by time. User: role, text, createdAt, emailOnDone. Assistant: role, replyTo, status (queued | working | done | refused | failed | cancelled), steps [{at, label, state}], blocks [text | table | file | sources], refusal, createdAt, startedAt, doneAt, errorCode, error (short text shown on a failed answer)
+- `aer/{uid}/chats/{chatId}/messages/{msgId}` — ids sort by time. User: role, text, createdAt, emailOnDone. Assistant: role, replyTo, status (queued | working | done | refused | failed | cancelled), steps [{at, label, state}], blocks [text | table | file | image | sources]; kind "voice" for spoken turns (user text, or assistant with one text block); via "voice" on questions asked by voice, refusal, createdAt, startedAt, doneAt, errorCode, error (short text shown on a failed answer)
 - `aer/_system/jobs/{jobId}` (jobId = assistant msgId) — uid, chatId, messageId, replyTo, nonce, allowedSources, context, status, open, attempts, emailOnDone, email, firstName, createdAt, startedAt, lastTriedAt, emailedAt, model, errorCode, error, stats {seconds, queries, gbScanned}
 - `aer/_system/usage/{YYYY-MM-DD}` — count
 - `aer/_system/config/settings` — optional overrides above
 
 ## Storage
 
-`aer/{uid}/{chatId}/{msgId}/{file}` — answer files (CSV), written by `aerAnswerJob`; readable only by that person (storage rules `canUseAer`). The old bot wrapper's `cleanup` deleted files after 90 days and marked the block expired; that cleanup still needs a home once the bot is retired.
+`aer/{uid}/{chatId}/{msgId}/{file}` — answer files (CSV, XLSX, PDF, PNG maps and charts, copies of existing well report PDFs/photos), written by `aerAnswerJob`; readable only by that person (storage rules `canUseAer`). `aerFilesCleanup` (daily 03:15 Mountain) deletes files older than 90 days and marks their blocks `expired`.
 
 ## Callables and endpoint
 
 All callables check `requireMiniApp("aer")` first.
 
 - `aerStatus()` — paused, limits, today's usage, emailPref, unreadCount. Also the lazy sweep for that person (no scheduled function): fails their jobs still queued after 5 minutes (the task never started; `errorCode: not_started`) and work stuck for 15 minutes (`timeout`).
-- `aerAsk({ chatId?, text, context?, emailOnDone })` — validates, enforces limits in a transaction, creates the chat/messages/job, then enqueues `aerAnswerJob` unless paused. If the enqueue fails the answer is marked failed so it can be retried.
+- `aerAsk({ chatId?, text, context?, emailOnDone, via? })` — validates, enforces limits in a transaction, creates the chat/messages/job, then enqueues `aerAnswerJob` unless paused. If the enqueue fails the answer is marked failed so it can be retried.
 - `aerCancel({ messageId })`, `aerRetry({ messageId })` (new nonce, enqueues the task again), `aerMarkRead({ chatId })`, `aerArchiveChat({ chatId, archived })`.
 - `aerAnswerJob` (Cloud Tasks, `{ jobId, nonce }`, one attempt, 10-minute timeout) — claims the job (queued → working), runs `runAnswer` from `functions/aer-answer.js`, writes progress steps, then done / refused / failed with the same fields the pages read, and sends the one "answer ready" email if ticked (Resend, link only, never the answer; idempotency key per job). A stopped or retried job (nonce changed or closed) is never overwritten.
+- `aerVoiceToken()` — mints the short-lived xAI realtime client secret (the API key never leaves the function).
+- `aerVoiceNote({ chatId?, items: [{ role, text }] })` — logs spoken turns into the chat (creates a "Voice: …" chat when there is none; pricing text is replaced).
+- `aerWellIndexSync` (daily 04:30 Mountain) — copies the Wells index `wellsApp/main/index` (every app well and its status) into BigQuery `wells.well_index` and refreshes the view `wells.v_well_links` (`functions/aer-index.js`).
+- `aerFilesCleanup` (daily) — see Storage.
 - `aerJobEvent` (HTTPS POST `{ jobId, nonce }`) — kept only for the old AER bot wrapper until that path is retired.
 
-Answering (`functions/aer-answer.js`): Grok gets the table and column list (`functions/aer-schema.js`, regenerate when tables change) and two tools. `run_sql` takes one GoogleSQL SELECT with named parameters; the text check rejects anything but one SELECT/WITH statement, the dry run must report a SELECT that references only `uniqenergy-de71c.aer` tables and stays under the bytes cap, and the real run sets `maximumBytesBilled`. `final_answer` returns text, tables, an optional CSV (its SELECT runs through the same guards and the file is saved to Storage) and sources; blocks with dollar figures or money columns are sent back to Grok to fix.
+Answering (`functions/aer-answer.js`): Grok gets the table and column list (`functions/aer-schema.js`: `AER_TABLES` and `WELLS_TABLES`, regenerate when tables change) and two tools. `run_sql` takes one GoogleSQL SELECT with named parameters; the text check rejects anything but one SELECT/WITH statement, the dry run must report a SELECT that references only the allowed datasets (`aer`, plus `wells` only when the job's `allowedSources` has `wells`, i.e. the person has the Wells mini app; views are checked by their underlying tables) and stays under the bytes cap, and the real run sets `maximumBytesBilled`. Link columns (`pdf_url` and anything named url/link/token) and any URL inside a value come back as `[hidden]`, so report links and their tokens never reach Grok or a file. `final_answer` returns text, tables, sources and `files`: `csv`, `xlsx` (sheets), `chart` (line/bar PNG), `map` (PNG of the target and neighbours drawn from coordinates in the tables, with labels, distance rings, a scale bar and north arrow; `≈` marks approximate locations), `pdf` (the answer text, tables and this answer's charts/maps), and `report_pdf` (an existing well document from `wells.documents`: the function looks up the link itself, fetches it only from the Wells app's storage bucket, max 20 MB, and copies it into our Storage). Every file's SELECT runs through the same guards; blocks with dollar figures or money columns are sent back to Grok to fix. Files are built in `functions/aer-files.js` (resvg for PNG with bundled DejaVu fonts, exceljs, pdfkit).
+
+## BigQuery data
+
+- `aer` (public, Toronto): AER ST1/ST37/ST49 and the Petrinex Alberta tables (daily refresh on the box), plus Petrinex Saskatchewan `petrinex_sk_well_infrastructure`, `petrinex_sk_volumetrics` (2024-01 on) and views `v_sk_well_production_monthly` and `v_well_locations_approx` (AB + SK lat/lon from the legal land description, about 0.1–0.5 km). The SK tables and views are loaded by `/workspace/aer-bq-sk/load_sk.py` on the box and are not refreshed daily yet.
+- `wells` (our app data, quantities only): `wells`, `reports`, `report_inventory`, `products`, `notes`, `safety`, `documents` hold only the wells loaded so far; `well_index` has every app well and `v_well_links` adds `uwi_key` and `details_loaded`. Never match an SK well to Alberta tables by licence number (numbers repeat across provinces); match on `uwi_key`.
 
 ## Old bot path (being retired)
 
@@ -55,9 +66,9 @@ Before Dec 2026 a separate AER Grok Bot answered through a routine webhook (secr
 
 ## Code
 
-- Frontend: `src/aer/AerApp.tsx`, `ChatList.tsx`, `ChatPage.tsx`, `Toast.tsx`, `hooks.ts`, `data.ts`, `aer.css`; the tile badge in `src/auth/Dashboard.tsx`.
-- Functions: `functions/aer-functions.js`, `functions/aer.js` (helpers), `functions/aer-answer.js` (Grok loop, SQL guards, blocks), `functions/aer-schema.js`, `buildAerReadyEmail` / `sendAerReadyEmail` in `functions/mailer.js`. Tests: `functions/test/aer.test.js`, `functions/test/aer-answer.test.js`.
+- Frontend: `src/aer/AerApp.tsx`, `ChatList.tsx`, `ChatPage.tsx`, `Toast.tsx`, `hooks.ts`, `data.ts`, `aer.css`, `src/aer/voice/*`; the tile badge in `src/auth/Dashboard.tsx`.
+- Functions: `functions/aer-functions.js`, `functions/aer.js` (helpers), `functions/aer-answer.js` (Grok loop, SQL guards, blocks, files), `functions/aer-files.js` (maps, charts, Excel, PDF), `functions/aer-index.js` (well index sync), `functions/aer-schema.js`, `mintVoiceToken` in `functions/voice-functions.js`, `buildAerReadyEmail` / `sendAerReadyEmail` in `functions/mailer.js`. Tests: `functions/test/aer.test.js`, `functions/test/aer-answer.test.js`, `functions/test/aer-files.test.js`, `functions/test/voice.test.js`, `src/aer/voice/pcm.test.ts`.
 
 ## Connections
 
-None for now. The Wells page no longer links here. `/aer/new?well=ID` still works for old links (the server checks the person can open Wells and the well exists, and only the well's name, licence and LSD go into the question). AER reads no wells or inventory data.
+Reads the Wells app's data through BigQuery `wells` (only for people who also have Wells). The Wells page does not link here. `/aer/new?well=ID` still works for old links (the server checks the person can open Wells and the well exists). AER reads no Inventory Bot data.

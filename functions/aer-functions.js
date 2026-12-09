@@ -1,12 +1,18 @@
 // AER mini app callables. Each staff member with the "aer" mini app has their own chats under aer/{uid}. The browser only
 // reads its own aer/{uid}/** (firestore.rules); every write goes through these functions.
 // Answering: aerAsk writes a private job (aer/_system/jobs/{jobId}) and enqueues the aerAnswerJob task (Cloud Tasks). That task
-// asks the xAI Grok API directly (secret XAI_API_KEY, the same key the dashboard voice chat and Inventory Bot use); Grok runs
-// read-only BigQuery queries on the public AER / Petrinex copy (dataset aer) through aer-answer.js, and the task writes the
-// steps, the answer or the failure into the same message and job docs, then sends the optional "answer ready" email.
+// asks the xAI Grok API directly (secret XAI_API_KEY, the same key AER voice and Inventory Bot use); Grok runs read-only
+// BigQuery queries on the public AER / Petrinex copy (dataset aer) and, for people with the Wells mini app, our app data
+// (dataset wells) through aer-answer.js. The task saves any files (CSV, Excel, PDF, chart/map PNGs, copies of existing well
+// report PDFs) under aer/{uid}/{chatId}/{msgId}/, writes the steps, the answer or the failure into the same message and job
+// docs, then sends the optional "answer ready" email.
+// Voice: aerVoiceToken mints a short-lived xAI realtime client secret; the browser talks to xAI directly, calls aerAsk for
+// data questions (same tools and data) and logs the spoken turns with aerVoiceNote, all in the same chat.
+// Daily: aerWellIndexSync copies the Wells index into BigQuery; aerFilesCleanup deletes answer files after 90 days.
 // With the kill switch off (aer/_system/config/settings.enabled = false) questions stay queued and the page says answers are paused.
 import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineSecret } from "firebase-functions/params";
 import { FieldValue } from "firebase-admin/firestore";
 import { applicationDefault } from "firebase-admin/app";
@@ -14,7 +20,9 @@ import { getFunctions } from "firebase-admin/functions";
 import { getStorage } from "firebase-admin/storage";
 import { db, callable, requireMiniApp, resendApiKey } from "./core.js";
 import { AER_LIMITS, FINAL_STATUSES, SYSTEM_ID, allowedSources, chatTitle, docId, edmontonDay, limitReason, newNonce, preview, questionText, sameSecret, sortableId, sweepAction, wellId as validWellId } from "./aer.js";
-import { AER_MODEL, AnswerError, makeBigQuery, runAnswer } from "./aer-answer.js";
+import { AER_MODEL, AnswerError, datasetsFor, hasMoney, makeBigQuery, runAnswer } from "./aer-answer.js";
+import { readIndexRows, writeIndex } from "./aer-index.js";
+import { mintVoiceToken } from "./voice-functions.js";
 import { sendAerReadyEmail } from "./mailer.js";
 import { findWellRow } from "./wells.js";
 
@@ -26,7 +34,7 @@ const chatRef = (uid, chatId) => profileRef(uid).collection("chats").doc(chatId)
 const messageRef = (uid, chatId, msgId) => chatRef(uid, chatId).collection("messages").doc(msgId);
 const now = () => new Date().toISOString();
 
-/** Same Secret Manager secret as voice chat and Inventory Bot. Never logged or sent to the browser. */
+/** Same Secret Manager secret as AER voice and Inventory Bot. Never logged or sent to the browser. */
 const xaiApiKey = defineSecret("XAI_API_KEY");
 const PROJECT = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "uniqenergy-de71c";
 const REGION = "us-central1";
@@ -121,6 +129,7 @@ export const aerAsk = onCall(callable, async (request) => {
   const access = await requireMiniApp(request, "aer");
   const text = questionText(request.data?.text);
   const emailOnDone = request.data?.emailOnDone === true;
+  const via = request.data?.via === "voice" ? "voice" : "text";
   const existingChat = request.data?.chatId ? docId(request.data.chatId, "chat") : null;
   const context = existingChat ? null : await wellContext(access, request.data?.context);
   const { config, paused } = await pausedState();
@@ -149,7 +158,7 @@ export const aerAsk = onCall(callable, async (request) => {
     tx.set(usageRef, { count: FieldValue.increment(1), day: today }, { merge: true });
     if (existingChat) tx.update(chatRef(uid, chatId), { updatedAt: stamp, lastPreview: preview(text), lastStatus: "working", messageCount: FieldValue.increment(2), archived: false });
     else tx.set(chatRef(uid, chatId), { title: context ? `${context.name}: ${chatTitle(text)}`.slice(0, 90) : chatTitle(text), createdAt: stamp, updatedAt: stamp, lastPreview: preview(text), lastStatus: "working", unread: false, messageCount: 2, archived: false, context: context || null });
-    tx.set(messageRef(uid, chatId, userMsgId), { role: "user", text, createdAt: stamp, emailOnDone });
+    tx.set(messageRef(uid, chatId, userMsgId), { role: "user", text, createdAt: stamp, emailOnDone, ...(via === "voice" ? { via } : {}) });
     tx.set(messageRef(uid, chatId, assistantId), { role: "assistant", replyTo: userMsgId, status: "queued", steps: [], blocks: [], refusal: null, createdAt: stamp, startedAt: null, doneAt: null, errorCode: null });
     tx.set(jobs().doc(assistantId), job);
   });
@@ -306,18 +315,21 @@ export async function answerJob(jobId, nonce, apiKey) {
   try {
     const { question, history } = await chatHistory(job);
     if (!question) throw new AnswerError("error", "The question was not found.");
-    const bigQuery = makeBigQuery({ fetchImpl: globalThis.fetch, getToken: accessToken });
+    const datasets = datasetsFor(job.allowedSources || []);
+    const wells = datasets.includes("wells");
+    const bigQuery = makeBigQuery({ fetchImpl: globalThis.fetch, getToken: accessToken, datasets });
     const bucket = getStorage().bucket(BUCKET);
     const result = await runAnswer({
       apiKey, fetchImpl: globalThis.fetch, bigQuery, question, history, context: job.context, today: edmontonDay(), model: config.model,
       onStep: (steps) => msg.set({ steps: steps.map((s) => ({ at: now(), ...s })) }, { merge: true }),
       isOpen: async () => { const fresh = (await ref.get()).data(); return !!fresh && fresh.open && fresh.nonce === nonce; },
-      saveCsv: async (name, csv) => {
+      wells,
+      saveFile: async (name, body, contentType) => {
         const path = `aer/${job.uid}/${job.chatId}/${job.messageId}/${name}`;
-        const body = Buffer.from(csv, "utf8");
-        await bucket.file(path).save(body, { contentType: "text/csv; charset=utf-8", resumable: false });
+        await bucket.file(path).save(body, { contentType, resumable: false });
         return { path, size: body.length };
       },
+      fetchDocument: wells ? (wellId, docKey) => fetchDocument(bigQuery, wellId, docKey) : null,
     });
     const stats = { seconds: Math.round((Date.now() - started) / 1000), queries: result.queries, gbScanned: +(result.bytes / 1e9).toFixed(3) };
     const doneSteps = ((await msg.get()).data()?.steps || []).map((s) => ({ ...s, state: "done" }));
@@ -344,4 +356,119 @@ export const aerAnswerJob = onTaskDispatched({ region: REGION, secrets: [xaiApiK
   const nonce = typeof request.data?.nonce === "string" ? request.data.nonce : "";
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(jobId) || !nonce) return;
   await answerJob(jobId, nonce, xaiApiKey.value());
+});
+
+// ---- existing well documents (report PDFs, photos) copied into the answer
+/** Only links into the Wells app's own storage bucket are fetched; the link itself (with its token) never leaves this process. */
+export const DOC_URL_PREFIX = "https://firebasestorage.googleapis.com/v0/b/evolution-7325e.appspot.com/o/";
+const DOC_TYPES = { "application/pdf": "application/pdf", "image/png": "image/png", "image/jpeg": "image/jpeg" };
+export function documentType(header, bytes) {
+  const type = String(header || "").split(";")[0].trim().toLowerCase();
+  if (DOC_TYPES[type]) return DOC_TYPES[type];
+  if (bytes.subarray(0, 4).toString("latin1") === "%PDF") return "application/pdf";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return "image/png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
+  return null;
+}
+export async function fetchDocument(bigQuery, wellId, docKey, fetchImpl = globalThis.fetch, maxBytes = 20 * 1024 * 1024) {
+  const data = await bigQuery.query("SELECT name, source, date, pdf_url FROM wells.documents WHERE well_id = @well AND doc_key = @doc LIMIT 1",
+    [{ name: "well", value: wellId }, { name: "doc", value: docKey }], { maxRows: 1, showLinks: true });
+  const row = data.rows[0];
+  if (!row) return null;
+  const [name, source, date, url] = row;
+  if (typeof url !== "string" || !url.startsWith(DOC_URL_PREFIX)) throw new AnswerError("rejected", "That document has no stored file.");
+  const response = await fetchImpl(url, { signal: AbortSignal.timeout(60_000) });
+  if (!response.ok) throw new AnswerError("rejected", "That document file could not be read.");
+  if (Number(response.headers.get("content-length") || 0) > maxBytes) throw new AnswerError("rejected", "That document is over 20 MB.");
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length > maxBytes) throw new AnswerError("rejected", "That document is over 20 MB.");
+  const contentType = documentType(response.headers.get("content-type"), buffer);
+  if (!contentType) throw new AnswerError("rejected", "That document is not a PDF or photo.");
+  const label = { pdfs: "Daily report", pdfsAutoReportSubmitted: "Auto report", tickets: "Ticket", wellphotos: "Photo" }[source] || "Document";
+  return { name: String(name || docKey), buffer, contentType, note: `${label}${date ? ` · ${date}` : ""} · from the well's app documents` };
+}
+
+// ---- voice (xAI realtime, browser to xAI with a short-lived client secret)
+/** A 5-minute xAI realtime client secret for the AER voice talk bar. The API key never leaves this process. */
+export const aerVoiceToken = onCall({ ...callable, secrets: [xaiApiKey], timeoutSeconds: 20 }, async (request) => {
+  await requireMiniApp(request, "aer");
+  try {
+    return await mintVoiceToken(xaiApiKey.value());
+  } catch (error) {
+    console.error("AER voice token failed", error instanceof Error ? error.message : "error");
+    throw new HttpsError("unavailable", "Voice is unavailable right now.");
+  }
+});
+
+export const VOICE_NOTE_LIMITS = { items: 20, chars: 2000 };
+/** Cleans voice transcript items: [{ role: "user"|"assistant", text }]. Pricing is never stored. */
+export function voiceItems(raw) {
+  if (!Array.isArray(raw) || !raw.length || raw.length > VOICE_NOTE_LIMITS.items) throw new HttpsError("invalid-argument", "Send 1 to 20 voice items.");
+  return raw.map((i) => {
+    const role = i?.role === "assistant" ? "assistant" : i?.role === "user" ? "user" : null;
+    const text = String(i?.text || "").replace(/\s+/g, " ").trim().slice(0, VOICE_NOTE_LIMITS.chars);
+    if (!role || !text) return null;
+    return { role, text: hasMoney(text) ? "[Pricing removed: AER never shows prices.]" : text };
+  }).filter(Boolean);
+}
+/** Logs what was said in a voice session into the chat: { chatId?, items }. Creates the chat when there is none. Returns { chatId }. */
+export const aerVoiceNote = onCall(callable, async (request) => {
+  const access = await requireMiniApp(request, "aer");
+  const items = voiceItems(request.data?.items);
+  const uid = access.uid;
+  const existingChat = request.data?.chatId ? docId(request.data.chatId, "chat") : null;
+  const chatId = existingChat || sortableId();
+  if (!items.length) return { chatId: existingChat };
+  const stamp = now();
+  const base = Date.now();
+  await db.runTransaction(async (tx) => {
+    const chatSnap = existingChat ? await tx.get(chatRef(uid, chatId)) : null;
+    if (existingChat && !chatSnap.exists) throw new HttpsError("not-found", "That chat was not found.");
+    const last = items[items.length - 1];
+    if (existingChat) tx.update(chatRef(uid, chatId), { updatedAt: stamp, lastPreview: preview(last.text), messageCount: FieldValue.increment(items.length), archived: false });
+    else {
+      const first = items.find((i) => i.role === "user") || items[0];
+      tx.set(chatRef(uid, chatId), { title: `Voice: ${chatTitle(first.text)}`.slice(0, 90), createdAt: stamp, updatedAt: stamp, lastPreview: preview(last.text), lastStatus: "idle", unread: false, messageCount: items.length, archived: false, context: null });
+    }
+    items.forEach((item, i) => {
+      const id = sortableId(base + i);
+      if (item.role === "user") tx.set(messageRef(uid, chatId, id), { role: "user", kind: "voice", via: "voice", text: item.text, createdAt: stamp });
+      else tx.set(messageRef(uid, chatId, id), { role: "assistant", kind: "voice", via: "voice", status: "done", steps: [], blocks: [{ type: "text", text: item.text }], refusal: null, createdAt: stamp, doneAt: stamp, errorCode: null });
+    });
+    tx.set(profileRef(uid), { lastChatId: chatId, lastOpenedAt: stamp }, { merge: true });
+  });
+  return { chatId };
+});
+
+// ---- daily jobs
+/** Copies the Wells index (every app well and its status) into BigQuery wells.well_index for AER. */
+export const aerWellIndexSync = onSchedule({ schedule: "every day 04:30", timeZone: "America/Edmonton", region: REGION, timeoutSeconds: 300, memory: "512MiB", retryCount: 1 }, async () => {
+  const rows = await readIndexRows(db);
+  if (!rows.length) { console.error("AER well index: no rows"); return; }
+  const result = await writeIndex(rows, { fetchImpl: globalThis.fetch, getToken: accessToken });
+  console.log("AER well index", result.rows, "rows");
+});
+
+export const FILE_DAYS = 90;
+/** Deletes AER answer files older than 90 days and marks their blocks expired so the page says so. */
+export const aerFilesCleanup = onSchedule({ schedule: "every day 03:15", timeZone: "America/Edmonton", region: REGION, timeoutSeconds: 540, memory: "512MiB" }, async () => {
+  const cutoff = Date.now() - FILE_DAYS * 86_400_000;
+  const [files] = await getStorage().bucket(BUCKET).getFiles({ prefix: "aer/" });
+  let deleted = 0;
+  for (const file of files) {
+    const created = Date.parse(file.metadata?.timeCreated || "");
+    if (!Number.isFinite(created) || created > cutoff) continue;
+    const [, uid, chatId, msgId] = file.name.split("/");
+    await file.delete({ ignoreNotFound: true });
+    deleted++;
+    if (!uid || !chatId || !msgId) continue;
+    try {
+      const ref = messageRef(uid, chatId, msgId);
+      const msg = (await ref.get()).data();
+      if (msg?.blocks?.some((b) => b.path === file.name)) await ref.update({ blocks: msg.blocks.map((b) => (b.path === file.name ? { ...b, expired: true } : b)) });
+    } catch (error) {
+      console.error("AER cleanup mark failed", error instanceof Error ? error.message.slice(0, 200) : "error");
+    }
+  }
+  console.log("AER files cleanup", deleted, "deleted");
 });

@@ -24,10 +24,10 @@ test("a failed token request does not include the API key", async () => {
   await assert.rejects(() => mintVoiceToken("secret-key", async () => { throw new Error("network secret-key"); }), /xAI token request failed/);
 });
 
-test("voice chat is staff-only and binds the existing XAI secret", () => {
-  const source = read("../voice-functions.js");
+test("voice lives in AER: the token callable needs the AER mini app and binds the existing XAI secret", () => {
+  const source = read("../aer-functions.js");
   assert.match(source, /defineSecret\("XAI_API_KEY"\)/);
-  assert.match(source, /requireSignedIn\(request\)/);
-  assert.match(source, /secrets: \[xaiApiKey\]/);
-  assert.doesNotMatch(source, /console\.(log|error|info|debug)\([^)]*xaiApiKey/);
+  assert.match(source, /export const aerVoiceToken = onCall\(\{ \.\.\.callable, secrets: \[xaiApiKey\]/);
+  assert.match(source, /aerVoiceToken[\s\S]{0,200}requireMiniApp\(request, "aer"\)/);
+  assert.doesNotMatch(read("../voice-functions.js"), /voiceChatToken|onCall/);
 });

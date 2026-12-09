@@ -1,9 +1,5 @@
-import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { defineSecret } from "firebase-functions/params";
-import { callable, requireSignedIn } from "./core.js";
-
-/** Same Secret Manager secret Inventory Bot uses for Grok. Never sent to the browser. */
-const xaiApiKey = defineSecret("XAI_API_KEY");
+// xAI realtime voice: mints the short-lived client secret the browser uses to talk to xAI. Used by AER voice
+// (aerVoiceToken in aer-functions.js, AER mini app only). The dashboard voice chat was removed; voice lives in AER.
 const TOKEN_URL = "https://api.x.ai/v1/realtime/client_secrets";
 
 /** Ask xAI for a short-lived client secret. The API key stays in this process. */
@@ -23,13 +19,3 @@ export async function mintVoiceToken(apiKey, fetchImpl = globalThis.fetch) {
   if (!data || typeof data.value !== "string" || !data.value) throw new Error("xAI token request failed");
   return { token: data.value, expiresAt: Number.isFinite(data.expires_at) ? data.expires_at : null };
 }
-
-export const voiceChatToken = onCall({ ...callable, secrets: [xaiApiKey], timeoutSeconds: 20 }, async (request) => {
-  await requireSignedIn(request);
-  try {
-    return await mintVoiceToken(xaiApiKey.value());
-  } catch (error) {
-    globalThis.console.error("Voice token failed", error instanceof Error ? error.message : "error");
-    throw new HttpsError("unavailable", "Voice chat is unavailable right now.");
-  }
-});

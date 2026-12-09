@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Archive, Check, Download, Drill, FileText, Loader2, RotateCcw, Send, Square } from "lucide-react";
+import { Archive, AudioLines, Check, Download, Drill, FileText, Loader2, RotateCcw, Send, Square } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { PageShell } from "../auth/Shell";
 import { aerArchiveChat, aerAsk, aerCancel, aerMarkRead, aerRetry, messageOf } from "../core/api";
@@ -8,9 +8,11 @@ import { loadIndex } from "../wells/data";
 import { fileUrl, sizeLabel, statusLabel, timeLabel, watchChat, watchMessages, type Block, type Chat, type Message } from "./data";
 import { useAerStatus, useChats } from "./hooks";
 import { ReadyToast } from "./Toast";
+import { TalkBar, VoiceButton } from "./voice/TalkBar";
+import { useVoice } from "./voice/VoiceContext";
 
 const WELL_CHIPS = ["Compare this well's production with the 10 nearest wells", "What does AER have on this licence?", "Summarize our mud reports for this well"];
-const CHIPS = ["New licences this week near our active wells", "Which of our 2025 wells are producing?", "Barite on hand and in transit"];
+const CHIPS = ["How many of our wells are active right now?", "New licences this week near our active wells", "Map the 5 closest producing wells to one of our wells"];
 
 export default function ChatPage() {
   const { chatId } = useParams();
@@ -24,6 +26,9 @@ export default function ChatPage() {
   const [loadError, setLoadError] = useState(false);
   const wellParam = !chatId ? params.get("well") || "" : "";
   const [well, setWell] = useState<{ id: string; name: string } | null>(null);
+  const voice = useVoice();
+  const setVoiceChat = voice?.setChatId;
+  useEffect(() => { setVoiceChat?.(chatId); }, [chatId, setVoiceChat]);
 
   useEffect(() => {
     if (!user || !chatId) return;
@@ -49,6 +54,7 @@ export default function ChatPage() {
   const context = chat?.context || (well ? { type: "well" as const, wellId: well.id, name: well.name } : null);
 
   return <PageShell title={title} eyebrow="AER" appId="aer" back backTo="/aer">
+    <TalkBar />
     <ReadyToast chat={toast} onClose={dismiss} />
     {status?.paused && <p className="aer-paused" role="status">Answers are paused right now. Your question is kept in the queue and answered when answers resume.</p>}
     {chatId && chat === null && !loadError && <p className="portal-empty">That chat was not found.</p>}
@@ -67,7 +73,8 @@ export default function ChatPage() {
 }
 
 function UserMessage({ message }: { message: Message }) {
-  return <div className="aer-msg user"><div className="aer-who">You · {timeLabel(message.createdAt)}</div><div className="aer-bubble aer-text">{message.text}</div></div>;
+  if (message.kind === "voice") return <div className="aer-msg user voice"><div className="aer-who"><AudioLines size={13} aria-hidden="true" /> You said · {timeLabel(message.createdAt)}</div><div className="aer-bubble aer-text">{message.text}</div></div>;
+  return <div className="aer-msg user"><div className="aer-who">You{message.via === "voice" ? " · asked by voice" : ""} · {timeLabel(message.createdAt)}</div><div className="aer-bubble aer-text">{message.text}</div></div>;
 }
 
 function BotMessage({ message, paused, onChange }: { message: Message; paused: boolean; onChange: () => void }) {
@@ -76,6 +83,7 @@ function BotMessage({ message, paused, onChange }: { message: Message; paused: b
   const label = statusLabel(message.status);
   const act = (fn: () => Promise<unknown>) => { setBusy(true); setError(""); fn().then(onChange).catch((e) => setError(messageOf(e, "That did not work. Try again."))).finally(() => setBusy(false)); };
   const working = message.status === "queued" || message.status === "working";
+  if (message.kind === "voice") return <div className="aer-msg bot voice"><div className="aer-who"><AudioLines size={13} aria-hidden="true" /> AER said · {timeLabel(message.createdAt)}</div><div className="aer-bubble">{(message.blocks || []).map((block, i) => <BlockView key={i} block={block} />)}</div></div>;
   return <div className="aer-msg bot">
     <div className="aer-who">AER bot · {timeLabel(message.doneAt || message.createdAt)} {label && <span className={`aer-status ${label.tone}`}>{label.tone === "work" && <i className="aer-dot" />}{message.status === "queued" ? (paused ? "Queued (answers paused)" : "Queued") : label.text}</span>}</div>
     <div className="aer-bubble">
@@ -85,7 +93,7 @@ function BotMessage({ message, paused, onChange }: { message: Message; paused: b
         <div className="aer-wait"><span>Answers usually take under a minute or two. You can leave this page; the chat list shows a dot when it is ready.</span><button className="aer-ghost" type="button" disabled={busy} onClick={() => act(() => aerCancel(message.id))}><Square size={14} aria-hidden="true" /> Stop</button></div>
       </>}
       {message.status === "done" && (message.blocks || []).map((block, i) => <BlockView key={i} block={block} />)}
-      {message.status === "refused" && <p>{message.refusal || "That question is outside what AER can answer (public AER and Petrinex data)."}</p>}
+      {message.status === "refused" && <p>{message.refusal || "That question is outside what AER can answer (public AER and Petrinex data, and our app's well data)."}</p>}
       {(message.status === "failed" || message.status === "cancelled") && <div className="aer-wait"><span>{message.status === "failed" ? (message.error || (message.errorCode === "timeout" ? "This took too long and was stopped." : "Something went wrong while answering.")) : "You stopped this answer."}</span><button className="aer-ghost" type="button" disabled={busy} onClick={() => act(() => aerRetry(message.id))}><RotateCcw size={14} aria-hidden="true" /> Retry</button></div>}
       {error && <p className="aer-error" role="alert">{error}</p>}
     </div>
@@ -96,6 +104,7 @@ function BlockView({ block }: { block: Block }) {
   if (block.type === "text") return <p className="aer-text">{block.text}</p>;
   if (block.type === "table") return <div className="aer-tablewrap"><table className="aer-table">{block.title && <caption>{block.title}</caption>}<thead><tr>{block.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}>{cell == null ? "—" : String(cell)}</td>)}</tr>)}</tbody></table>{block.note && <p className="aer-note">{block.note}</p>}</div>;
   if (block.type === "file") return <FileBlock block={block} />;
+  if (block.type === "image") return <ImageBlock block={block} />;
   if (block.type === "sources") return <div className="aer-src">{block.items.map((item, i) => <span key={i}>{item.name}{item.asOf ? ` · ${item.asOf}` : ""}</span>)}</div>;
   return null;
 }
@@ -105,6 +114,23 @@ function FileBlock({ block }: { block: Extract<Block, { type: "file" }> }) {
   const download = () => { setError(""); fileUrl(block.path).then((url) => window.open(url, "_blank", "noopener")).catch(() => setError("This file could not be opened. Files are kept for 90 days.")); };
   return <div className="aer-file"><FileText size={22} aria-hidden="true" /><span className="grow"><strong>{block.name}</strong><small>{[sizeLabel(block.size), block.note].filter(Boolean).join(" · ")}</small>{error && <small className="aer-error">{error}</small>}</span>
     {block.expired ? <span className="aer-quota">Expired</span> : <button className="aer-ghost" type="button" onClick={download}><Download size={16} aria-hidden="true" /> Download</button>}</div>;
+}
+
+/** Inline preview of a map or chart PNG (or a well photo), with a download button. */
+function ImageBlock({ block }: { block: Extract<Block, { type: "image" }> }) {
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (block.expired) return;
+    let live = true;
+    fileUrl(block.path).then((u) => { if (live) setUrl(u); }).catch(() => { if (live) setError("This image could not be loaded. Files are kept for 90 days."); });
+    return () => { live = false; };
+  }, [block.path, block.expired]);
+  return <figure className="aer-image">
+    {url ? <a href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={block.alt || block.name} loading="lazy" /></a> : <div className="aer-image-ph">{block.expired ? "Expired" : error || <Loader2 size={20} aria-hidden="true" className="aer-spin-svg" />}</div>}
+    <figcaption><span className="grow"><strong>{block.name}</strong><small>{[sizeLabel(block.size), block.note].filter(Boolean).join(" · ")}</small></span>
+      {!block.expired && url && <a className="aer-ghost" href={url} target="_blank" rel="noopener noreferrer" download={block.name}><Download size={16} aria-hidden="true" /> Download</a>}</figcaption>
+  </figure>;
 }
 
 const EMAIL_KEY = "aer-email-choice";
@@ -129,12 +155,15 @@ function Composer({ chatId, wellId, emailDefault, chips, limit, left, busy, onSe
   }
   return <form className="aer-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
     {chips.length > 0 && <div className="aer-chips">{chips.map((chip) => <button key={chip} className="aer-chip" type="button" onClick={() => setText(chip)}>{chip}</button>)}</div>}
-    <textarea aria-label="Your question" placeholder={chatId ? "Ask a follow-up…" : "Ask about AER and Petrinex data…"} value={text} maxLength={limit + 200} onChange={(event) => setText(event.target.value)}
+    <textarea aria-label="Your question" placeholder={chatId ? "Ask a follow-up…" : "Ask about AER, Petrinex or our wells…"} value={text} maxLength={limit + 200} onChange={(event) => setText(event.target.value)}
       onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); } }} />
     <div className="row">
       <label className="aer-email"><input type="checkbox" checked={emailOn} onChange={(event) => setEmail(event.target.checked)} /> Receive email when the answer is ready</label>
       <span className={length > limit ? "aer-count over" : "aer-count"}>{length.toLocaleString()} / {limit.toLocaleString()}{left != null ? ` · ${left} left today` : ""}</span>
-      <button className="aer-primary" type="submit" disabled={!length || length > limit || sending || !!blocked} aria-busy={sending}><Send size={17} aria-hidden="true" /> {sending ? "Sending…" : "Send"}</button>
+      <span className="aer-send">
+        <VoiceButton disabled={!!blocked} />
+        <button className="aer-primary" type="submit" disabled={!length || length > limit || sending || !!blocked} aria-busy={sending}><Send size={17} aria-hidden="true" /> {sending ? "Sending…" : "Send"}</button>
+      </span>
     </div>
     {blocked && <p className="aer-count">{blocked}</p>}
     {error && <p className="aer-error" role="alert">{error}</p>}
