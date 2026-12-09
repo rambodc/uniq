@@ -39,13 +39,6 @@ export async function loadIndex(): Promise<{ meta: IndexMeta | null; rows: WellR
   indexCache = { version: meta.version, meta, rows };
   return { meta, rows };
 }
-let aerIds: Promise<Set<string>> | null = null;
-/** Ids of wells with an AER/Petrinex summary (wellsApp/main/meta/aerIndex). */
-export function loadAerIds() {
-  aerIds ||= getDoc(doc(root(), "meta", "aerIndex")).then((snap) => new Set<string>((snap.data()?.ids as string[]) || [])).catch(() => new Set<string>());
-  return aerIds;
-}
-
 export async function loadWell(id: string): Promise<DocumentData | null> {
   const snap = await getDoc(doc(root(), "wells", id));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
@@ -61,30 +54,9 @@ export async function loadReport(wellId: string, reportId: string): Promise<{ re
   ]);
   return { report: reportSnap.exists() ? reportSnap.data() : null, inventory: Object.fromEntries(inventorySnap.docs.map((item) => [item.id, item.data()])) };
 }
-export async function loadAer(wellId: string): Promise<AerSummary | null> {
-  const snap = await getDoc(doc(root(), "aer", wellId));
-  return snap.exists() ? (snap.data() as AerSummary) : null;
-}
 export function watchRequest(wellId: string, onChange: (request: DetailRequest | null) => void) {
   return onSnapshot(doc(root(), "requests", wellId), (snap) => onChange(snap.exists() ? (snap.data() as DetailRequest) : null), () => onChange(null));
 }
-
-export type AerNearby = { licence: string; km: number; name?: string; licensee?: string; mode?: string; fluid?: string; uwi?: string; oil12?: number; oursWellId?: string };
-export type AerSummary = {
-  wellId: string; match: { method: string; licence: string; legs: number }; uwi?: string; name?: string; licensee?: string; field?: string; pool?: string;
-  status?: { fluid?: string; mode?: string; type?: string; structure?: string; date?: string }; spud?: string; finishedDrill?: string; td?: number; tvd?: number; horizontal?: string;
-  facility?: { id?: string; name?: string; type?: string; operator?: string };
-  licence?: { number?: string; issued?: string; status?: string; statusDate?: string; substance?: string; purpose?: string; projFormation?: string; termFormation?: string; projTD?: number; drillOp?: string; aerClass?: string; licensee?: string };
-  legsList?: { uwi: string; mode?: string; fluid?: string; td?: number }[];
-  st1?: { date?: string; projDepth?: number; termZone?: string; drillOp?: string; wellType?: string; substance?: string };
-  st49?: { date: string; contractor?: string; rig?: string; uwi?: string }[];
-  surface?: { lat: number; lon: number }; bottom?: { lat?: number; lon?: number };
-  frac?: { events: number; stages: number; waterM3?: number; additives?: string[]; list?: { start: string; end: string; stages?: string; waterM3?: number }[]; submitted?: string };
-  casingFailures?: { detected?: string; type?: string; top?: string; bottom?: string; resolution?: string; resolved?: string; status?: string }[];
-  production?: { months: string[]; oil: (number | null)[]; gas: (number | null)[]; water: (number | null)[]; hrs: (number | null)[]; cumOil?: number; cumGas?: number; cumWater?: number; oil12?: number; lastMonth?: string };
-  nearby?: AerNearby[];
-  asOf?: Record<string, string>;
-};
 
 export function asList<T = DocumentData>(value: unknown): T[] {
   if (!value) return [];

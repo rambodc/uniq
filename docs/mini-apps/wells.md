@@ -15,14 +15,13 @@ Assigned staff and super admins. Routes under `/wells`, guarded by `RequireMiniA
 
 Segments: Active = status starts with "active"; Removed = status starts with "removed" (own segment, never in Active or All); All = everything except Removed. Test wells (name contains "test") are never copied.
 
-Tabs, in order: Overview, Reports, AER data, Nearby, Products, Inventory, Safety, Notes, Volume tracking, Documents. There is no Costs tab.
+Tabs, in order: Overview, Reports, Nearby, Products, Inventory, Safety, Notes, Volume tracking, Documents. There is no Costs tab and no AER data (the Wells page holds well info only; AER lives in its own mini app).
 
-- Overview: Petrinex monthly production chart (`ProductionChart.tsx`), the AER & Petrinex card, the latest mud reports, and the well's properties.
-- AER data: `wellsApp/main/aer/{wellId}` (licence, status, ST1/ST49, ST37 depths, facility, frac, casing failures, production table). Wells outside Alberta say so; Alberta wells that did not match say "No AER match".
-- Nearby: our 10 nearest wells (haversine on the list's lat/lon, in the browser) and the 10 nearest AER wells from the summary (ours highlighted and linked).
-- Header buttons: Ask AER about this well (only if the person also has AER; opens `/aer/new?well=ID`), Refresh this well, Map.
+- Overview: the latest mud reports and the well's properties.
+- Nearby: our 10 nearest wells (haversine on the list's lat/lon, in the browser).
+- Header buttons: Refresh this well, Map.
 
-Full detail loads on first open: if `wellsApp/main/wells/{wellId}` does not exist, the page calls `requestWellDetail`, watches `wellsApp/main/requests/{wellId}`, and reloads when the box marks it done (about a minute). Nothing is preloaded.
+Full detail loads on first open: if `wellsApp/main/wells/{wellId}` does not exist, the page calls `requestWellDetail`, watches `wellsApp/main/requests/{wellId}`, and reloads when the box marks it done (about a minute). The box also preloads wells in bulk (`/workspace/inventory-bot/sync/wells/wells_bulk.mjs`: newest wells first, then a daily pass over active wells and wells whose source changed), so most recent wells open instantly. Each preloaded well doc carries `lastSyncedAt` and `sourceHash`.
 
 ## Firestore
 
@@ -30,8 +29,8 @@ One top-level collection, `wellsApp`. Browsers read (rules: `canReadWells`) and 
 
 - `wellsApp/main/meta/index` — `version`, `builtAt`, `lastDailyAt`, `count`, `pages`, `counts`, `bounds` [{first, last}] per page
 - `wellsApp/main/index/{000..}` — `rows` (about 800 per page, sorted by id): id, name, lsd, licence, operator, contractor, rig, status, province, field, formation, spud, released, td, lat, lon, reports, firstReport, lastReport, source
-- `wellsApp/main/meta/aerIndex` — `ids` of wells with an AER summary, `asOf`, `count`
-- `wellsApp/main/aer/{wellId}` — slim AER/Petrinex summary (see AER data above)
+- `wellsApp/main/meta/aerIndex` — `ids` of wells with an AER summary, `asOf`, `count` (not read by the Wells page; left for now)
+- `wellsApp/main/aer/{wellId}` — slim AER/Petrinex summary (not read by the Wells page; left for now)
 - `wellsApp/main/wells/{wellId}` and subcollections `reports` (+ `reports/{id}/inventory`), `products`, `inventory`, `safety`, `notes`, `tracking`, `documents` (pages of PDF links) — the on-demand detail copy
 - `wellsApp/main/requests/{wellId}` — `status` pending | working | done | error, written by `requestWellDetail` and the box
 
