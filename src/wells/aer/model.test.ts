@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cumulative, fromFirst, gaps, monthList, points, statusText, timeline, trend, waterCut, type WellAer } from "./model";
+import { cumulative, fromFirst, gaps, matchLabel, monthList, points, statusText, timeline, trend, waterCut, type WellAer } from "./model";
 
 const aer: WellAer = {
   v: 1, hasData: true, m0: "2025-11", prodThrough: "2026-06", licence: "0510592",
@@ -19,6 +19,20 @@ describe("well AER model", () => {
     expect(trend(fromFirst(pts), "oil")).toBeNull(); // the 3 months before were shut in
     const flat = Array.from({ length: 6 }, (_, i) => ({ m: `2026-0${i + 1}`, oil: i < 3 ? 10 : 20, gas: 0, water: 0, hrs: 700 }));
     expect(trend(flat, "oil")).toBe(100);
+  });
+  it("labels how the well was matched", () => { expect(matchLabel("uwi")).toBe("UWI"); expect(matchLabel("licence")).toBe("licence"); expect(matchLabel("land")).toBe("location (legal land)"); expect(matchLabel(undefined)).toBe("licence"); });
+  it("handles a well AER knows but with no production reported", () => {
+    const np: WellAer = { v: 2, hasData: true, noProduction: true, licence: "0486785", match: "land", m0: "2022-01", prodThrough: "2026-10", tot: { months: 0 },
+      lic: { issued: "2013-05-01", licensee: "CANADIAN NATURAL RESOURCES LIMITED" }, well: { fluid: "CR-BIT", mode: "SUSP", statusDate: "2014-02-01", spud: "2013-06-10", finished: "2013-06-20" },
+      legs: [{ uwi: "AA/03-12-076-08W4/0", fin: "2013-06-20" }] };
+    expect(points(np)).toEqual([]);
+    expect(fromFirst(points(np))).toEqual([]);
+    expect(gaps(points(np), 3)).toEqual([]);
+    const t = timeline(np).map((e) => e.title);
+    expect(t[0]).toBe("Licence issued");
+    expect(t).toContain("Spud");
+    expect(t).not.toContain("Latest volumes");
+    expect(statusText(np.well)).toContain("Crude bitumen");
   });
   it("describes the status in words", () => { expect(statusText(aer.well)).toBe("Crude oil · pumping"); expect(statusText(undefined)).toBe("Status not reported"); });
   it("tells the well story with re-entry and shut-in", () => {

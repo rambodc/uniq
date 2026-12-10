@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import { Activity, BarChart3, CalendarClock, CheckCircle2, Droplet, FileText, Flame, Info, Layers, MapPin, ShieldAlert, Waves, Zap } from "lucide-react";
-import { COLORS, LEG_COLORS, cumulative, dailyRate, dateLabel, fromFirst, gaps, gor, hasVolume, legLabel, monthLabel, num, points, shortMonth, statusText, timeline, titleCase, trend, uptime, waterCut, type Kind, type Leg, type Point, type WellAer } from "./model";
+import { COLORS, LEG_COLORS, cumulative, dailyRate, dateLabel, fromFirst, gaps, gor, hasVolume, legLabel, matchLabel, monthLabel, num, points, shortMonth, statusText, timeline, titleCase, trend, uptime, waterCut, type Kind, type Leg, type Point, type WellAer } from "./model";
 import "./aer.css";
 
 type Mode = "volume" | "rate" | "cum";
@@ -24,13 +24,13 @@ export default function AerTab({ aer }: { aer: WellAer }) {
   const hasProd = total.length > 0;
   return <div className="wa">
     <div className="wa-banner"><span className="wa-src"><i>AER</i>AER &amp; Petrinex data</span>
-      {aer.prodThrough && <span>Production through <b>{monthLabel(aer.prodThrough)}</b></span>}
+      {aer.prodThrough && <span>{aer.noProduction ? "Volumes checked through" : "Production through"} <b>{monthLabel(aer.prodThrough)}</b></span>}
       {aer.builtAt && <span>Updated <b>{dateLabel(aer.builtAt)}</b> · monthly</span>}
-      <span className="wa-pill">Matched by {aer.match === "uwi" ? "UWI" : "licence"} · {aer.uwis?.length || 1} UWI{(aer.uwis?.length || 1) > 1 ? "s" : ""}</span></div>
+      <span className="wa-pill">Matched by {matchLabel(aer.match)} · {aer.uwis?.length || 1} UWI{(aer.uwis?.length || 1) > 1 ? "s" : ""}</span></div>
     {hasProd && last ? <Kpis aer={aer} pts={total} last={last} /> : <Kpis aer={aer} pts={[]} last={null} />}
     <div className="wa-grid2">
       <div className="wa-stack">
-        {hasProd && <ProductionCard aer={aer} legs={prodLegs} leg={leg} setLeg={setLegUwi} narrow={narrow} />}
+        {aer.noProduction ? <NoProductionCard aer={aer} /> : hasProd && <ProductionCard aer={aer} legs={prodLegs} leg={leg} setLeg={setLegUwi} narrow={narrow} />}
         {aer.inj?.vol && <InjectionCard aer={aer} narrow={narrow} />}
       </div>
       <div className="wa-stack"><LicenceCard aer={aer} /><FactsCard aer={aer} /></div>
@@ -62,7 +62,8 @@ function Kpis({ aer, pts, last }: { aer: WellAer; pts: Point[]; last: Point | nu
       <b className="wa-status"><span className="wa-dot" />{status.charAt(0).toUpperCase() + status.slice(1)}</b>
       <span className="wa-sub">{aer.well?.statusDate ? `since ${dateLabel(aer.well.statusDate)} · AER status` : "AER status"}</span>
       {last && up != null && <span className="wa-sub wa-sub2">Up {num(up)}% in {monthLabel(last.m)} ({num(last.hrs)} h)</span>}</div>
-    {last ? <>
+    {aer.noProduction ? <div className="wa-kpi wa-kpi-wide" style={css({ "--c": COLORS.hrs })}><small><Ic c={COLORS.hrs}><Activity size={14} /></Ic>Production</small><b>No production reported yet</b><span className="wa-sub">AER and Petrinex have no volumes for this well since {aer.m0 ? monthLabel(aer.m0) : "Jan 2022"}.</span></div>
+    : last ? <>
       <div className="wa-kpi" style={css({ "--c": COLORS.oil })}><small><Ic c={COLORS.oil}><Droplet size={14} /></Ic>Oil · {monthLabel(last.m)}</small><b>{num(last.oil)}<em>m³</em></b>
         <span className="wa-sub">{num(dailyRate(last.oil, last.m), 1)} m³/d{tOil != null && <> · <span className={tOil < 0 ? "wa-down" : "wa-up"}>{tOil < 0 ? "▼" : "▲"} {num(Math.abs(tOil))}%</span> vs prior 3 mo</>}</span><Spark values={recent.map((p) => p.oil)} c={COLORS.oil} /></div>
       <div className="wa-kpi" style={css({ "--c": COLORS.gas })}><small><Ic c={COLORS.gas}><Flame size={14} /></Ic>Gas · {monthLabel(last.m)}</small><b>{num(last.gas, 1)}<em>e³m³</em></b>
@@ -71,6 +72,12 @@ function Kpis({ aer, pts, last }: { aer: WellAer; pts: Point[]; last: Point | nu
         <span className="wa-sub">Water cut <b>{num(waterCut(last))}%</b> of liquids</span><Spark values={recent.map((p) => p.water)} c={COLORS.water} /></div>
     </> : <div className="wa-kpi wa-kpi-wide" style={css({ "--c": COLORS.inj })}><small><Ic c={COLORS.inj}><Activity size={14} /></Ic>Injection</small><b>{num(aer.tot?.inj)}<em>m³ injected</em></b><span className="wa-sub">No production volumes reported for this well. It reports injection.</span></div>}
   </div>;
+}
+
+function NoProductionCard({ aer }: { aer: WellAer }) {
+  return <section className="wa-card" aria-label="Production"><div className="wa-hd"><h2><Ic c={COLORS.hrs}><BarChart3 size={17} /></Ic>Production</h2></div>
+    <div className="wa-empty"><b>No production reported yet</b>
+      <span className="wa-hint">AER and Petrinex show no oil, gas, water or injection volumes for this well from {aer.m0 ? monthLabel(aer.m0) : "Jan 2022"} to {aer.prodThrough ? monthLabel(aer.prodThrough) : "now"}. That is normal for a new well that is not on production yet, or one that is suspended, abandoned or dry. The licence, status, drilling and other AER details are below. We check again every month.</span></div></section>;
 }
 
 function ProductionCard({ aer, legs, leg, setLeg, narrow }: { aer: WellAer; legs: Leg[]; leg?: Leg; setLeg: (u: string) => void; narrow: boolean }) {
@@ -208,7 +215,7 @@ function LegsCard({ aer, selected, onPick }: { aer: WellAer; selected: string; o
       <div className="wa-legs">{legs.map((l, i) => {
         const pick = l.prod && l.series && prodCount > 1;
         const body = <><span className="wa-legdot" /><span className="wa-mono">{l.uwi}</span><span className="wa-legm"><b>{num(l.td)}</b> m MD{l.tvd ? <span className="wa-hidem"> · TVD {num(l.tvd)}</span> : null}</span>
-          <span className="wa-legst">{l.prod ? <span className="wa-tag" style={css({ "--c": COLORS.oil })}>Producing</span> : <span className="wa-noprod">No production reported (AER reports on main leg)</span>}</span></>;
+          <span className="wa-legst">{l.prod ? <span className="wa-tag" style={css({ "--c": COLORS.oil })}>Producing</span> : <span className="wa-noprod">{aer.noProduction ? "No production reported" : "No production reported (AER reports on main leg)"}</span>}</span></>;
         return pick ? <button type="button" key={l.uwi} className={`wa-leg prod pick${selected === l.uwi ? " on" : ""}`} aria-pressed={selected === l.uwi} style={css({ "--c": LEG_COLORS[i % 8] })} onClick={() => onPick(selected === l.uwi ? "" : l.uwi)}>{body}</button>
           : <div key={l.uwi} className={`wa-leg${l.prod ? " prod" : ""}`} style={css({ "--c": LEG_COLORS[i % 8] })}>{body}</div>;
       })}</div>

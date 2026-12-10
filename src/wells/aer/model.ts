@@ -3,7 +3,7 @@
 export type Series = { oil?: (number | null)[]; gas?: (number | null)[]; water?: (number | null)[]; cond?: (number | null)[]; hrs?: (number | null)[] };
 export type Leg = { uwi: string; td?: number; tvd?: number; fin?: string; status?: string; statusDate?: string; prod?: boolean; bh?: { lat: number; lon: number }; series?: Series };
 export type WellAer = {
-  v: number; hasData: boolean; prov?: string; licence?: string; match?: string; uwis?: string[]; m0?: string; prodThrough?: string; builtAt?: string;
+  v: number; hasData: boolean; noProduction?: boolean; prov?: string; licence?: string; match?: string; uwis?: string[]; m0?: string; prodThrough?: string; builtAt?: string;
   prod?: Series; tot?: { oil?: number; gas?: number; water?: number; months?: number; first?: string; last?: string; peakOil?: number; peakOilM?: string; inj?: number };
   inj?: { vol?: (number | null)[]; hrs?: (number | null)[] };
   lic?: { issued?: string; status?: string; statusDate?: string; licensee?: string; type?: string; substance?: string; class?: string; orient?: string; termFm?: string; projTd?: number; surface?: string; lat?: number; lon?: number };
@@ -12,6 +12,8 @@ export type WellAer = {
   casing?: { detected?: string; type?: string; top?: number; bottom?: number; resolution?: string; resolved?: string; status?: string }[];
   spud?: { contractor?: string; rig?: string; date?: string };
 };
+/** How the box matched the well to AER: exact UWI, licence number, or (when neither worked) the one licence on its legal land. */
+export const matchLabel = (m?: string) => (m === "uwi" ? "UWI" : m === "land" ? "location (legal land)" : "licence");
 export type Kind = "oil" | "gas" | "water";
 export const COLORS = { oil: "#1ce7be", gas: "#f5b942", water: "#5cb3ff", hrs: "#a78bfa", inj: "#38bdf8", bad: "#ff7a59" } as const;
 export const LEG_COLORS = ["#1ce7be", "#f472b6", "#a78bfa", "#f5b942", "#5cb3ff", "#a3e635", "#ff7a59", "#2dd4bf"];

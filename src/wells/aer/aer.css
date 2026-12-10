@@ -75,6 +75,8 @@
 .wa-legdot{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 25%,transparent)}
 .wa-legm{color:var(--portal-muted);white-space:nowrap}.wa-legm b{color:var(--portal-text)}
 .wa-legst{text-align:right}
+.wa-empty{display:grid;gap:6px;padding:16px;border:1px dashed var(--portal-line);border-radius:14px;background:var(--portal-input);font-size:14px}
+.wa-empty b{font-size:16px}
 .wa-noprod{color:var(--portal-muted);font-size:11.5px;line-height:1.3}
 .wa-leg.prod{border-color:color-mix(in srgb,#1ce7be 55%,transparent);background:color-mix(in srgb,#1ce7be 8%,var(--portal-panel-solid))}
 .wa-leg.pick{cursor:pointer}.wa-leg.pick.on{box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 40%,transparent);border-color:var(--c)}
