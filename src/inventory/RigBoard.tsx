@@ -33,7 +33,7 @@ export default function RigBoard() {
   const needle = query.trim().toLowerCase();
   const rigs = useMemo(() => (board?.rigs || []).filter((rig) => !needle || haystack(rig).includes(needle)), [board, needle]);
   const loose = useMemo(() => (board?.loose || []).filter((row) => !needle || `${row.number} ${row.summary}`.toLowerCase().includes(needle)), [board, needle]);
-  const since = board?.since ? new Date(`${board.since}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Oct 1";
+  const since = board?.since ? new Date(`${board.since}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "Oct 1";
 
   return <InventoryFrame title="Inventory Bot" eyebrow="Xpress">
     <InventoryTabs />

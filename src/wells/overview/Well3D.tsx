@@ -4,7 +4,7 @@ import { INTERMEDIATE_COLOR, SURFACE_COLOR, exaggerate, mudColor, pointAt, type 
 export type View3D = { visible: boolean[]; exag: number; colorBy: "legs" | "mud"; casing: boolean; progress: boolean };
 type Label = { x: number; y: number; z: number; text: string; color: string; below?: boolean };
 const fmt = (n: number) => Math.round(n).toLocaleString("en-CA");
-const shortDay = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+const shortDay = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
 /** Mud weight colour scale, blue (light) → teal → amber → coral (heavy), over this well's own range. */
 
 /** three.js wellbore. three is imported on first use, so it stays out of the main bundle. */

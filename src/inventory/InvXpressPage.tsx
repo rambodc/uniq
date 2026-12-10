@@ -37,7 +37,7 @@ function longDay(value: string) {
 
 function shortDay(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}/.test(value || "")) return "";
-  return new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 export function InventoryTabs() {

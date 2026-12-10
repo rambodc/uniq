@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObjec
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, Copy, Crosshair, Minus, Navigation, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, Copy, Crosshair, Layers, Minus, Navigation, Plus, Search, X } from "lucide-react";
 import WellIcon from "../../auth/WellIcon";
 import { ThemeToggle, usePortalTheme } from "../../auth/Theme";
 import { useAuth } from "../../auth/AuthContext";
@@ -71,8 +71,12 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   // ---- state: URL + sessionStorage (see ./state). Restored exactly on Close; old list links land on the closest tab.
   const [st, setSt] = useState<HomeState>(() => initialState(search));
   const [seenSearch, setSeenSearch] = useState(search);
+  // "Show on the Wells map" links carry ?focus=1: centre + zoom on the picked well and open its on-map card once the map is ready
+  const [focusWant, setFocusWant] = useState(() => (new URLSearchParams(search).get("focus") ? fromSearch(search)?.sel || "" : ""));
   if (active && search !== seenSearch) {
     setSeenSearch(search);
+    const f = new URLSearchParams(search).get("focus");
+    if (f) setFocusWant(fromSearch(search)?.sel || "");
     const fromUrl = fromSearch(search);
     if (fromUrl && !sameFilters(fromUrl, st)) setSt((cur) => ({ ...cur, ...fromUrl, c: cur.c, z: cur.z }));
   }
@@ -81,7 +85,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   if (st.q !== draftFor) { setDraftFor(st.q); setDraft(st.q); }
   const [results, setResults] = useState(false);
   const [moreRecent, setMoreRecent] = useState(false);
-  const [mobileFilters, setMobileFilters] = useState(false);
+  const [optsOpen, setOptsOpen] = useState(false); // phone: the round options chip expands the map controls
 
   const [cached] = useState(cachedIndex);
   const [rows, setRows] = useState<WellRow[] | null>(cached?.rows ?? null);
@@ -155,6 +159,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       else if (row && ((c.op && row.operator !== c.op) || (c.ctr && row.contractor !== c.ctr && row.rig !== c.ctr) || !matches(row, c.q))) { next.op = ""; next.ctr = ""; next.q = ""; }
       return next;
     });
+    if (narrow()) setCallout(id); // phone: the card sits on the map above the pin
     const p = row ? placeOf(row) : null; const m = mapRef.current;
     if (p && m && (fly || m.getZoom() < 10 || !m.getBounds().contains([p.lon, p.lat]))) m.flyTo({ center: [p.lon, p.lat], zoom: Math.max(m.getZoom(), 13), speed: 1.6 });
   };
@@ -188,6 +193,15 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
 
   const pickRef = useRef(pick);
   useEffect(() => { pickRef.current = pick; });
+  useEffect(() => {
+    if (!focusWant || !active || !ready || !rows) return;
+    const t = setTimeout(() => {
+      const row = byId.get(focusWant); const p = row ? placeOf(row) : null; const m = mapRef.current;
+      if (p && m) { m.jumpTo({ center: [p.lon, p.lat], zoom: 14 }); setCallout(focusWant); }
+      setFocusWant("");
+    }, 0);
+    return () => clearTimeout(t);
+  }, [focusWant, active, ready, rows, byId]);
 
   // ---- the map (made once; the component is kept mounted while a well is open)
   useEffect(() => {
@@ -451,7 +465,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     return <section className="wh-recent" aria-label="Recently viewed">{head}<ul className="wh-rbox">
       {recentRows.slice(0, n).map(({ x, r }) => <li key={x.id}><button type="button" className={`wh-rrow${x.id === st.sel ? " on" : ""}`} onClick={() => pick(x.id, true)}>
         <i className="wh-dot" style={{ color: STATUS_COLORS[statusKey(r.status)] }} />
-        <span className="wh-rm"><strong>{r.name}</strong><small>{r.operator || "—"}{r.rig ? ` · Rig ${r.rig}` : ""}</small><em>{r.lastReport ? `Report ${dayLabel(r.lastReport).replace(/, \d{4}$/, "")}` : "No reports yet"}{r.td ? <span>{r.td.toLocaleString("en-CA")} m TD</span> : null}</em></span>
+        <span className="wh-rm"><strong>{r.name}</strong><small>{r.operator || "—"}{r.rig ? ` · Rig ${r.rig}` : ""}</small><em>{r.lastReport ? `Report ${dayLabel(r.lastReport)}` : "No reports yet"}{r.td ? <span>{r.td.toLocaleString("en-CA")} m TD</span> : null}</em></span>
         <span className="wh-rr"><LegThumb legs={geo?.get(r.id) || null} color={STATUS_COLORS[statusKey(r.status)]} /><time>{x.opened && <ArrowUpRight size={12} aria-label="Opened" />}{agoLabel(x.at)}</time></span>
       </button></li>)}
       {recentRows.length > max && <li><button type="button" className="wh-rmore" onClick={() => setMoreRecent(!moreRecent)}>{moreRecent ? "Show fewer" : `Show ${recentRows.length - max} more`}</button></li>}
@@ -495,8 +509,10 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const card = (compact: boolean) => selRow ? <WellCard row={selRow} pos={selected} legs={selLegs} geoLoaded={!!geo} pad={padMates} compact={compact}
     onBack={() => update({ sel: "" })} onPick={(id) => pick(id, true)} onFit={fitLegs} onOpen={() => openWell(selRow.id)} /> : null;
 
-  const mapBox = <section className="wh-mapwrap" aria-label="Wells map">
+  const mapBox = <section className={`wh-mapwrap${optsOpen ? " opts" : ""}`} aria-label="Wells map">
     <div className="wh-map" ref={box} />
+    <Link className="wh-fback" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={20} aria-hidden="true" /></Link>
+    <button type="button" className={`wh-opt${optsOpen ? " on" : ""}`} aria-label={optsOpen ? "Hide map options" : "Map options"} aria-expanded={optsOpen} onClick={() => setOptsOpen(!optsOpen)}>{optsOpen ? <X size={20} aria-hidden="true" /> : <Layers size={20} aria-hidden="true" />}</button>
     {failed && <p className="wh-fail">The map could not start in this browser.</p>}
     <div className="wh-tl">
       <span className="wh-count wh-glass"><i className="wh-live" /><b>{inView.length.toLocaleString()}</b><span className="wh-inview">in view</span><span className="wh-sep" /><span className="wh-seglbl">{segLabel}</span></span>
@@ -532,20 +548,15 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
         </>}
       </div>
     </aside>
-    <header className="wh-mhead">
-      <Link className="wh-back icon" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={18} aria-hidden="true" /></Link>
-      {searchBox("wh-qm", "Search name, UWI, rig…")}
-      <button type="button" className={`wh-ibtn${mobileFilters || st.op || st.ctr ? " on" : ""}`} aria-label="Filters" aria-expanded={mobileFilters} onClick={() => setMobileFilters(!mobileFilters)}><SlidersHorizontal size={18} />{(st.op ? 1 : 0) + (st.ctr ? 1 : 0) > 0 && <em>{(st.op ? 1 : 0) + (st.ctr ? 1 : 0)}</em>}</button>
-    </header>
-    <div className="wh-mtabs">{tabs}</div>
-    {mobileFilters && <div className="wh-mfilters"><div className="wh-filters">{selects}</div>{chips}</div>}
-    <div className="wh-mres">{resultList(4)}</div>
     {mapBox}
-    <section className="wh-mbottom" aria-label={selRow ? "Picked well" : "Wells summary"}>
-      {selRow ? <>{recentBlock(true, 3)}{card(true)}</> : <>
-        <div className="wh-mini"><span><b>{inView.length.toLocaleString()}</b> wells in view</span><span>·</span><span>{shown.length.toLocaleString()} {st.seg === "all" ? "total" : segLabel.toLowerCase()}</span>{unplaced > 0 && <span className="wh-mini-muted">· {unplaced} not placed</span>}</div>
-        {recentBlock(false, 3)}
-      </>}
+    <section className="wh-mbottom" aria-label="Search and filters">
+      <i className="wh-grab" aria-hidden="true" />
+      {searchBox("wh-qm", "Search name, UWI, operator or rig…")}
+      {resultList(4)}
+      <div className="wh-mtabs">{tabs}</div>
+      {recentBlock(true, 3)}
+      <div className="wh-mfilt">{selects}<span className="wh-mview"><b>{inView.length.toLocaleString()}</b> in view</span></div>
+      {chips}
     </section>
   </div>;
 }
@@ -573,7 +584,7 @@ function WellCard({ row, pos, legs, geoLoaded, pad, compact, onBack, onPick, onF
   </div>;
   const top = <div className="wh-card-top"><button type="button" className="wh-linkback" onClick={onBack}><ChevronLeft size={16} aria-hidden="true" /> All wells</button>{pill}</div>;
   if (compact) return <div className="wh-card compact">{top}<h2 className="wh-wname">{row.name}</h2><p className="wh-uwi">{row.lsd || "No UWI"}{row.operator ? ` · ${row.operator}` : ""}</p>{acts}
-    <div className="wh-facts three"><div><small>Rig</small><b>{row.rig ? `Rig ${row.rig}` : "—"}</b></div><div><small>Last report</small><b>{row.lastReport ? dayLabel(row.lastReport).replace(/, \d{4}$/, "") : "—"}</b></div><div><small>TD</small><b>{row.td ? `${row.td.toLocaleString("en-CA")} m` : "—"}</b></div></div>
+    <div className="wh-facts three"><div><small>Rig</small><b>{row.rig ? `Rig ${row.rig}` : "—"}</b></div><div><small>Last report</small><b>{row.lastReport ? dayLabel(row.lastReport) : "—"}</b></div><div><small>TD</small><b>{row.td ? `${row.td.toLocaleString("en-CA")} m` : "—"}</b></div></div>
     {legs.length > 0 && <div className="wh-mlegs">{legs.slice(0, 5).map((l) => <span key={l.i}><i style={{ background: legColor(l.i) }} />Leg {l.i + 1}{l.md ? <em>{l.md.toLocaleString("en-CA")} m</em> : null}</span>)}{legs.length > 5 && <span>+{legs.length - 5}</span>}</div>}
   </div>;
   return <div className="wh-card">{top}<h2 className="wh-wname">{row.name}</h2><p className="wh-uwi">{row.lsd || "No UWI recorded"}{row.licence ? ` · Licence ${row.licence}` : ""}</p>{acts}
@@ -582,7 +593,7 @@ function WellCard({ row, pos, legs, geoLoaded, pad, compact, onBack, onPick, onF
       <div><small>Contractor · rig</small><b>{row.contractor || "—"}{row.rig ? ` · ${row.rig}` : ""}</b></div>
       <div><small>Spud → release</small><b>{row.spud ? dayLabel(row.spud) : "—"} → {row.released ? dayLabel(row.released) : "—"}</b></div>
       <div><small>Formation · field</small><b>{[row.formation, row.field].filter(Boolean).join(" · ") || "—"}</b></div>
-      <div><small>Daily reports</small><b>{row.reports}{row.lastReport ? ` · last ${dayLabel(row.lastReport).replace(/, \d{4}$/, "")}` : ""}</b></div>
+      <div><small>Daily reports</small><b>{row.reports}{row.lastReport ? ` · last ${dayLabel(row.lastReport)}` : ""}</b></div>
       <div><small>Surface location</small><b className="wh-mono">{pos ? `${pos.lat.toFixed(4)}, ${pos.lon.toFixed(4)}` : "No usable coordinates"}</b></div>
     </div>
     {legs.length > 0 ? <div className="wh-legs"><div className="wh-h"><span>{legs.length} wellbore leg{legs.length === 1 ? "" : "s"}</span><button type="button" onClick={onFit}>Fit legs</button></div>
@@ -633,7 +644,7 @@ function MapCallout({ map, pos, row, legs, geoLoaded, onOpenTab, onClose, onFit 
         const addLine = (pts: [number, number][]) => { for (let i = 1; i < pts.length; i++) segs.push({ a: m.project(pts[i - 1]), b: m.project(pts[i]) }); };
         for (const l of legsRef.current) addLine(l.pts.map((pt) => toLngLat(lat, lon, pt)));
         for (const f of m.queryRenderedFeatures({ layers: ["legs"] })) { const g = f.geometry; if (g.type === "LineString") addLine(g.coordinates as [number, number][]); else if (g.type === "MultiLineString") for (const line of g.coordinates) addLine(line as [number, number][]); }
-        const obstacles: Box[] = [".wh-tl > *", ".wh-tr > *", ".wh-hint"].flatMap((sel) => { const e = c.parentElement?.querySelector(sel); if (!e) return []; const r = e.getBoundingClientRect(); const o = c.getBoundingClientRect(); return [{ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }]; });
+        const obstacles: Box[] = [".wh-tl > *", ".wh-tr > *", ".wh-hint", ".wh-fback", ".wh-opt"].flatMap((sel) => { const e = c.parentElement?.querySelector(sel); if (!e) return []; const r = e.getBoundingClientRect(); const o = c.getBoundingClientRect(); return [{ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }]; });
         const pinTop = 46, pinHalf = 15, gap = 12, edge = 8;
         let best: CallSide = "top", bestScore = Infinity; let bx = 0, by = 0;
         CALL_SIDES.forEach((sd, rank) => {
@@ -704,7 +715,7 @@ function MapCallout({ map, pos, row, legs, geoLoaded, onOpenTab, onClose, onFit 
   useEffect(() => { replaceRef.current?.(); }, [legs]);
 
   const s = statusKey(row.status);
-  const day = (v: string) => dayLabel(v).replace(/, \d{4}$/, "");
+  const day = (v: string) => dayLabel(v);
   const dates = row.spud || row.released
     ? `${row.spud ? day(row.spud) : "—"} → ${row.released ? day(row.released) : "—"}`
     : row.lastReport ? `Last report ${day(row.lastReport)}` : "No reports yet";

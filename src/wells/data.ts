@@ -131,7 +131,7 @@ export function whenLabel(value?: string) {
   if (!value) return "";
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return parsed.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 /** Great-circle distance in km. */
 export function km(a: { lat: number; lon: number }, b: { lat: number; lon: number }) {

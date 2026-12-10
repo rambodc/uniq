@@ -31,7 +31,7 @@ export function agoLabel(at: number, now = Date.now()) {
   if (m < 1440) return `${Math.round(m / 60)} h ago`;
   if (m < 2880) return "Yesterday";
   if (m < 60 * 24 * 30) return `${Math.round(m / 1440)} days ago`;
-  return new Date(at).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+  return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 const lsKey = (uid: string) => `uniqenergy-wells-recent:${uid}`;
