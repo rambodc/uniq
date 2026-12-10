@@ -395,16 +395,28 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     if (!active || !narrow()) return;
     const root = document.documentElement; root.classList.add("wh-lock");
     const vv = window.visualViewport;
-    const upd = () => {
-      const h = vv ? vv.height : window.innerHeight;
-      const top = vv ? vv.offsetTop : 0;
-      const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
-      setVp((p) => (p.h === h && p.kb === kb && p.top === top ? p : { h, kb, top }));
+    // Layout height is stable (the page is fixed); only the keyboard overlap changes. Updates are coalesced into one rAF
+    // and written straight to CSS variables, so React never re-renders mid keyboard animation and the sheet moves in one motion.
+    let layoutH = window.innerHeight;
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
       if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+      const ih = window.innerHeight;
+      if (ih > layoutH || (!vv && ih !== layoutH)) layoutH = ih;
+      const kb = vv ? Math.max(0, Math.round(ih - vv.height - vv.offsetTop)) : 0;
+      const top = vv ? Math.round(vv.offsetTop) : 0;
+      root.style.setProperty("--wh-kb", `${kb}px`);
+      root.classList.toggle("wh-kb", kb > 0);
+      root.style.setProperty("--wh-vt", `${top}px`);
+      root.style.setProperty("--wh-safe", kb ? "0px" : "env(safe-area-inset-bottom)");
+      setVp((p) => (p.h === layoutH ? p : { h: layoutH, kb: 0, top: 0 }));
     };
-    const raf = requestAnimationFrame(upd);
-    vv?.addEventListener("resize", upd); vv?.addEventListener("scroll", upd); window.addEventListener("scroll", upd); window.addEventListener("orientationchange", upd);
-    return () => { cancelAnimationFrame(raf); root.classList.remove("wh-lock"); vv?.removeEventListener("resize", upd); vv?.removeEventListener("scroll", upd); window.removeEventListener("scroll", upd); window.removeEventListener("orientationchange", upd); };
+    const onOrient = () => { layoutH = window.innerHeight; upd(); };
+    const upd = () => { if (!frame) frame = requestAnimationFrame(apply); };
+    upd();
+    vv?.addEventListener("resize", upd); vv?.addEventListener("scroll", upd); window.addEventListener("scroll", upd); window.addEventListener("orientationchange", onOrient);
+    return () => { cancelAnimationFrame(frame); root.classList.remove("wh-lock", "wh-kb"); root.style.removeProperty("--wh-kb"); root.style.removeProperty("--wh-vt"); root.style.removeProperty("--wh-safe"); vv?.removeEventListener("resize", upd); vv?.removeEventListener("scroll", upd); window.removeEventListener("scroll", upd); window.removeEventListener("orientationchange", onOrient); };
   }, [active]);
   // cluster bubbles + labels (DOM markers)
   useEffect(() => {
@@ -514,8 +526,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const HEAD_PX = 84;
   const sheetH = Math.round(vp.h * 0.92);
   const visFor = (sn: Snap) => (sn === "hidden" ? 34 : sn === "peek" ? HEAD_PX : sn === "half" ? Math.round(vp.h * 0.5) : sheetH);
-  const tfOff = (off: number, kb: number) => `translate3d(0,calc(${off - kb}px - ${kb ? "0px" : "env(safe-area-inset-bottom)"}),0)`;
-  const tfFor = (sn: Snap, h: number, kb: number) => { const hh = Math.round(h * 0.92); const vis = sn === "hidden" ? 34 : sn === "peek" ? HEAD_PX : sn === "half" ? Math.round(h * 0.5) : hh; return tfOff(hh - vis, kb); };
+  const offFor = (sn: Snap, h: number) => { const hh = Math.round(h * 0.92); const vis = sn === "hidden" ? 34 : sn === "peek" ? HEAD_PX : sn === "half" ? Math.round(h * 0.5) : hh; return hh - vis; };
   const sheetOff = sheetH - visFor(snap);
   const drag = useRef<{ y: number; off: number; last: number; t: number; v: number; id: number; grab: boolean; moved: number } | null>(null);
   useEffect(() => { geomRef.current = { h: vp.h, kb: vp.kb }; snapRef.current = snap; });
@@ -530,7 +541,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const g = geomRef.current; const hh = Math.round(g.h * 0.92);
     const now = performance.now(); const dt = Math.max(1, now - d.t); d.v = (e.clientY - d.last) / dt; d.moved = Math.max(d.moved, Math.abs(e.clientY - d.y)); d.last = e.clientY; d.t = now;
     const off = Math.min(hh - 34, Math.max(0, d.off + (e.clientY - d.y)));
-    el.style.transform = tfOff(off, g.kb); el.dataset.off = String(off);
+    el.style.setProperty("--wh-off", `${off}px`); el.dataset.off = String(off);
   };
   const onSheetUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current; const el = sheetRef.current; drag.current = null; setDragging2(false);
@@ -542,13 +553,14 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const vis = hh - (off + d.v * 180); // project the fling a little
     const pts: [Snap, number][] = [["hidden", 34], ["peek", HEAD_PX], ["half", Math.round(g.h * 0.5)], ["full", hh]];
     const next = pts.reduce((b, c) => (Math.abs(c[1] - vis) < Math.abs(b[1] - vis) ? c : b))[0];
-    el.style.transform = tfFor(next, g.h, g.kb); delete el.dataset.off; setSnap(next);
+    el.style.setProperty("--wh-off", `${offFor(next, g.h)}px`); delete el.dataset.off; setSnap(next);
   };
   const raiseSheet = () => setSnap((c) => (c === "full" ? c : "half"));
   const searchBox = (id: string, placeholder: string) => <label className={`wh-search${draft ? " on" : ""}`} htmlFor={id}>
     <Search size={18} aria-hidden="true" />
     <input id={id} ref={id === "wh-q" ? searchRef : undefined} type="search" autoComplete="off" aria-label="Search wells" placeholder={placeholder} value={draft}
       onChange={(e) => { setDraft(e.target.value); setResults(true); }}
+      onPointerDown={(e) => { if (id === "wh-qm" && document.activeElement !== e.currentTarget) { e.preventDefault(); e.currentTarget.focus({ preventScroll: true }); } }}
       onFocus={() => { if (draft) setResults(true); if (id === "wh-qm") raiseSheet(); }}
       onKeyDown={(e) => { if (e.key === "Enter") { setResults(false); fitPending.current = true; setSt((c) => ({ ...c, q: draft, sel: "" })); } if (e.key === "Escape") { setDraft(""); setResults(false); update({ q: "" }, true); } }} />
     {draft ? <button type="button" className="wh-clr" aria-label="Clear search" onClick={() => { setDraft(""); setResults(false); update({ q: "" }, true); }}><X size={14} /></button> : <span className="wh-kbd" aria-hidden="true">/</span>}
@@ -640,7 +652,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     {calloutRow && callPos && <MapCallout map={mapRef} pos={callPos} row={calloutRow} legs={calloutLegs} geoLoaded={!!geo} onOpenTab={(tab) => openWell(calloutRow.id, tab)} onClose={() => setCallout("")} onFit={fitLegs} />}
   </section>;
 
-  return <div className={`wh${dragging ? " dragging" : ""}`} data-active={active ? "1" : "0"} style={{ "--wh-sidew": `${sideW}px`, "--wh-vt": `${vp.top}px` } as CSSProperties}>
+  return <div className={`wh${dragging ? " dragging" : ""}`} data-active={active ? "1" : "0"} style={{ "--wh-sidew": `${sideW}px` } as CSSProperties}>
     <aside className="wh-side" aria-label="Wells">
       <button type="button" className="wh-handle" aria-label="Resize panel (drag, or double-click to reset)"
         title="Drag to widen the panel · double-click to reset" onPointerDown={onHandleDown} onDoubleClick={resetSide} onKeyDown={onHandleKey}><i /></button>
@@ -663,7 +675,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     </aside>
     {mapBox}
     <section ref={sheetRef} className={`wh-sheet${dragging2 ? " drag" : ""}`} aria-label="Search and filters" data-snap={snap}
-      style={{ height: sheetH, transform: tfFor(snap, vp.h, vp.kb) }}>
+      style={{ height: sheetH, "--wh-off": `${offFor(snap, vp.h)}px` } as CSSProperties}>
       <div className="wh-sheet-head" onPointerDown={onSheetDown} onPointerMove={onSheetMove} onPointerUp={onSheetUp} onPointerCancel={onSheetUp}>
         <div className="wh-grab" role="presentation"><i /></div>
         {searchBox("wh-qm", "Search name, UWI, operator or rig…")}

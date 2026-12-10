@@ -226,11 +226,14 @@
   .wh-hint{bottom:calc(104px + env(safe-area-inset-bottom));font-size:12px}
   .wh-selpin{pointer-events:auto;cursor:pointer}.wh-selpin::after{content:"";position:absolute;inset:-8px}
   /* the bottom sheet: moved with transform only; the map runs underneath it */
-  .wh-sheet{display:flex;flex-direction:column;position:absolute;left:0;right:0;bottom:0;z-index:8;background:var(--wh-panel);border-radius:22px 22px 0 0;overflow:hidden;box-shadow:0 -6px 24px rgba(0,0,0,.26);border:0;will-change:transform;transition:transform .3s cubic-bezier(.22,.8,.3,1);contain:layout paint;-webkit-transform:translateZ(0)}
+  .wh-sheet{display:flex;flex-direction:column;position:absolute;left:0;right:0;bottom:0;z-index:8;background:var(--wh-panel);border-radius:22px 22px 0 0;overflow:hidden;box-shadow:0 -6px 24px rgba(0,0,0,.26);border:0;will-change:transform;transform:translate3d(0,calc(var(--wh-off,0px) - var(--wh-kb,0px) - var(--wh-safe,env(safe-area-inset-bottom))),0);transition:transform .3s cubic-bezier(.22,.8,.3,1);contain:layout paint;}
   .wh-sheet.drag{transition:none}
   .wh-sheet-head{flex:none;padding:0 16px 12px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
-  .wh-grab{display:grid;place-items:center;height:26px;margin:0 -16px;cursor:grab}
-  .wh-grab i{display:block;width:40px;height:5px;border-radius:99px;background:var(--wh-line2)}
+  .wh-grab{display:grid;place-items:center;height:32px;margin:0 -16px;cursor:grab}
+  .wh-grab i{display:block;width:52px;height:6px;border-radius:99px;background:rgba(214,236,242,.62);box-shadow:0 0 0 1px rgba(0,0,0,.18);animation:wh-nudge 1.1s ease-in-out .6s 2}
+  .portal-root[data-theme=light] .wh-grab i{background:rgba(6,32,43,.5);box-shadow:none}
+  @keyframes wh-nudge{0%,100%{transform:translateY(0)}35%{transform:translateY(-4px)}70%{transform:translateY(2px)}}
+  @media (prefers-reduced-motion:reduce){.wh-grab i{animation:none}}
   .wh-sheet .wh-search{height:46px}
   .wh-sheet .wh-search input{font-size:16px}
   .wh-sheet .wh-kbd{display:none}
@@ -356,3 +359,5 @@
 }
 
 .wh-selpin{pointer-events:auto;cursor:pointer}.wh-selpin::after{content:"";position:absolute;inset:-8px}
+/* while the keyboard is up the sheet tracks visualViewport directly: no transition to lag or fight it */
+html.wh-kb .wh-sheet{transition:none}
