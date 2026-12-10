@@ -143,6 +143,7 @@ test("Wells users read the list, detail, AER summaries and requests, never the o
     await setDoc(doc(db, "users/ann"), record);
     await setDoc(doc(db, "users/other"), { ...record, email: "other@uniqenergy.com", miniApps: ["contact"] });
     await setDoc(doc(db, "wellsApp/main/meta/index"), { version: "1" });
+    await setDoc(doc(db, "wellsApp/main/meta/prices"), { items: [] });
     await setDoc(doc(db, "wellsApp/main/meta/olderWells"), { wells: [] });
     await setDoc(doc(db, "wellsApp/main/index/000"), { rows: [] });
     await setDoc(doc(db, "wellsApp/main/wells/w1"), { name: "W1" });
@@ -157,7 +158,7 @@ test("Wells users read the list, detail, AER summaries and requests, never the o
   });
   const ann = environment.authenticatedContext("ann", { email: "ann@uniqenergy.com", email_verified: true }).firestore();
   const other = environment.authenticatedContext("other", { email: "other@uniqenergy.com", email_verified: true }).firestore();
-  for (const path of ["wellsApp/main/meta/index", "wellsApp/main/index/000", "wellsApp/main/wells/w1", "wellsApp/main/wells/w1/reports/r1", "wellsApp/main/wells/w1__part2", "wellsApp/main/requests/w1", "wellsApp/main/geo/000"]) {
+  for (const path of ["wellsApp/main/meta/index", "wellsApp/main/meta/prices", "wellsApp/main/index/000", "wellsApp/main/wells/w1", "wellsApp/main/wells/w1/reports/r1", "wellsApp/main/wells/w1__part2", "wellsApp/main/requests/w1", "wellsApp/main/geo/000"]) {
     await assertSucceeds(getDoc(doc(ann, path)));
     await assertFails(getDoc(doc(other, path)));
   }

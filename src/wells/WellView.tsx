@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, NavLink, useParams } from "react-router-dom";
-import { Files, FileText, Image, RefreshCw, Sparkles, Ticket } from "lucide-react";
+import { NavLink, useParams } from "react-router-dom";
+import { BadgeCheck, CircleDot, Files, FileText, Image, MapPin, PauseCircle, RefreshCw, Sparkles, Ticket } from "lucide-react";
+import { AppIcon } from "../auth/AppIcon";
+import { ICONS, miniAppById } from "../auth/miniApps";
+import NearbyTab from "./tabs/NearbyTab";
+import ProductsTab from "./tabs/ProductsTab";
+import InventoryTab from "./tabs/InventoryTab";
+import { useTabsData } from "./tabs/useTabs";
+import type { Price } from "./tabs/model";
+import { STATUS_COLORS, statusKey } from "./geo";
+import "./tabs/tabs.css";
 import { messageOf, requestWellDetail } from "../core/api";
-import { asList, dayLabel, grouped, loadGroup, loadIndex, loadWell, loadWellAer, nearestOurs, prettyEmail, watchRequest, whenLabel, type DetailRequest, type DocMap, type WellRow } from "./data";
-import { StatusPill, WellTempPage } from "./chrome";
+import { asList, dayLabel, grouped, loadGroup, loadPrices, loadIndex, loadWell, loadWellAer, prettyEmail, watchRequest, whenLabel, type DetailRequest, type DocMap, type WellRow } from "./data";
+import { WellTempPage } from "./chrome";
 import { touchRecent } from "./recent/recent";
 import { readWellsListState, saveWellsListState, type DocsType } from "./listState";
 import { useAuth } from "../auth/AuthContext";
@@ -82,21 +91,29 @@ export default function WellView() {
 
   if (rows && !row && well === null) return <WellTempPage title="Well"><p className="portal-empty">That well is not in the Wells index.</p></WellTempPage>;
   const name = row?.name || String(well?.name || "Well");
-  return <WellTempPage title={name} status={row?.status}>
-    <p className="wx-sub">{row && <StatusPill status={row.status} />} {[row?.lsd, (row?.licence || well?.license) ? `Licence ${row?.licence || well?.license}` : "", row?.operator, [row?.contractor, row?.rig && `Rig ${row.rig}`].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}{version ? ` · details synced ${whenLabel(version)}` : ""} <button className={`wx-refresh${busy ? " busy" : ""}`} type="button" onClick={refresh} disabled={busy} aria-busy={busy} aria-label={busy ? "Refreshing this well…" : "Refresh this well"} title={busy ? "Refreshing this well…" : "Refresh this well"}><RefreshCw size={15} aria-hidden="true" /></button></p>
+  const sk = statusKey(row?.status || "");
+  const pill = { active: { label: "Active", Icon: CircleDot }, paused: { label: "Paused", Icon: PauseCircle }, completed: { label: /reviewed/i.test(row?.status || "") ? "Completed · reviewed" : "Completed", Icon: BadgeCheck }, other: { label: row?.status || "—", Icon: CircleDot } }[sk];
+  const place = [row?.lsd, row?.field && `${row.field} field`, row?.province].filter(Boolean).join(" · ");
+  const WellsIcon = ICONS[miniAppById("wells").icon];
+  const head = <header className="wt-head">
+    <AppIcon icon={WellsIcon} />
+    <div className="wt-id"><h1>{name}</h1>{place && <p className="wt-loc"><MapPin size={14} aria-hidden="true" />{place}</p>}</div>
+    {row && <span className="wt-status" style={{ "--c": STATUS_COLORS[sk] } as React.CSSProperties}><pill.Icon size={15} aria-hidden="true" />{pill.label}</span>}
+  </header>;
+  return <WellTempPage title={name} status={row?.status} head={head}>
     {askError && <p className="portal-empty" role="alert">{askError}</p>}
     {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
-    <nav className="wx-tabs" aria-label="Well sections">
+    <nav className="wx-tabs wt-tabs" aria-label="Well sections">
       {tabs.map((item) => <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
     </nav>
     {current === "overview" && <TopRow id={id} row={row} well={well} model={model} />}
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>
-      {current === "overview" && (well ? <OverviewBody id={id} well={well} model={model}><div className="wo-s12 wo-props"><Properties well={well} /></div></OverviewBody> : <DetailWaiting well={well} request={request} />)}
+      {current === "overview" && (well ? <OverviewBody id={id} well={well} model={model}><div className="wo-s12 wo-props"><Properties well={well} onRefresh={refresh} busy={busy} /></div></OverviewBody> : <DetailWaiting well={well} request={request} />)}
       {current === "reports" && <ReportsTab id={id} version={version} />}
       {current === "aer" && (aerDoc ? <AerTab aer={aerDoc} /> : <p className="wx-note">{aer?.id === id ? "No AER production or injection data for this well." : "Loading AER data…"}</p>)}
-      {current === "nearby" && <Nearby rows={rows || []} row={row} />}
-      {current === "products" && <Products id={id} version={version} />}
-      {current === "inventory" && <Inventory id={id} version={version} />}
+      {current === "nearby" && <NearbyTab rows={rows || []} row={row} />}
+      {current === "products" && <ProductsPane id={id} version={version} />}
+      {current === "inventory" && <InventoryPane id={id} version={version} td={Number(well?.totalDepth) || row?.td || null} />}
       {current === "safety" && <Safety id={id} version={version} />}
       {current === "notes" && <Notes id={id} version={version} />}
       {current === "volumes" && <Volumes id={id} version={version} />}
@@ -105,6 +122,21 @@ export default function WellView() {
   </WellTempPage>;
 }
 
+function ProductsPane({ id, version }: { id: string; version: string }) {
+  const data = useTabsData(id, version);
+  return data ? <ProductsTab data={data} /> : <p className="wx-note">Loading products…</p>;
+}
+/** Current list prices for the Cost & pricing section; [] (and its "no pricing data yet" note) when the box has not copied them. */
+function usePrices(): Price[] | null {
+  const [list, setList] = useState<Price[] | null>(null);
+  useEffect(() => { let active = true; loadPrices().then((l) => { if (active) setList(l); }).catch(() => { if (active) setList([]); }); return () => { active = false; }; }, []);
+  return list;
+}
+function InventoryPane({ id, version, td }: { id: string; version: string; td: number | null }) {
+  const data = useTabsData(id, version);
+  const prices = usePrices();
+  return data ? <InventoryTab data={data} prices={prices} td={td} /> : <p className="wx-note">Loading inventory…</p>;
+}
 function DetailWaiting({ well, request }: { well: Well | null | undefined; request: DetailRequest | null }) {
   if (well === undefined) return <p className="wx-note">Loading well…</p>;
   if (request?.status === "error") return <section className="wx-card"><h2>Details not loaded</h2><p className="wx-note">The mud man app copy failed. Use Refresh this well to try again.</p></section>;
@@ -116,12 +148,12 @@ function Kv({ label, value }: { label: string; value: unknown }) {
   return <div><dt>{label}</dt><dd>{text}</dd></div>;
 }
 
-function Properties({ well }: { well: Well }) {
+function Properties({ well, onRefresh, busy }: { well: Well; onRefresh: () => void; busy: boolean }) {
   const imported = (well.imported || {}) as Record<string, string>;
   const exported = (well.inventoryExported || {}) as Record<string, string>;
   const derived = (well.derived || {}) as Record<string, string>;
   return <>
-    <section className="wx-card"><h2>Well</h2><dl className="wx-kv">
+    <section className="wx-card"><h2>Well <span className="wt-synced">{well.detailSyncedAt ? `details synced ${whenLabel(String(well.detailSyncedAt))}` : ""}</span> <button className={`wx-refresh${busy ? " busy" : ""}`} type="button" onClick={onRefresh} disabled={busy} aria-busy={busy} aria-label={busy ? "Refreshing this well…" : "Refresh this well"} title={busy ? "Refreshing this well…" : "Refresh this well"}><RefreshCw size={15} aria-hidden="true" /></button></h2><dl className="wx-kv">
       <Kv label="Well name" value={well.name} /><Kv label="LSD / UWI" value={well.location} /><Kv label="Licence" value={well.license} />
       <Kv label="AFE" value={well.afe} /><Kv label="Field" value={well.fieldName} /><Kv label="Formation" value={well.formation} />
       <Kv label="Province" value={well.province} /><Kv label="Total depth (m)" value={well.totalDepth} /><Kv label="Status" value={well.status} />
@@ -135,49 +167,6 @@ function Properties({ well }: { well: Well }) {
       <Kv label="Last report" value={`${dayLabel(derived.lastReportDate)}${derived.lastReportNumber ? ` · #${derived.lastReportNumber}` : ""}`} /><Kv label="Inventory came from" value={imported.fromWellName} /><Kv label="Inventory sent to" value={exported.toWellName} />
     </dl></section>
   </>;
-}
-
-function Nearby({ rows, row }: { rows: WellRow[]; row: WellRow | null }) {
-  const ours = row ? nearestOurs(rows, row) : [];
-  return <section className="wx-card"><h2>Our wells nearby</h2>{!row || row.lat == null ? <p className="wx-note">This well has no coordinates in the mud man app.</p> : <div className="wx-scroll"><table className="wx-table"><thead><tr><th>Well</th><th>km</th><th>Spud</th><th>Reports</th></tr></thead><tbody>
-    {ours.map(({ row: other, km }) => <tr key={other.id}><td><Link to={`/wells/${encodeURIComponent(other.id)}`}>{other.name}</Link></td><td>{km.toFixed(1)}</td><td>{dayLabel(other.spud)}</td><td>{other.reports}</td></tr>)}
-  </tbody></table></div>}</section>;
-}
-
-function Products({ id, version }: { id: string; version: string }) {
-  const docs = useGroup(id, "products", version);
-  if (!docs) return <p className="wx-note">Loading products…</p>;
-  const rows = Object.values(docs).sort((a, b) => Number(b.totalUsed || 0) - Number(a.totalUsed || 0) || String(a.name).localeCompare(String(b.name)));
-  const used = rows.filter((row) => Number(row.totalUsed) > 0).length;
-  return <section className="wx-card"><h2>Products on this well</h2><p className="wx-note">{used} products used, {rows.length - used} more were on location but not used. Quantities are summed from the daily reports.</p>
-    <div className="wx-scroll"><table className="wx-table"><thead><tr><th>Product</th><th>Pack</th><th>Start</th><th>Received</th><th>Returned</th><th>Used</th><th>First – last used</th><th>Left at end</th></tr></thead><tbody>
-      {rows.map((row) => <tr key={`${row.name}-${row.unit}`}><td>{String(row.name)}</td><td>{String(row.unit || "")}</td><td>{grouped(row.initialQty ?? 0)}</td><td>{grouped(row.totalReceived ?? 0)}</td><td>{grouped(row.totalReturned ?? 0)}</td><td><b>{grouped(row.totalUsed ?? 0)}</b></td><td>{row.firstUsedDate ? `${dayLabel(row.firstUsedDate)} – ${dayLabel(row.lastUsedDate)}` : "—"}</td><td>{grouped(row.remainingAtEnd ?? 0)}</td></tr>)}
-    </tbody></table></div></section>;
-}
-
-function Inventory({ id, version }: { id: string; version: string }) {
-  const docs = useGroup(id, "inventory", version);
-  if (!docs) return <p className="wx-note">Loading inventory…</p>;
-  const received = asList<Record<string, unknown>>(docs.received?.entries);
-  const returned = asList<Record<string, unknown>>(docs.returned?.entries);
-  const transfers = asList<Record<string, unknown>>(docs.transfers?.entries);
-  const left = asList<Record<string, unknown>>(docs.remainingAtEnd?.lines).filter((line) => Number(line.remaining) > 0).length;
-  return <>
-    <section className="wx-card"><h2>Inventory summary</h2><div className="wx-stats">
-      <div className="wx-stat"><small>Received tickets</small><b>{received.length}</b></div><div className="wx-stat"><small>Returned tickets</small><b>{returned.length}</b></div>
-      <div className="wx-stat"><small>Transfers</small><b>{transfers.length}</b></div><div className="wx-stat"><small>Products left at end</small><b>{left}</b></div>
-    </div></section>
-    <div className="wx-grid2"><TicketColumn title="Received" rows={received} /><TicketColumn title="Returned and transfers" rows={[...returned, ...transfers]} /></div>
-  </>;
-}
-function TicketColumn({ title, rows }: { title: string; rows: Record<string, unknown>[] }) {
-  return <section className="wx-card"><h2>{title}</h2>{rows.length === 0 && <p className="wx-note">None.</p>}
-    {rows.map((row, index) => {
-      const products = asList<Record<string, unknown>>(row.products);
-      return <div key={`${row.reportId}-${row.key}-${index}`}><p className="wx-note"><b>{String(row.ticket || row.kind)}</b> · {String(row.kind)} · {dayLabel(row.date)} · report #{String(row.reportNumber || "")}</p>
-        <div className="wx-scroll"><table className="wx-table"><tbody>{products.slice(0, 8).map((product, i) => <tr key={i}><td>{String(product.name)}</td><td>{String(product.unit || "")}</td><td>{String(product.qty ?? "")}</td></tr>)}</tbody></table></div>
-        {products.length > 8 && <p className="wx-note">… {products.length - 8} more lines</p>}</div>;
-    })}</section>;
 }
 
 function Safety({ id, version }: { id: string; version: string }) {

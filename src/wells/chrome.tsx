@@ -16,9 +16,9 @@ export function WellsPage({ title, eyebrow = "Wells", backTo = "/wells", childre
 
 /** The well page opened from the map: a temporary page with Close (back to the exact map) instead of Back.
  *  Opened directly by URL, Close goes to the Wells map. */
-export function WellTempPage({ title, status, children }: { title: string; status?: string; children: ReactNode }) {
+export function WellTempPage({ title, status, head, children }: { title: string; status?: string; head?: ReactNode; children: ReactNode }) {
   return <TempPage fallbackTo="/wells" fallbackLabel="Wells map" title={title} status={status ? <StatusPill status={status} /> : undefined} note="Your map is saved" actions={<ThemeToggle />}>
-    <PageShell title={title} eyebrow="Wells · Well" appId="wells"><div className="wx">{children}</div></PageShell>
+    <PageShell title={title} eyebrow="Wells · Well" appId="wells" hideHead={!!head}><div className="wx">{head}{children}</div></PageShell>
   </TempPage>;
 }
 
