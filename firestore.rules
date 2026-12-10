@@ -16,11 +16,11 @@ service cloud.firestore {
         && wellsUser().lastName is string
         && (wellsUser().type == "super_admin" || (wellsUser().miniApps is list && wellsUser().miniApps.hasAny(["wells"])));
     }
-    // Wells: the list pages, each well's detail copy, the AER summaries, detail request status, and two meta docs.
+    // Wells: the list pages, each well's detail copy, the AER summaries, detail request status, and three meta docs (index, prices: current list prices only).
     // The old olderWells copy (it carried prices) and anything else under wellsApp stay closed.
     match /wellsApp/main/{group}/{docId} {
       allow read: if canReadWells()
-        && (group in ["index", "wells", "requests", "geo"] || (group == "meta" && docId == "index"));
+        && (group in ["index", "wells", "requests", "geo"] || (group == "meta" && docId in ["index", "prices"]));
       allow write: if false;
     }
     match /wellsApp/main/wells/{wellId}/{rest=**} {
