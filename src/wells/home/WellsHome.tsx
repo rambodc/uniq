@@ -85,6 +85,13 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   if (st.q !== draftFor) { setDraftFor(st.q); setDraft(st.q); }
   const [results, setResults] = useState(false);
   const [moreRecent, setMoreRecent] = useState(false);
+  type Snap = "hidden" | "peek" | "half" | "full";
+  const [snap, setSnap] = useState<Snap>("peek");
+  const [dragging2, setDragging2] = useState(false);
+  const [vp, setVp] = useState(() => ({ h: typeof window === "undefined" ? 800 : (window.visualViewport?.height ?? window.innerHeight), kb: 0, top: 0 }));
+  const sheetRef = useRef<HTMLElement | null>(null);
+  const geomRef = useRef({ h: vp.h, kb: vp.kb });
+  const snapRef = useRef<Snap>("peek");
   const [optsOpen, setOptsOpen] = useState(false); // phone: the round options chip expands the map controls
 
   const [cached] = useState(cachedIndex);
@@ -159,7 +166,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       else if (row && ((c.op && row.operator !== c.op) || (c.ctr && row.contractor !== c.ctr && row.rig !== c.ctr) || !matches(row, c.q))) { next.op = ""; next.ctr = ""; next.q = ""; }
       return next;
     });
-    if (narrow()) setCallout(id); // phone: the card sits on the map above the pin
+    if (narrow()) { setCallout(id); setSnap("peek"); (document.activeElement as HTMLElement | null)?.blur?.(); } // phone: the card sits on the map; the sheet drops to its peek
     const p = row ? placeOf(row) : null; const m = mapRef.current;
     if (p && m && (fly || m.getZoom() < 10 || !m.getBounds().contains([p.lon, p.lat]))) m.flyTo({ center: [p.lon, p.lat], zoom: Math.max(m.getZoom(), 13), speed: 1.6 });
   };
@@ -260,7 +267,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
           const touch = !!t && (("pointerType" in t && (t as PointerEvent).pointerType === "touch") || t.type.startsWith("touch") || coarse());
           const id = pickAt(e.point, touch ? 10 : 3);
           if (id) { pickRef.current(id, false); setCallout(id); }
-          else setCallout(""); // empty map: close the on-map info card (the left panel keeps its picked well)
+          else if (!narrow()) setCallout(""); // desktop: an empty-map click closes the card. On a phone only the X closes it.
         });
         m.on("mousemove", (e) => { m.getCanvas().style.cursor = pickAt(e.point, 3) ? "pointer" : ""; });
         const sync = () => {
@@ -334,9 +341,33 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const m = mapRef.current, ml = mlRef.current; if (!m || !ml || !ready || !selKey) return;
     const [lon, lat] = selKey.split(",").map(Number);
     const el = document.createElement("div"); el.className = "wh-selpin"; el.innerHTML = pinSvg;
+    const reopen = (e: Event) => { e.stopPropagation(); setCallout(stRef.current.sel); };
+    el.addEventListener("click", reopen);
     const mk = new ml.Marker({ element: el, anchor: "bottom" }).setLngLat([lon, lat]).addTo(m);
     return () => { mk.remove(); };
   }, [selKey, ready]);
+  // phone: coming back to the map (or restoring ?sel / ?focus) with a picked well shows its card again
+  useEffect(() => {
+    if (!active || !ready || !narrow()) return;
+    const t = setTimeout(() => { const id = stRef.current.sel; if (id) setCallout(id); }, 0);
+    return () => clearTimeout(t);
+  }, [active, ready]);
+  // phone: the page is fully static (fixed, no document scroll); only the sheet follows the keyboard (visualViewport)
+  useEffect(() => {
+    if (!active || !narrow()) return;
+    const root = document.documentElement; root.classList.add("wh-lock");
+    const vv = window.visualViewport;
+    const upd = () => {
+      const h = vv ? vv.height : window.innerHeight;
+      const top = vv ? vv.offsetTop : 0;
+      const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+      setVp((p) => (p.h === h && p.kb === kb && p.top === top ? p : { h, kb, top }));
+      if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+    };
+    const raf = requestAnimationFrame(upd);
+    vv?.addEventListener("resize", upd); vv?.addEventListener("scroll", upd); window.addEventListener("scroll", upd); window.addEventListener("orientationchange", upd);
+    return () => { cancelAnimationFrame(raf); root.classList.remove("wh-lock"); vv?.removeEventListener("resize", upd); vv?.removeEventListener("scroll", upd); window.removeEventListener("scroll", upd); window.removeEventListener("orientationchange", upd); };
+  }, [active]);
   // cluster bubbles + labels (DOM markers)
   useEffect(() => {
     const m = mapRef.current, ml = mlRef.current; if (!m || !ml || !ready) return;
@@ -432,11 +463,46 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const segLabel = SEGS.find((s) => s.id === st.seg)?.label || "";
 
   // ---- pieces
+  // ---- phone bottom sheet: transform-only, snap points, drag on the handle / header
+  const HEAD_PX = 84;
+  const sheetH = Math.round(vp.h * 0.92);
+  const visFor = (sn: Snap) => (sn === "hidden" ? 34 : sn === "peek" ? HEAD_PX : sn === "half" ? Math.round(vp.h * 0.5) : sheetH);
+  const tfOff = (off: number, kb: number) => `translate3d(0,calc(${off - kb}px - ${kb ? "0px" : "env(safe-area-inset-bottom)"}),0)`;
+  const tfFor = (sn: Snap, h: number, kb: number) => { const hh = Math.round(h * 0.92); const vis = sn === "hidden" ? 34 : sn === "peek" ? HEAD_PX : sn === "half" ? Math.round(h * 0.5) : hh; return tfOff(hh - vis, kb); };
+  const sheetOff = sheetH - visFor(snap);
+  const drag = useRef<{ y: number; off: number; last: number; t: number; v: number; id: number; grab: boolean; moved: number } | null>(null);
+  useEffect(() => { geomRef.current = { h: vp.h, kb: vp.kb }; snapRef.current = snap; });
+  const onSheetDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("input,button,select,a,label")) return;
+    const g = geomRef.current; const hh = Math.round(g.h * 0.92); const cur = hh - (snap === "hidden" ? 34 : snap === "peek" ? HEAD_PX : snap === "half" ? Math.round(g.h * 0.5) : hh);
+    drag.current = { y: e.clientY, off: cur, last: e.clientY, t: performance.now(), v: 0, id: e.pointerId, grab: !!(e.target as HTMLElement).closest(".wh-grab"), moved: 0 };
+    e.currentTarget.setPointerCapture(e.pointerId); setDragging2(true);
+  };
+  const onSheetMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current; const el = sheetRef.current; if (!d || !el) return;
+    const g = geomRef.current; const hh = Math.round(g.h * 0.92);
+    const now = performance.now(); const dt = Math.max(1, now - d.t); d.v = (e.clientY - d.last) / dt; d.moved = Math.max(d.moved, Math.abs(e.clientY - d.y)); d.last = e.clientY; d.t = now;
+    const off = Math.min(hh - 34, Math.max(0, d.off + (e.clientY - d.y)));
+    el.style.transform = tfOff(off, g.kb); el.dataset.off = String(off);
+  };
+  const onSheetUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current; const el = sheetRef.current; drag.current = null; setDragging2(false);
+    if (!d || !el) return;
+    const g = geomRef.current; const hh = Math.round(g.h * 0.92);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (d.moved < 6) { if (d.grab) setSnap((c) => (c === "peek" ? "half" : "peek")); return; }
+    const off = Number(el.dataset.off ?? d.off);
+    const vis = hh - (off + d.v * 180); // project the fling a little
+    const pts: [Snap, number][] = [["hidden", 34], ["peek", HEAD_PX], ["half", Math.round(g.h * 0.5)], ["full", hh]];
+    const next = pts.reduce((b, c) => (Math.abs(c[1] - vis) < Math.abs(b[1] - vis) ? c : b))[0];
+    el.style.transform = tfFor(next, g.h, g.kb); delete el.dataset.off; setSnap(next);
+  };
+  const raiseSheet = () => setSnap((c) => (c === "full" ? c : "half"));
   const searchBox = (id: string, placeholder: string) => <label className={`wh-search${draft ? " on" : ""}`} htmlFor={id}>
     <Search size={18} aria-hidden="true" />
     <input id={id} ref={id === "wh-q" ? searchRef : undefined} type="search" autoComplete="off" aria-label="Search wells" placeholder={placeholder} value={draft}
       onChange={(e) => { setDraft(e.target.value); setResults(true); }}
-      onFocus={() => { if (draft) setResults(true); }}
+      onFocus={() => { if (draft) setResults(true); if (id === "wh-qm") raiseSheet(); }}
       onKeyDown={(e) => { if (e.key === "Enter") { setResults(false); fitPending.current = true; setSt((c) => ({ ...c, q: draft, sel: "" })); } if (e.key === "Escape") { setDraft(""); setResults(false); update({ q: "" }, true); } }} />
     {draft ? <button type="button" className="wh-clr" aria-label="Clear search" onClick={() => { setDraft(""); setResults(false); update({ q: "" }, true); }}><X size={14} /></button> : <span className="wh-kbd" aria-hidden="true">/</span>}
   </label>;
@@ -527,7 +593,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     {calloutRow && callPos && <MapCallout map={mapRef} pos={callPos} row={calloutRow} legs={calloutLegs} geoLoaded={!!geo} onOpenTab={(tab) => openWell(calloutRow.id, tab)} onClose={() => setCallout("")} onFit={fitLegs} />}
   </section>;
 
-  return <div className={`wh${dragging ? " dragging" : ""}`} data-active={active ? "1" : "0"} style={{ "--wh-sidew": `${sideW}px` } as CSSProperties}>
+  return <div className={`wh${dragging ? " dragging" : ""}`} data-active={active ? "1" : "0"} style={{ "--wh-sidew": `${sideW}px`, "--wh-vt": `${vp.top}px` } as CSSProperties}>
     <aside className="wh-side" aria-label="Wells">
       <button type="button" className="wh-handle" aria-label="Resize panel (drag, or double-click to reset)"
         title="Drag to widen the panel · double-click to reset" onPointerDown={onHandleDown} onDoubleClick={resetSide} onKeyDown={onHandleKey}><i /></button>
@@ -549,14 +615,20 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       </div>
     </aside>
     {mapBox}
-    <section className="wh-mbottom" aria-label="Search and filters">
-      <i className="wh-grab" aria-hidden="true" />
-      {searchBox("wh-qm", "Search name, UWI, operator or rig…")}
-      {resultList(4)}
-      <div className="wh-mtabs">{tabs}</div>
-      {recentBlock(true, 3)}
-      <div className="wh-mfilt">{selects}<span className="wh-mview"><b>{inView.length.toLocaleString()}</b> in view</span></div>
-      {chips}
+    <section ref={sheetRef} className={`wh-sheet${dragging2 ? " drag" : ""}`} aria-label="Search and filters" data-snap={snap}
+      style={{ height: sheetH, transform: tfFor(snap, vp.h, vp.kb) }}>
+      <div className="wh-sheet-head" onPointerDown={onSheetDown} onPointerMove={onSheetMove} onPointerUp={onSheetUp} onPointerCancel={onSheetUp}>
+        <div className="wh-grab" role="presentation"><i /></div>
+        {searchBox("wh-qm", "Search name, UWI, operator or rig…")}
+      </div>
+      <div className="wh-sheet-body" style={{ paddingBottom: `calc(${sheetOff + 20}px + env(safe-area-inset-bottom))` }}>
+        {resultList(snap === "full" ? 12 : 5)}
+        <div className="wh-mtabs">{tabs}</div>
+        {recentBlock(true, 3)}
+        <div className="wh-mfilt">{selects}</div>
+        <div className="wh-mview"><b>{inView.length.toLocaleString()}</b> in view · {segLabel}</div>
+        {chips}
+      </div>
     </section>
   </div>;
 }
@@ -623,12 +695,30 @@ function MapCallout({ map, pos, row, legs, geoLoaded, onOpenTab, onClose, onFit 
   const frameRef = useRef(0);
   const cleanupRef = useRef<(() => void) | null>(null);
   const replaceRef = useRef<(() => void) | null>(null);
-  const [side, setSide] = useState<CallSide>("top");
+  const [side, setSide] = useState<CallSide>(() => (narrow() ? "dock" : "top"));
   const legsRef = useRef(legs);
   useEffect(() => { legsRef.current = legs; });
   const key = `${pos.lon},${pos.lat}`;
   useEffect(() => {
     const m = map.current; if (!m) return;
+    if (narrow()) {
+      // Phone: a static card under the Back button / options chip (no marker, nothing to jitter while the map moves). The camera
+      // gets top padding so the pin stays visible below the card, and bottom padding for the sheet's peek.
+      const wrap = m.getContainer().parentElement; if (!wrap) return;
+      const [lon, lat] = key.split(",").map(Number);
+      host.classList.add("static"); wrap.appendChild(host);
+      let raf = 0;
+      const fit = () => {
+        raf = 0; const card = cardRef.current; if (!card) return;
+        const top = Math.round(card.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top + 16);
+        const cur = m.getPadding();
+        if (Math.abs((cur.top || 0) - top) > 2 || cur.bottom !== 100) m.easeTo({ center: [lon, lat], padding: { top, bottom: 100, left: 0, right: 0 }, duration: 350 });
+      };
+      raf = requestAnimationFrame(fit);
+      const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(fit); }) : null;
+      if (cardRef.current) ro?.observe(cardRef.current);
+      return () => { cancelAnimationFrame(raf); ro?.disconnect(); host.remove(); host.classList.remove("static"); m.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 300 }); };
+    }
     let cancelled = false;
     (async () => {
       const ml = await import("maplibre-gl");
