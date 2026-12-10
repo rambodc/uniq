@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
 import { Files, FileText, Image, RefreshCw, Sparkles, Ticket } from "lucide-react";
 import { messageOf, requestWellDetail } from "../core/api";
-import { asList, dayLabel, grouped, loadGroup, loadIndex, loadWell, nearestOurs, prettyEmail, watchRequest, whenLabel, type DetailRequest, type DocMap, type WellRow } from "./data";
+import { asList, dayLabel, grouped, loadGroup, loadIndex, loadWell, loadWellAer, nearestOurs, prettyEmail, watchRequest, whenLabel, type DetailRequest, type DocMap, type WellRow } from "./data";
 import { WellsPage } from "./chrome";
 import { StatusPill } from "./WellsList";
 import { readWellsListState, saveWellsListState, type DocsType } from "./listState";
@@ -10,10 +10,12 @@ import { useAuth } from "../auth/AuthContext";
 import OverviewBody, { TopRow } from "./overview/Overview";
 import { useOverview } from "./overview/useOverview";
 import ReportsTab from "./reports/ReportsTab";
+import AerTab from "./aer/AerTab";
+import type { WellAer } from "./aer/model";
 
-const TABS = ["overview", "reports", "nearby", "products", "inventory", "safety", "notes", "volumes", "documents"] as const;
+const TABS = ["overview", "reports", "aer", "nearby", "products", "inventory", "safety", "notes", "volumes", "documents"] as const;
 type Tab = (typeof TABS)[number];
-const LABELS: Record<Tab, string> = { overview: "Overview", reports: "Reports", nearby: "Nearby", products: "Products", inventory: "Inventory", safety: "Safety", notes: "Notes", volumes: "Volume tracking", documents: "Documents" };
+const LABELS: Record<Tab, string> = { overview: "Overview", reports: "Reports", aer: "AER", nearby: "Nearby", products: "Products", inventory: "Inventory", safety: "Safety", notes: "Notes", volumes: "Volume tracking", documents: "Documents" };
 const NEEDS_DETAIL: Tab[] = ["reports", "products", "inventory", "safety", "notes", "volumes", "documents"];
 type Well = Record<string, unknown>;
 
@@ -37,6 +39,7 @@ export default function WellView() {
   const [well, setWell] = useState<Well | null | undefined>(undefined);
   const [request, setRequest] = useState<DetailRequest | null>(null);
   const asked = useRef("");
+  const [aer, setAer] = useState<{ id: string; doc: WellAer | null } | null>(null);
   const [askError, setAskError] = useState("");
 
   useEffect(() => {
@@ -44,6 +47,7 @@ export default function WellView() {
     loadIndex().then((result) => { if (active) setRows(result.rows); }).catch(() => { if (active) setRows([]); });
     loadWell(id).then((doc) => { if (active) setWell(doc); }).catch(() => { if (active) setWell(null); });
     const stop = watchRequest(id, (next) => { if (active) setRequest(next); });
+    loadWellAer(id).then((doc) => { if (active) setAer({ id, doc: doc as WellAer | null }); }).catch(() => { if (active) setAer({ id, doc: null }); });
     return () => { active = false; stop(); };
   }, [id]);
   // First open: no detail copy yet, so ask the box for it once.
@@ -61,6 +65,9 @@ export default function WellView() {
     return () => { active = false; };
   }, [doneAt, id]);
 
+  // The AER tab only shows when the box wrote AER data with production or injection for this well.
+  const aerDoc = aer?.id === id && aer.doc?.hasData ? aer.doc : null;
+  const tabs = TABS.filter((item) => item !== "aer" || aerDoc);
   const row = useMemo(() => rows?.find((item) => item.id === id) || null, [rows, id]);
   const version = well ? String(well.detailSyncedAt || "") : "";
   const derived = (well?.derived || {}) as Record<string, unknown>;
@@ -77,11 +84,12 @@ export default function WellView() {
     {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
     <TopRow row={row} well={well} model={model} />
     <nav className="wx-tabs" aria-label="Well sections">
-      {TABS.map((item) => <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
+      {tabs.map((item) => <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
     </nav>
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>
       {current === "overview" && (well ? <OverviewBody id={id} well={well} model={model}><div className="wo-s12 wo-props"><Properties well={well} /></div></OverviewBody> : <DetailWaiting well={well} request={request} />)}
       {current === "reports" && <ReportsTab id={id} version={version} />}
+      {current === "aer" && (aerDoc ? <AerTab aer={aerDoc} /> : <p className="wx-note">{aer?.id === id ? "No AER production or injection data for this well." : "Loading AER data…"}</p>)}
       {current === "nearby" && <Nearby rows={rows || []} row={row} />}
       {current === "products" && <Products id={id} version={version} />}
       {current === "inventory" && <Inventory id={id} version={version} />}

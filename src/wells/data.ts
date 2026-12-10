@@ -68,6 +68,11 @@ const loaded = (id: string) => wellLoads.get(id) || fetchWell(id);
 export async function loadWell(id: string): Promise<DocumentData | null> {
   return (await fetchWell(id)).root;
 }
+/** The well's AER/Petrinex doc (wellsApp/main/wells/{id}/aer/data), written monthly by the box; null when the well has none. */
+export async function loadWellAer(wellId: string): Promise<DocumentData | null> {
+  const snap = await getDoc(doc(root(), "wells", wellId, "aer", "data"));
+  return snap.exists() ? snap.data() : null;
+}
 export async function loadGroup(wellId: string, group: string): Promise<DocMap> {
   const { packed } = await loaded(wellId).catch(() => ({ packed: null }) as { packed: Expanded | null });
   if (packed) return packed.groups[group] || {};
