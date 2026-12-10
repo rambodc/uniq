@@ -118,7 +118,9 @@ export default function WellsMap(props: WellsMapProps) {
         m.on("mouseenter", "pd", () => { m.getCanvas().style.cursor = "pointer"; });
         m.on("mouseleave", "pd", () => { m.getCanvas().style.cursor = ""; });
         const sync = () => { const b = m.getBounds(); setView({ w: b.getWest(), s: b.getSouth(), e: b.getEast(), n: b.getNorth(), z: m.getZoom() }); };
-        m.on("moveend", sync); sync();
+        // Keep the "wells in view" list in step with the map: after every move, and whenever the map settles (load, resize,
+        // data or tile changes) so the first load is right without a pan or zoom.
+        m.on("moveend", sync); m.on("idle", sync); m.on("resize", sync); sync();
         setReady(true);
       });
     })().catch(() => { if (!cancelled) setFailed(true); });
@@ -222,16 +224,21 @@ export default function WellsMap(props: WellsMapProps) {
 
   // ---- search / filters fly to the matches
   const filterKey = `${filters.q}|${filters.op}|${filters.ctr}`;
-  const firstKey = useRef(filterKey);
+  const fittedKey = useRef<string | null>(null);
+  const placedReady = placed.length > 0;
+  const firstFit = useRef(true);
   useEffect(() => {
-    const m = mapRef.current, ml = mlRef.current; if (!m || !ml || !ready) return;
-    if (firstKey.current === filterKey && selectedId) return; // returning to a picked well: stay on it
-    firstKey.current = "";
+    const m = mapRef.current, ml = mlRef.current; if (!m || !ml || !ready || !placedReady) return;
+    // Fit once the map is ready and the wells are loaded (whichever comes last), and again when the filters change.
+    if (fittedKey.current === filterKey) return;
+    if (fittedKey.current === null && selectedId) { fittedKey.current = filterKey; return; } // returning to a picked well: stay on it
+    fittedKey.current = filterKey;
     if (!placed.length) return;
-    if (!filters.q && !filters.op && !filters.ctr && !selectedId) { fitAll(m, ml, placed); return; }
+    // The first fit jumps straight there, so the first view (and "wells in view") is right without waiting for an animation.
+    if (!filters.q && !filters.op && !filters.ctr && !selectedId) { fitAll(m, ml, placed, 9, firstFit.current ? 0 : 700); firstFit.current = false; return; }
     if (selectedId && !filters.q && !filters.op && !filters.ctr) return;
     fitAll(m, ml, placed, 12.5);
-  }, [filterKey, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filterKey, ready, placedReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- fly to a well picked from the list (map clicks stay where they are)
   const flyTo = (id: string) => {
@@ -351,11 +358,11 @@ export default function WellsMap(props: WellsMapProps) {
 
 function coarseNarrow() { try { return globalThis.matchMedia?.("(max-width: 700px)").matches === true; } catch { return false; } }
 
-function fitAll(m: MlMap, ml: typeof import("maplibre-gl"), placed: Placed[], maxZoom = 9) {
+function fitAll(m: MlMap, ml: typeof import("maplibre-gl"), placed: Placed[], maxZoom = 9, duration = 700) {
   if (!placed.length) return;
   const b = new ml.LngLatBounds([placed[0].lon, placed[0].lat], [placed[0].lon, placed[0].lat]);
   for (const p of placed) b.extend([p.lon, p.lat]);
-  m.fitBounds(b, { padding: { top: 70, bottom: 70, left: 50, right: 70 }, maxZoom, duration: 700 });
+  m.fitBounds(b, { padding: { top: 70, bottom: 70, left: 50, right: 70 }, maxZoom, duration });
 }
 
 function WellCard({ row, pos, legs, geoLoaded, pad, compact, onBack, onPick, onFit }: { row: WellRow; pos: { lat: number; lon: number } | null; legs: GeoLeg[]; geoLoaded: boolean; pad: Placed[]; compact: boolean; onBack: () => void; onPick: (id: string) => void; onFit: () => void }) {
