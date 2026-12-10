@@ -225,3 +225,28 @@ test("AER Insights summaries: AER users read them, customers also needs Wells, n
   await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), "aer/_insights/summaries/core")));
   await assertFails(setDoc(doc(ctx("both"), "aer/_insights/summaries/core"), { json: "x" }));
 });
+
+test("Wells Recently viewed: each Wells user reads and writes only their own list of up to 10", async () => {
+  const record = { email: "ann@uniqenergy.com", firstName: "Ann", lastName: "Nguyen", type: "staff", miniApps: ["wells"], disabled: false };
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users/ann"), record);
+    await setDoc(doc(db, "users/bob"), { ...record, email: "bob@uniqenergy.com" });
+    await setDoc(doc(db, "users/cat"), { ...record, email: "cat@uniqenergy.com", miniApps: ["contact"] });
+    await setDoc(doc(db, "users/bob/wellsRecent/main"), { items: [] });
+  });
+  const ann = environment.authenticatedContext("ann", { email: "ann@uniqenergy.com", email_verified: true }).firestore();
+  const cat = environment.authenticatedContext("cat", { email: "cat@uniqenergy.com", email_verified: true }).firestore();
+  const anon = environment.unauthenticatedContext().firestore();
+  const items = (n) => Array.from({ length: n }, (_, i) => ({ id: `w${i}`, at: 1, opened: false }));
+  await assertSucceeds(setDoc(doc(ann, "users/ann/wellsRecent/main"), { items: items(10), updatedAt: new Date() }));
+  await assertSucceeds(getDoc(doc(ann, "users/ann/wellsRecent/main")));
+  await assertFails(setDoc(doc(ann, "users/ann/wellsRecent/main"), { items: items(11) }));
+  await assertFails(setDoc(doc(ann, "users/ann/wellsRecent/main"), { items: [], extra: 1 }));
+  await assertFails(setDoc(doc(ann, "users/ann/wellsRecent/other"), { items: [] }));
+  await assertFails(getDoc(doc(ann, "users/bob/wellsRecent/main")));
+  await assertFails(setDoc(doc(ann, "users/bob/wellsRecent/main"), { items: [] }));
+  await assertFails(setDoc(doc(cat, "users/cat/wellsRecent/main"), { items: [] }));
+  await assertFails(getDoc(doc(anon, "users/ann/wellsRecent/main")));
+  await assertFails(getDoc(doc(ann, "users/ann")));
+});

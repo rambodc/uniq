@@ -1,0 +1,24 @@
+.tp{display:flex;flex-direction:column;min-height:100vh;background:var(--portal-bg);color:var(--portal-text)}
+.tp-bar{flex:none;display:flex;align-items:center;gap:14px;min-height:64px;padding:10px 20px;background:color-mix(in srgb,var(--portal-panel-solid) 96%,var(--portal-bg));border-bottom:1px solid var(--portal-line);position:sticky;top:0;z-index:20}
+.tp-close{display:inline-flex;align-items:center;gap:10px;color:inherit;text-decoration:none;flex:none}
+.tp-chip{position:relative;display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--portal-chip) center/cover no-repeat;box-shadow:0 0 0 3px var(--portal-teal),0 6px 18px rgba(0,0,0,.28)}
+.tp-chip:before{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,rgba(3,19,29,.28) 0 48%,rgba(3,19,29,0) 100%)}
+.tp-x{position:relative;z-index:1;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:rgba(3,19,29,.92);color:#fff;border:1px solid rgba(255,255,255,.22)}
+.portal-root[data-theme=light] .tp-x{background:#fff;color:#06202b}
+.tp-close-l{display:flex;flex-direction:column;line-height:1.15}.tp-close-l b{font-size:14px;font-weight:750}.tp-close-l small{font-size:12px;color:var(--portal-muted);font-weight:600}
+.tp-close:hover .tp-chip{transform:scale(1.04)}
+.tp-crumb{display:flex;align-items:center;gap:10px;min-width:0;font-size:13.5px;color:var(--portal-muted);font-weight:600;flex:1}
+.tp-crumb b{color:var(--portal-text);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp-crumb i{font-style:normal;opacity:.5}
+.tp-state{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.tp-pill{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:99px;background:var(--portal-chip);border:1px solid var(--portal-line);font-size:12px;font-weight:650;color:var(--portal-muted)}
+.tp-actions{display:flex;align-items:center;gap:8px;flex:none}
+.tp-body{flex:1;min-height:0}
+.tp-body .portal-shell{min-height:0}
+.tp-body .portal-bar,.tp-body .portal-back-link,.tp-body .wx-fback{display:none!important}
+.tp-body .portal-main{width:min(1100px,calc(100% - 32px));padding-top:18px}
+@media(max-width:700px){
+  .tp-bar{padding:10px 12px;gap:10px;min-height:58px}
+  .tp-close-l,.tp-state{display:none}
+  .tp-chip{width:44px;height:44px}.tp-x{width:22px;height:22px}
+}

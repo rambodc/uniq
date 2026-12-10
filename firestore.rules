@@ -27,6 +27,15 @@ service cloud.firestore {
       allow read: if canReadWells();
       allow write: if false;
     }
+    // Wells "Recently viewed": one small doc per person (users/{uid}/wellsRecent/main), only that person reads or writes it,
+    // only while they can use Wells, and it holds at most 10 entries.
+    match /users/{uid}/wellsRecent/{docId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid && docId == "main" && canReadWells();
+      allow create, update: if request.auth != null && request.auth.uid == uid && docId == "main" && canReadWells()
+        && request.resource.data.keys().hasOnly(["items", "updatedAt"])
+        && request.resource.data.items is list
+        && request.resource.data.items.size() <= 10;
+    }
     // AER: each person reads only their own chats (aer/{their uid}/...). aer/_system (jobs, usage, settings) stays closed.
     function canUseAer() {
       return request.auth != null
