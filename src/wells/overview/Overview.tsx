@@ -20,7 +20,7 @@ const duration = (a: string | null | undefined, b: string | null | undefined) =>
 export const previewView = (model: OverviewModel): View3D => ({ visible: model.legs.map(() => true), exag: 1, colorBy: "legs", casing: true, progress: false });
 
 /** The top row on every tab: Spud → release, Total depth, Formation · field, and the map. */
-export function TopRow({ row, well, model }: { row: WellRow | null; well: Well | null | undefined; model: OverviewModel | null }) {
+export function TopRow({ id, row, well, model }: { id: string; row: WellRow | null; well: Well | null | undefined; model: OverviewModel | null }) {
   const derived = (well?.derived || {}) as Record<string, unknown>;
   const spud = dayOf(derived.spudDay) || dayOf(row?.spud) || dayOf(well?.spud_date);
   const release = dayOf(derived.releasedDay) || dayOf(row?.released) || dayOf(well?.released_date);
@@ -31,14 +31,14 @@ export function TopRow({ row, well, model }: { row: WellRow | null; well: Well |
   const lat = row?.lat ?? (well?.lat != null ? Number(well.lat) : null); const lon = row?.lon ?? (well?.lon != null ? Number(well.lon) : null);
   const place = String(well?.address || row?.province || "");
   return <section className="wo-toprow">
-    <div className="wo-fact" style={{ "--c": SURFACE_COLOR } as CSSProperties}><div><small>Spud → Release</small><b>{spud ? longDay(spud).replace(/, \d{4}$/, "") : "—"} → {release ? longDay(release) : "—"}</b>
+    <div className="wo-fact" style={{ "--c": SURFACE_COLOR } as CSSProperties}><div><small>Spud → Release</small><b>{spud ? longDay(spud) : "—"} → {release ? longDay(release) : "—"}</b>
       <span className="wo-sub">{onWell ? <><em>{onWell}</em> on location</> : release ? "" : "Not released yet"}{model?.reports.length ? ` · ${model.reports.length} reports` : ""}</span></div>
       {model && <div className="wo-full"><CalendarStrip model={model} /></div>}</div>
     <div className="wo-fact" style={{ "--c": INTERMEDIATE_COLOR } as CSSProperties}><div><small>Total depth</small><b>{td ? `${fmt(td)} m MD` : "—"}</b>
       {legs.length > 1 && <span className="wo-sub"><em>{legs.length} legs</em>{legs.length <= 3 ? ` · ${legs.map((l, i) => fmt(i === 0 ? l.end : l.drilled)).join(" + ")} m` : ""}</span>}
       {model?.landingTvd != null && <span className="wo-sub">TVD ≈ {fmt(model.landingTvd)} m</span>}</div>{legs.length > 0 && <DepthGauge legs={legs} />}</div>
     <div className="wo-fact" style={{ "--c": "#1ce7be" } as CSSProperties}><div><small>Formation · Field</small><b>{formation || "—"}</b><span className="wo-sub">{field ? <><em>{field}</em> field</> : ""}{place ? `${field ? " · " : ""}${place}` : ""}</span></div><Strata /></div>
-    <Suspense fallback={<div className="wo-maptile" />}><MapTile lat={lat} lon={lon} legs={legs} label={place || formation || "Well"} /></Suspense>
+    <Suspense fallback={<div className="wo-maptile" />}><MapTile id={id} lat={lat} lon={lon} legs={legs} label={place || formation || "Well"} /></Suspense>
   </section>;
 }
 

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { Leg } from "./model";
+import { wellOnMapUrl } from "../mapLink";
 
 /** Small satellite map (Esri World Imagery via Leaflet, loaded only when shown) with a pin at the well's coordinates and each
  *  lateral drawn in its leg colour from the report-based trajectory. */
-export default function MapTile({ lat, lon, legs, label }: { lat: number | null; lon: number | null; legs: Leg[]; label: string }) {
+export default function MapTile({ id, lat, lon, legs, label }: { id: string; lat: number | null; lon: number | null; legs: Leg[]; label: string }) {
   const box = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
   const hasPos = lat != null && lon != null && Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0);
@@ -34,7 +36,8 @@ export default function MapTile({ lat, lon, legs, label }: { lat: number | null;
   return <div className="wo-maptile">
     <div ref={box} className="wo-map" aria-label={`Satellite map of ${label}`} role="img" />
     {failed && <p className="wo-map-fail">Map could not load.</p>}
-    <a className="wo-map-hit" href={`https://www.google.com/maps?q=${lat},${lon}`} target="_blank" rel="noreferrer" aria-label={`Open ${label} in Google Maps (new tab)`} title="Open in Google Maps" />
+    <Link className="wo-map-hit" to={wellOnMapUrl(id)} aria-label={`Show ${label} on the Wells map`} title="Show on the Wells map" />
+    <a className="wo-map-dir" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`} target="_blank" rel="noreferrer" aria-label={`Driving directions to ${label} in Google Maps (new tab)`}>Directions ↗</a>
     <div className="wo-map-cap"><b>{label}</b><span>{(lat as number).toFixed(5)}, {(lon as number).toFixed(5)}</span></div>
   </div>;
 }

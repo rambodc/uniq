@@ -6,7 +6,7 @@ export function pretty(date: string) {
   if (!date) return "";
   const parsed = new Date(`${date.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return date;
-  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 export function pulledLabel(value: string, source?: "xpress" | "mim") {

@@ -198,45 +198,43 @@
 .wh-selpin{pointer-events:none;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45))}
 
 /* phone pieces are hidden on desktop */
-.wh-mhead,.wh-mtabs,.wh-mfilters,.wh-mres,.wh-mbottom{display:none}
+.wh-mbottom,.wh-fback,.wh-opt{display:none}
 
+/* ---- phone (<=760px): the top is all map. Round Back + one options chip float on it; search, status tabs,
+   Recently viewed and filters live in the bottom section; the well card sits on the map above its pin. ---- */
 @media (max-width:760px){
   .wh{display:flex;flex-direction:column}
   .wh-side{display:none}
-  .wh-mhead{display:flex;align-items:center;gap:8px;padding:10px 12px 8px;background:var(--wh-panel);flex:none}
-  .wh-mhead .wh-search{flex:1;height:42px;border-radius:13px;min-width:0}
-  .wh-mhead .wh-kbd{display:none}
-  .wh-ibtn{flex:none;position:relative;display:grid;place-items:center;width:42px;height:42px;border-radius:13px;border:1px solid var(--wh-line2);background:var(--wh-raised);color:var(--wh-soft);padding:0}
-  .wh-ibtn.on{border-color:var(--portal-teal);color:var(--portal-teal)}
-  .wh-ibtn em{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;border-radius:99px;background:var(--portal-teal);color:var(--wh-ink);font-size:11px;font-weight:800;font-style:normal;display:grid;place-items:center;padding:0 4px}
-  .wh-mtabs{display:block;padding:0 12px 10px;background:var(--wh-panel);flex:none}
-  .wh-mtabs .wh-tabs{margin:0;padding:3px}
-  .wh-mtabs .wh-tabs button{height:34px;font-size:13px}
-  .wh-mfilters{display:block;padding:0 12px 10px;background:var(--wh-panel);flex:none}
-  .wh-mfilters .wh-chips{margin-top:8px}
-  .wh-mres{display:block;background:var(--wh-panel);padding:0 12px;flex:none;max-height:38%;overflow:auto}
-  .wh-mres .wh-results{margin:0 0 10px}
-  .wh-mapwrap{flex:1}
-  .wh-tr .wh-zoom{display:none}
-  .wh-tl{left:10px;top:10px;right:60px;gap:6px}
-  .wh-tr{right:10px;top:10px}
+  .wh-mapwrap{flex:1;min-height:0}
+  .wh-fback,.wh-opt{position:absolute;z-index:7;top:calc(10px + env(safe-area-inset-top));display:grid;place-items:center;width:44px;height:44px;border-radius:50%;padding:0;cursor:pointer;color:var(--portal-text);background:var(--wh-panel);border:1px solid var(--wh-line2);box-shadow:0 6px 18px rgba(0,0,0,.32);text-decoration:none}
+  .wh-fback{left:10px}
+  .wh-opt{right:10px}
+  .wh-opt.on{border-color:var(--portal-teal);color:var(--portal-teal)}
+  .wh-tl,.wh-tr{display:none}
+  .wh-mapwrap.opts .wh-tl{display:flex;left:auto;right:10px;top:calc(62px + env(safe-area-inset-top));flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 20px);gap:6px}
+  .wh-mapwrap.opts .wh-tr{display:flex;flex-direction:row;align-items:center;right:10px;top:calc(110px + env(safe-area-inset-top))}
+  .wh-mapwrap.opts .wh-tr .wh-zoom{display:flex;flex-direction:row}
   .wh-count{height:36px;font-size:12.5px;padding:0 11px 0 10px;gap:7px}
   .wh-count b{font-size:14px}
   .wh-inview,.wh-sep{display:none}
   .wh-seg2{height:36px;padding:2px}.wh-seg2 button{padding:0 10px;font-size:12.5px}
   .wh-toggle{height:36px;padding:0 11px;font-size:12.5px;gap:6px}
   .wh-fab{width:40px;height:40px}
-  .wh-hint{bottom:40px;font-size:12px}
-  .wh-mbottom{display:block;flex:none;background:var(--wh-panel);border-top:1px solid var(--wh-line2);padding:12px 16px calc(12px + env(safe-area-inset-bottom));max-height:46%;overflow:auto;box-shadow:0 -14px 34px rgba(0,0,0,.25);position:relative;z-index:5}
+  .wh-hint{bottom:14px;font-size:12px}
+  .wh-mbottom{display:block;flex:none;background:var(--wh-panel);border-radius:22px 22px 0 0;padding:6px 16px calc(12px + env(safe-area-inset-bottom));max-height:56%;overflow:auto;box-shadow:0 -14px 34px rgba(0,0,0,.28);position:relative;z-index:5}
+  .wh-grab{display:block;width:40px;height:4px;border-radius:99px;background:var(--wh-line2);margin:2px auto 10px}
+  .wh-mbottom .wh-search{height:46px}
+  .wh-mbottom .wh-kbd{display:none}
+  .wh-mbottom .wh-results{margin:8px 0 0}
+  .wh-mtabs{margin-top:10px}
+  .wh-mtabs .wh-tabs{margin:0;padding:3px}
+  .wh-mtabs .wh-tabs button{height:36px;font-size:13px}
   .wh-mbottom .wh-recent{margin-top:12px}
-  .wh-mbottom .wh-recent.compact{margin:0 0 12px}
-  .wh-mbottom .wh-wname{font-size:19px}
-  .wh-mbottom .wh-card-top{margin-bottom:8px}
-  .wh-mbottom .wh-acts{margin:12px 0 0}.wh-mbottom .wh-btn{height:42px}.wh-mbottom .wh-btn.pri{height:46px}
-  .wh-mbottom .wh-facts{margin-top:12px}.wh-mbottom .wh-facts>div{padding:9px 10px}.wh-mbottom .wh-facts b{font-size:12.5px}
-  .wh-mini{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--wh-soft);font-weight:600}
-  .wh-mini b{color:var(--portal-text);font-size:15px;font-weight:760}
-  .wh-mini-muted{color:var(--portal-muted)}
+  .wh-mbottom .wh-recent.compact{margin:12px 0 0}
+  .wh-mfilt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:12px}
+  .wh-mview{display:inline-flex;align-items:center;gap:4px;height:42px;padding:0 12px;border-radius:12px;background:rgba(53,245,199,.12);color:var(--portal-teal);font-size:12.5px;font-weight:700;white-space:nowrap}
+  .wh-mview b{font-size:14px}
+  .wh-mbottom .wh-chips{margin-top:8px}
 }
 @media (max-width:400px){
   .wh-seglbl{display:none}
@@ -340,3 +338,4 @@
   .wh-callout.dock .wh-callout-name{font-size:15.5px}
   .wh-callout.dock .wh-callout-acts{margin-top:7px}
 }
+@media (max-width:760px){ .wh-mfilt .wh-sel select{font-size:12.5px;padding:0 24px 0 10px} .wh-mfilt .wh-sel:after{right:10px} }

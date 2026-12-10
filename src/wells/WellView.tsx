@@ -86,10 +86,10 @@ export default function WellView() {
     <p className="wx-sub">{row && <StatusPill status={row.status} />} {[row?.lsd, (row?.licence || well?.license) ? `Licence ${row?.licence || well?.license}` : "", row?.operator, [row?.contractor, row?.rig && `Rig ${row.rig}`].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}{version ? ` · details synced ${whenLabel(version)}` : ""} <button className={`wx-refresh${busy ? " busy" : ""}`} type="button" onClick={refresh} disabled={busy} aria-busy={busy} aria-label={busy ? "Refreshing this well…" : "Refresh this well"} title={busy ? "Refreshing this well…" : "Refresh this well"}><RefreshCw size={15} aria-hidden="true" /></button></p>
     {askError && <p className="portal-empty" role="alert">{askError}</p>}
     {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
-    <TopRow row={row} well={well} model={model} />
     <nav className="wx-tabs" aria-label="Well sections">
       {tabs.map((item) => <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
     </nav>
+    {current === "overview" && <TopRow id={id} row={row} well={well} model={model} />}
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>
       {current === "overview" && (well ? <OverviewBody id={id} well={well} model={model}><div className="wo-s12 wo-props"><Properties well={well} /></div></OverviewBody> : <DetailWaiting well={well} request={request} />)}
       {current === "reports" && <ReportsTab id={id} version={version} />}

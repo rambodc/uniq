@@ -3,7 +3,9 @@
 import { INTERMEDIATE_COLOR, SURFACE_COLOR, legColor, type Leg, type OverviewModel, type Report } from "./model";
 
 export const fmt = (n: number | null | undefined, d = 0) => (n == null || !Number.isFinite(n) ? "—" : n.toLocaleString("en-CA", { maximumFractionDigits: d, minimumFractionDigits: 0 }));
-export const shortDay = (iso: string | null | undefined) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—");
+/** Compact axis tick: "Mar 19 '22" (the year is kept, just tighter). */
+export const axisDay = (iso: string) => { const d = new Date(`${iso}T12:00:00`); return Number.isNaN(d.getTime()) ? "" : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} '${String(d.getFullYear()).slice(2)}`; };
+export const shortDay = (iso: string | null | undefined) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—");
 const dayMs = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 let uid = 0; const nextId = (p: string) => `${p}${++uid}`;
 
@@ -92,7 +94,7 @@ export function DepthChart({ model }: { model: OverviewModel }) {
   const tvd = reps.filter((r) => r.tvd != null && r.leg === 0);
   return <svg className="wo-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Measured depth by day for each leg">
     {ticks.map((m) => <g key={m}><line x1={p.l} x2={W - p.r} y1={Y(m)} y2={Y(m)} className="wo-gridline" /><text x={p.l - 6} y={Y(m) + 4} textAnchor="end">{fmt(m)}</text></g>)}
-    {days.map((d, i) => (i % every === 0 ? <text key={d} x={X(d)} y={H - 8} textAnchor="middle">{shortDay(d)}</text> : null))}
+    {days.map((d, i) => (i % every === 0 ? <text key={d} x={X(d)} y={H - 8} textAnchor="middle">{axisDay(d)}</text> : null))}
     {tvd.length > 1 && <path d={tvd.map((r, i) => `${i ? "L" : "M"}${X(r.day as string)} ${Y(r.tvd as number)}`).join(" ")} fill="none" stroke={INTERMEDIATE_COLOR} strokeWidth="2" strokeDasharray="4 4" />}
     {model.legs.map((leg) => {
       const own = leg.reports.filter((r) => r.day && r.md != null); if (!own.length) return null;
