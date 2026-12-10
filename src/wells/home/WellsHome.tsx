@@ -265,7 +265,12 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
         m.on("click", (e) => {
           const t = e.originalEvent as Event | undefined;
           const touch = !!t && (("pointerType" in t && (t as PointerEvent).pointerType === "touch") || t.type.startsWith("touch") || coarse());
-          const id = pickAt(e.point, touch ? 10 : 3);
+          let id = pickAt(e.point, touch ? 10 : 3);
+          // a click on the picked well's own leg lines / ends brings its card back too
+          if (!id && stRef.current.sel) {
+            const r = touch ? 10 : 4;
+            if (m.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ["sel-legs", "sel-case", "sel-ends"] }).length) id = stRef.current.sel;
+          }
           if (id) { pickRef.current(id, false); setCallout(id); }
           else if (!narrow()) setCallout(""); // desktop: an empty-map click closes the card. On a phone only the X closes it.
         });
@@ -343,8 +348,9 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const el = document.createElement("div"); el.className = "wh-selpin"; el.innerHTML = pinSvg;
     const reopen = (e: Event) => { e.stopPropagation(); setCallout(stRef.current.sel); };
     el.addEventListener("click", reopen);
+    el.setAttribute("role", "button"); el.setAttribute("aria-label", "Show this well's info");
     const mk = new ml.Marker({ element: el, anchor: "bottom" }).setLngLat([lon, lat]).addTo(m);
-    return () => { mk.remove(); };
+    return () => { el.removeEventListener("click", reopen); mk.remove(); };
   }, [selKey, ready]);
   // phone: coming back to the map (or restoring ?sel / ?focus) with a picked well shows its card again
   useEffect(() => {
@@ -406,6 +412,11 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
         const el = document.createElement("div"); el.className = `wh-label${p.row.id === sel ? " sel" : ""}`;
         el.textContent = short(p.row.name);
         const tag = document.createElement("span"); tag.textContent = n > 1 ? `${n} wells` : p.row.rig ? `Rig ${p.row.rig}` : ""; if (tag.textContent) el.append(tag);
+        if (p.row.id === sel) {
+          // the red label of the picked well: clicking it always brings its info card back
+          const id = p.row.id; el.classList.add("click"); el.setAttribute("role", "button");
+          el.addEventListener("click", (e) => { e.stopPropagation(); setCallout(id); });
+        }
         labels.push(new ml.Marker({ element: el, anchor: "top", offset: [0, 10] }).setLngLat([p.lon, p.lat]).addTo(m));
       }
     };
