@@ -2,14 +2,15 @@
  * results, Recently viewed, status tabs, then filters + stats + map key, or the picked well's summary) and the map edge to edge.
  * Phone: a compact header, the map, and a bottom section in the page flow. No overlays, modals or drawers.
  * The component stays mounted while a well is open (WellsApp keeps it), so Close brings back the same map instance. */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
-import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, Crosshair, Minus, Navigation, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, Copy, Crosshair, Minus, Navigation, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import WellIcon from "../../auth/WellIcon";
 import { ThemeToggle, usePortalTheme } from "../../auth/Theme";
 import { useAuth } from "../../auth/AuthContext";
-import { cachedIndex, dayLabel, inSegment, loadIndex, matches, whenLabel, type IndexMeta, type WellRow } from "../data";
+import { cachedIndex, dayLabel, loadWellAer, inSegment, loadIndex, matches, whenLabel, type IndexMeta, type WellRow } from "../data";
 import { legColor } from "../overview/model";
 import { loadGeo, mapPosition, STATUS_COLORS, STATUS_LABELS, statusKey, toLngLat, type GeoIndex, type GeoLeg, type StatusKey } from "../geo";
 import { agoLabel, clearRecent, touchRecent, useRecentWells, type RecentItem } from "../recent/recent";
@@ -41,6 +42,22 @@ const narrow = () => { try { return globalThis.matchMedia?.("(max-width: 760px)"
 const legLines = (p: { lat: number; lon: number }, legs: GeoLeg[]) => legs.map((l) => l.pts.map((pt) => toLngLat(p.lat, p.lon, pt)));
 const pinSvg = '<svg width="32" height="43" viewBox="0 0 30 40" aria-hidden="true"><path d="M15 1C7 1 1 7 1 15c0 10 14 24 14 24s14-14 14-24C29 7 23 1 15 1z" fill="#ea4335" stroke="#fff" stroke-width="1.6"/><circle cx="15" cy="15" r="5.5" fill="#7a1a12"/></svg>';
 const inSeg = (row: WellRow, seg: MapSeg) => inSegment(row, seg);
+/** "103/05-32-060-03W4/00" → "5-32-60-3W4" (the LSD part of a DLS UWI). Anything else is returned as is. */
+const shortLsd = (uwi: string) => {
+  const m = uwi.match(/\/(\d{2})-(\d{2})-(\d{3})-(\d{2})(W\d)\//i);
+  if (!m) return uwi;
+  const n = (v: string) => String(Number(v));
+  return `${n(m[1])}-${n(m[2])}-${n(m[3])}-${n(m[4])}${m[5].toUpperCase()}`;
+};
+const compactCount = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+// ---- left panel width (desktop): 408 px is the minimum and the default; up to 520 px, never more than 40% of the window
+const SIDE_MIN = 408, SIDE_MAX = 520;
+const sideMax = () => Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.floor(globalThis.innerWidth * 0.4)));
+const clampSide = (w: number) => Math.round(Math.min(Math.max(w, SIDE_MIN), sideMax()));
+const sideKey = (uid: string | undefined) => `uniqenergy-wells-panel-w:${uid || "anon"}`;
+const readSide = (uid: string | undefined) => { try { const w = Number(localStorage.getItem(sideKey(uid))); return Number.isFinite(w) && w > 0 ? clampSide(w) : SIDE_MIN; } catch { return SIDE_MIN; } };
+type CallSide = "dock" | "top" | "bottom" | "left" | "right" | "top-left" | "top-right" | "bottom-left" | "bottom-right";
+const CALL_SIDES: CallSide[] = ["top", "right", "left", "bottom", "top-right", "top-left", "bottom-right", "bottom-left"];
 const placeOf = (row: WellRow): Placed | null => { const p = mapPosition(row); return p ? { row, ...p, s: statusKey(row.status) } : null; };
 
 export default function WellsHome({ active = true }: { active?: boolean }) {
@@ -89,6 +106,13 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const stRef = useRef(st);
   const fitPending = useRef(!(st.c && st.z != null));
   const firstFit = useRef(true);
+  const [callout, setCallout] = useState("");
+  const calloutRef = useRef("");
+  useEffect(() => { calloutRef.current = callout; });
+  const [sideW, setSideW] = useState<number>(() => readSide(uid));
+  const [sideFor, setSideFor] = useState(uid);
+  if (uid !== sideFor) { setSideFor(uid); setSideW(readSide(uid)); }
+  const [dragging, setDragging] = useState(false);
 
   // keep URL + sessionStorage in step with the state (only while the map page is showing)
   useEffect(() => {
@@ -134,14 +158,14 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const p = row ? placeOf(row) : null; const m = mapRef.current;
     if (p && m && (fly || m.getZoom() < 10 || !m.getBounds().contains([p.lon, p.lat]))) m.flyTo({ center: [p.lon, p.lat], zoom: Math.max(m.getZoom(), 13), speed: 1.6 });
   };
-  const openWell = (id: string) => {
+  const openWell = (id: string, tab: "overview" | "aer" = "overview") => {
     const m = mapRef.current;
     if (m) { const c = m.getCenter(); stRef.current = { ...stRef.current, c: [c.lng, c.lat], z: m.getZoom() }; saveState(stRef.current); }
     touchRecent(uid, id, true);
     const go = (thumb: string) => {
       const q = toSearch(stRef.current);
       pushTempOrigin({ to: `/wells${q ? `?${q}` : ""}`, label: "Wells map", thumb, key: "wells.map" });
-      navigate(`/wells/${encodeURIComponent(id)}/overview`);
+      navigate(`/wells/${encodeURIComponent(id)}/${tab}`);
     };
     if (!m) { go(""); return; }
     // WebGL clears the canvas after each frame: grab the thumbnail right after a fresh render (or give up after 200 ms).
@@ -203,15 +227,28 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
         m.addSource("sel-ends", { type: "geojson", data: fcol([]) });
         m.addLayer({ id: "legs-case", type: "line", source: "legs", minzoom: LEGS_MIN_ZOOM, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#04121a", "line-opacity": 0.55, "line-width": ["interpolate", ["linear"], ["zoom"], 9.5, 1.6, 13, 4.2, 16, 8] } });
         m.addLayer({ id: "legs", type: "line", source: "legs", minzoom: LEGS_MIN_ZOOM, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dot as never, "line-opacity": 0.75, "line-width": ["interpolate", ["linear"], ["zoom"], 9.5, 0.8, 13, 2.2, 16, 4.5] } });
+        // invisible, generous hit area so one tap on a small dot (phone) picks the well
+        m.addLayer({ id: "hit", type: "circle", source: "wells", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 11, 11, 15, 15, 18], "circle-opacity": 0 } });
         m.addLayer({ id: "clq", type: "circle", source: "wells", filter: ["has", "point_count"], paint: { "circle-radius": 16, "circle-opacity": 0 } });
         m.addLayer({ id: "pg", type: "circle", source: "wells", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 7, 11, 12, 15, 16], "circle-color": dot as never, "circle-opacity": ["match", ["get", "s"], "completed", 0.14, 0.3], "circle-blur": 0.7 } });
         m.addLayer({ id: "pd", type: "circle", source: "wells", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ["match", ["get", "s"], "completed", 3.2, 5.2], 11, ["match", ["get", "s"], "completed", 4.4, 7], 15, ["match", ["get", "s"], "completed", 5.5, 8.5]], "circle-color": dot as never, "circle-stroke-color": "#ffffff", "circle-stroke-width": ["match", ["get", "s"], "completed", 1, 1.8] } });
         m.addLayer({ id: "sel-case", type: "line", source: "sel-legs", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#04121a", "line-opacity": 0.8, "line-width": ["interpolate", ["linear"], ["zoom"], 8, 3, 13, 7, 16, 12] } });
         m.addLayer({ id: "sel-legs", type: "line", source: "sel-legs", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.8, 13, 4, 16, 7] } });
         m.addLayer({ id: "sel-ends", type: "circle", source: "sel-ends", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 2, 15, 5.5], "circle-color": "#06202a", "circle-stroke-color": ["get", "c"], "circle-stroke-width": 2 } });
-        m.on("click", "pd", (e) => { const id = e.features?.[0]?.properties?.id; if (typeof id === "string") pickRef.current(id, false); });
-        m.on("mouseenter", "pd", () => { m.getCanvas().style.cursor = "pointer"; });
-        m.on("mouseleave", "pd", () => { m.getCanvas().style.cursor = ""; });
+        const pickAt = (pt: { x: number; y: number }, r: number) => {
+          const feats = m.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], { layers: ["hit", "pd"] });
+          let best = "", bestD = Infinity;
+          for (const f of feats) { const id = f.properties?.id; if (typeof id !== "string" || f.geometry.type !== "Point") continue; const q = m.project(f.geometry.coordinates as [number, number]); const d = (q.x - pt.x) ** 2 + (q.y - pt.y) ** 2; if (d < bestD) { bestD = d; best = id; } }
+          return best;
+        };
+        m.on("click", (e) => {
+          const t = e.originalEvent as Event | undefined;
+          const touch = !!t && (("pointerType" in t && (t as PointerEvent).pointerType === "touch") || t.type.startsWith("touch") || coarse());
+          const id = pickAt(e.point, touch ? 10 : 3);
+          if (id) { pickRef.current(id, false); setCallout(id); }
+          else setCallout(""); // empty map: close the on-map info card (the left panel keeps its picked well)
+        });
+        m.on("mousemove", (e) => { m.getCanvas().style.cursor = pickAt(e.point, 3) ? "pointer" : ""; });
         const sync = () => {
           const el2 = m.getContainer(); if (!el2.clientWidth || !el2.clientHeight) return; // hidden while a well is open
           const b = m.getBounds(); setView({ w: b.getWest(), s: b.getSouth(), e: b.getEast(), n: b.getNorth(), z: m.getZoom() });
@@ -310,7 +347,9 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       if (m.getZoom() < LABEL_MIN_ZOOM) return;
       const b = m.getBounds(); const W = m.getCanvas().clientWidth, H = m.getCanvas().clientHeight;
       const sel = stRef.current.sel;
-      const inView = placed.filter((p) => b.contains([p.lon, p.lat])).sort((a, z) => (a.row.id === sel ? -1 : z.row.id === sel ? 1 : 0) || Number(a.s === "completed") - Number(z.s === "completed"));
+      // the picked well's info card replaces its small label
+      const hide = calloutRef.current && calloutRef.current === sel ? sel : "";
+      const inView = placed.filter((p) => p.row.id !== hide && b.contains([p.lon, p.lat])).sort((a, z) => (a.row.id === sel ? -1 : z.row.id === sel ? 1 : 0) || Number(a.s === "completed") - Number(z.s === "completed"));
       const pads = new Set<string>(); const boxes: { x: number; y: number }[] = [];
       for (const p of inView) {
         if (labels.length >= (W < 600 ? 4 : 8)) break;
@@ -327,7 +366,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     };
     m.on("idle", draw); m.on("moveend", draw); draw();
     return () => { m.off("idle", draw); m.off("moveend", draw); bubbles.forEach((b) => b.remove()); labels.forEach((l) => l.remove()); };
-  }, [placed, st.sel, ready]);
+  }, [placed, st.sel, ready, callout]);
   // returning from a well: the container was hidden; give the map its size back and refresh the thumbnail later
   useEffect(() => {
     const m = mapRef.current; if (!m || !ready || !active) return;
@@ -341,6 +380,38 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, [active]);
 
+  // Esc closes the on-map info card
+  useEffect(() => {
+    if (!active || !callout) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setCallout(""); };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  }, [active, callout]);
+  // the window got narrower: keep the panel within 40% of it
+  useEffect(() => {
+    const onResize = () => setSideW((w) => clampSide(w));
+    window.addEventListener("resize", onResize); return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const saveSide = (w: number) => { try { if (w <= SIDE_MIN) localStorage.removeItem(sideKey(uid)); else localStorage.setItem(sideKey(uid), String(w)); } catch { /* private mode */ } };
+  const onHandleDown = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX, startW = sideW; let last = startW;
+    setDragging(true);
+    const move = (ev: PointerEvent) => { last = clampSide(startW + ev.clientX - startX); setSideW(last); };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); setDragging(false); saveSide(last); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+  };
+  const onHandleKey = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home") return;
+    e.preventDefault();
+    const w = e.key === "Home" ? SIDE_MIN : clampSide(sideW + (e.key === "ArrowRight" ? 16 : -16));
+    setSideW(w); saveSide(w);
+  };
+  const resetSide = () => { setSideW(SIDE_MIN); saveSide(SIDE_MIN); };
+
+  const calloutRow = callout && callout === st.sel ? byId.get(callout) || null : null;
+  const callPos = useMemo(() => (calloutRow ? placeOf(calloutRow) : null), [calloutRow]);
+  const calloutLegs = useMemo(() => (calloutRow && geo ? geo.get(calloutRow.id) || [] : []), [calloutRow, geo]);
   const inView = useMemo(() => view ? placed.filter((p) => p.lon >= view.w && p.lon <= view.e && p.lat >= view.s && p.lat <= view.n) : placed, [placed, view]);
   const searching = !!(st.q || st.op || st.ctr);
   const unplaced = shown.length - placed.length;
@@ -387,7 +458,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     </ul></section>;
   };
 
-  const tabs = <nav className="wh-tabs" aria-label="Well status">{SEGS.map((s) => <button key={s.id} type="button" className={st.seg === s.id ? "on" : ""} aria-pressed={st.seg === s.id} onClick={() => update({ seg: s.id, sel: "", op: "", ctr: "" }, true)}>{s.label} <b>{rows ? counts[s.id].toLocaleString() : "…"}</b></button>)}</nav>;
+  const tabs = <nav className="wh-tabs" aria-label="Well status">{SEGS.map((s) => <button key={s.id} type="button" className={st.seg === s.id ? "on" : ""} aria-pressed={st.seg === s.id} onClick={() => update({ seg: s.id, sel: "", op: "", ctr: "" }, true)}><span className="wh-tab-l">{s.label}</span>{rows ? <><b>{counts[s.id].toLocaleString()}</b><b className="wh-tab-k" aria-hidden="true">{compactCount(counts[s.id])}</b></> : <b>…</b>}</button>)}</nav>;
   const selects = <>
     <div className="wh-sel"><select aria-label="Operator" className={st.op ? "on" : ""} value={st.op} onChange={(e) => update({ op: e.target.value, sel: "" }, true)}><option value="">All operators</option>{operators.map((o) => <option key={o} value={o}>{o}</option>)}</select></div>
     <div className="wh-sel"><select aria-label="Contractor or rig" className={st.ctr ? "on" : ""} value={st.ctr} onChange={(e) => update({ ctr: e.target.value, sel: "" }, true)}><option value="">All contractors / rigs</option>{contractors.map((o) => <option key={o} value={o}>{o}</option>)}</select></div>
@@ -437,10 +508,13 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       <button type="button" className="wh-fab wh-glass" aria-label="Show all wells" title="Show all wells" onClick={() => fitAll(placed, searching ? 12.5 : 9, 700)}><Crosshair size={18} /></button>
     </div>
     {showLegs && (view?.z ?? 0) < LEGS_MIN_ZOOM && !selected && <div className="wh-hint wh-glass">Zoom in to see wellbore legs</div>}
+    {calloutRow && callPos && <MapCallout map={mapRef} pos={callPos} row={calloutRow} legs={calloutLegs} geoLoaded={!!geo} onOpenTab={(tab) => openWell(calloutRow.id, tab)} onClose={() => setCallout("")} onFit={fitLegs} />}
   </section>;
 
-  return <div className="wh" data-active={active ? "1" : "0"}>
+  return <div className={`wh${dragging ? " dragging" : ""}`} data-active={active ? "1" : "0"} style={{ "--wh-sidew": `${sideW}px` } as CSSProperties}>
     <aside className="wh-side" aria-label="Wells">
+      <button type="button" className="wh-handle" aria-label="Resize panel (drag, or double-click to reset)"
+        title="Drag to widen the panel · double-click to reset" onPointerDown={onHandleDown} onDoubleClick={resetSide} onKeyDown={onHandleKey}><i /></button>
       <div className="wh-top">
         <Link className="wh-back" to="/dashboard"><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></Link>
         <Link className="wh-brand" to="/dashboard" aria-label="UniqEnergy home"><img src="/brand/uniqenergy-mark-64.png" alt="" width={22} height={22} /><span>UniqEnergy</span></Link>
@@ -517,4 +591,160 @@ function WellCard({ row, pos, legs, geoLoaded, pad, compact, onBack, onPick, onF
     {pad.length > 0 && <div className="wh-pad"><div className="wh-h"><span>Also on this pad · {pad.length}</span></div>
       <ul>{pad.slice(0, 6).map((p) => <li key={p.row.id}><button type="button" className="wh-res" onClick={() => onPick(p.row.id)}><i className="wh-dot" style={{ color: STATUS_COLORS[p.s] }} /><span className="wh-res-main"><strong>{p.row.name}</strong><small>{p.row.operator} · {p.row.lsd}</small></span>{p.row.rig ? <span className="wh-rig">Rig {p.row.rig}</span> : <span />}</button></li>)}</ul></div>}
   </div>;
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+type Seg = { a: { x: number; y: number }; b: { x: number; y: number } };
+const hitsSegment = (r: Box, s: Seg) => {
+  // Liang–Barsky: does segment a→b cross the rectangle?
+  const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y; let t0 = 0, t1 = 1;
+  const clip = (p: number, q: number) => { if (p === 0) return q >= 0; const t = q / p; if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; } return true; };
+  return clip(-dx, s.a.x - r.x) && clip(dx, r.x + r.w - s.a.x) && clip(-dy, s.a.y - r.y) && clip(dy, r.y + r.h - s.a.y);
+};
+const overlapArea = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/** On-map info card anchored to the picked well's pin (a MapLibre marker, so it moves with the map). It picks the side of the
+ *  pin with the fewest wellbore legs and the most room, and re-checks while the map moves. */
+function MapCallout({ map, pos, row, legs, geoLoaded, onOpenTab, onClose, onFit }: { map: RefObject<MlMap | null>; pos: Placed; row: WellRow; legs: GeoLeg[]; geoLoaded: boolean; onOpenTab: (tab: "overview" | "aer") => void; onClose: () => void; onFit: () => void }) {
+  const [host] = useState(() => { const d = document.createElement("div"); d.className = "wh-callout-host"; return d; });
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const markerRef = useRef<Marker | null>(null);
+  const frameRef = useRef(0);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const replaceRef = useRef<(() => void) | null>(null);
+  const [side, setSide] = useState<CallSide>("top");
+  const legsRef = useRef(legs);
+  useEffect(() => { legsRef.current = legs; });
+  const key = `${pos.lon},${pos.lat}`;
+  useEffect(() => {
+    const m = map.current; if (!m) return;
+    let cancelled = false;
+    (async () => {
+      const ml = await import("maplibre-gl");
+      if (cancelled) return;
+      const [lon, lat] = key.split(",").map(Number);
+      markerRef.current = new ml.Marker({ element: host, anchor: "center" }).setLngLat([lon, lat]).addTo(m);
+      const place = () => {
+        frameRef.current = 0;
+        const card = cardRef.current; if (!card || !markerRef.current) return;
+        const c = m.getContainer(); const W = c.clientWidth, H = c.clientHeight;
+        const P = m.project([lon, lat]); const cw = card.offsetWidth, ch = card.offsetHeight;
+        const segs: Seg[] = [];
+        const addLine = (pts: [number, number][]) => { for (let i = 1; i < pts.length; i++) segs.push({ a: m.project(pts[i - 1]), b: m.project(pts[i]) }); };
+        for (const l of legsRef.current) addLine(l.pts.map((pt) => toLngLat(lat, lon, pt)));
+        for (const f of m.queryRenderedFeatures({ layers: ["legs"] })) { const g = f.geometry; if (g.type === "LineString") addLine(g.coordinates as [number, number][]); else if (g.type === "MultiLineString") for (const line of g.coordinates) addLine(line as [number, number][]); }
+        const obstacles: Box[] = [".wh-tl > *", ".wh-tr > *", ".wh-hint"].flatMap((sel) => { const e = c.parentElement?.querySelector(sel); if (!e) return []; const r = e.getBoundingClientRect(); const o = c.getBoundingClientRect(); return [{ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }]; });
+        const pinTop = 46, pinHalf = 15, gap = 12, edge = 8;
+        let best: CallSide = "top", bestScore = Infinity; let bx = 0, by = 0;
+        CALL_SIDES.forEach((sd, rank) => {
+          const horiz = sd.endsWith("right") ? "right" : sd.endsWith("left") ? "left" : "";
+          const vert = sd.startsWith("top") ? "top" : sd.startsWith("bottom") ? "bottom" : "";
+          let x = P.x - cw / 2, y = P.y - pinTop - gap - ch;
+          if (horiz === "right") x = P.x + pinHalf + gap;
+          if (horiz === "left") x = P.x - pinHalf - gap - cw;
+          if (vert === "bottom") y = P.y + gap + 8;
+          if (horiz && !vert) y = P.y - pinTop / 2 - ch / 2;
+          if (horiz && vert === "top") y = P.y - pinTop - ch + 10;
+          if (horiz && vert === "bottom") y = P.y - 10;
+          const r = { x, y, w: cw, h: ch };
+          let score = rank * 0.5;
+          score += (Math.max(0, edge - r.x) + Math.max(0, r.x + r.w - (W - edge)) + Math.max(0, edge - r.y) + Math.max(0, r.y + r.h - (H - edge))) * 40;
+          for (const sg of segs) if (hitsSegment(r, sg)) score += 30;
+          for (const o of obstacles) score += overlapArea(r, o) / 50;
+          // the pin itself and its dot must stay visible
+          score += overlapArea(r, { x: P.x - pinHalf, y: P.y - pinTop, w: pinHalf * 2, h: pinTop + 4 }) * 2;
+          if (score < bestScore) { bestScore = score; best = sd; bx = x; by = y; }
+        });
+        // Phone: if no side of the pin has room for the card, use a compact card docked at the top of the map and
+        // slide the camera (padding, not a saved camera change) so the pin sits in the clear strip below the card.
+        if (narrow()) {
+          const fits = (x: number, y: number) => {
+            const r = { x, y, w: cw, h: ch };
+            if (x < edge || y < edge || x + cw > W - edge || y + ch > H - edge) return false;
+            if (overlapArea(r, { x: P.x - pinHalf, y: P.y - pinTop, w: pinHalf * 2, h: pinTop + 4 }) > 0) return false;
+            return !obstacles.some((o) => overlapArea(r, o) > 0);
+          };
+          if (!fits(bx, by)) {
+            best = "dock"; bx = (W - cw) / 2; by = edge;
+            const topCtl = Math.max(0, ...obstacles.filter((o) => o.y < H / 2 && o.y + o.h < H * 0.4).map((o) => o.y + o.h));
+            by = Math.max(by, topCtl + 10);
+            // one facts line (operator · rig · spud · TD) keeps the card short enough to leave the pin visible
+            if (by + ch > H - 90) card.classList.add("tight");
+            const want = Math.round(ch + edge * 2 + pinTop / 2);
+            if (want < H * 0.75) {
+              const padTop = Math.round(ch + edge * 2);
+              const cur = m.getPadding();
+              if (Math.abs((cur.top || 0) - padTop) > 2) {
+                const ll = markerRef.current?.getLngLat();
+                if (ll) m.easeTo({ center: ll, padding: { top: padTop, bottom: 0, left: 0, right: 0 }, duration: 350 });
+              }
+            }
+          }
+        }
+        bx = Math.min(Math.max(bx, edge), Math.max(edge, W - edge - cw));
+        by = Math.min(Math.max(by, edge), Math.max(edge, H - edge - ch));
+        setSide(best);
+        card.style.left = `${Math.round(bx - P.x)}px`; card.style.top = `${Math.round(by - P.y)}px`;
+      };
+      const schedule = () => { if (!frameRef.current) frameRef.current = requestAnimationFrame(place); };
+      replaceRef.current = schedule;
+      place();
+      m.on("move", schedule); m.on("resize", schedule); m.on("idle", schedule);
+      const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null; ro?.observe(host); if (cardRef.current) ro?.observe(cardRef.current);
+      cleanupRef.current = () => { m.off("move", schedule); m.off("resize", schedule); m.off("idle", schedule); ro?.disconnect(); if (frameRef.current) cancelAnimationFrame(frameRef.current); };
+    })();
+    return () => {
+      cancelled = true;
+      cleanupRef.current?.(); cleanupRef.current = null;
+      markerRef.current?.remove(); markerRef.current = null;
+      if (m.getPadding().top) m.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 300 });
+    };
+  }, [map, host, key]);
+  // legs arrive a moment after the click: re-place
+  useEffect(() => { replaceRef.current?.(); }, [legs]);
+
+  const s = statusKey(row.status);
+  const day = (v: string) => dayLabel(v).replace(/, \d{4}$/, "");
+  const dates = row.spud || row.released
+    ? `${row.spud ? day(row.spud) : "—"} → ${row.released ? day(row.released) : "—"}`
+    : row.lastReport ? `Last report ${day(row.lastReport)}` : "No reports yet";
+  const drilled = legs.reduce((t, l) => t + (l.md || 0), 0);
+  const td = row.td || (legs.length ? Math.max(...legs.map((l) => l.md || 0)) : 0);
+  const m = (n: number) => `${Math.round(n).toLocaleString("en-CA")} m`;
+  const summary = legs.length ? `${legs.length} leg${legs.length === 1 ? "" : "s"}${drilled && drilled !== td ? `, ${m(drilled)} drilled` : ""}` : geoLoaded ? "No legs recorded" : "";
+  const [copied, setCopied] = useState(false);
+  const copyLsd = () => { navigator.clipboard?.writeText(shortLsd(row.lsd)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }).catch(() => undefined); };
+  const compact = narrow();
+  const [aer, setAer] = useState<{ id: string; has: boolean } | null>(null);
+  useEffect(() => {
+    let on = true;
+    loadWellAer(row.id).then((d) => { if (on) setAer({ id: row.id, has: !!d?.hasData }); }).catch(() => { if (on) setAer({ id: row.id, has: false }); });
+    return () => { on = false; };
+  }, [row.id]);
+  const hasAer = aer?.id === row.id && aer.has;
+  const href = (tab: string) => `/wells/${encodeURIComponent(row.id)}/${tab}`;
+  const plain = (e: ReactMouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return false; e.preventDefault(); return true; };
+  return createPortal(<div ref={cardRef} className={`wh-callout ${side}`} role="group" aria-label={`${row.name} on the map`}>
+    {side !== "dock" && <span className="wh-callout-arrow" aria-hidden="true" />}
+    <div className="wh-callout-top">
+      <span className={`wh-pill ${s}`}><i />{row.status || STATUS_LABELS[s]}</span>
+      <span className="wh-callout-lsd" title={row.lsd}>{row.lsd ? shortLsd(row.lsd) : "No UWI recorded"}{row.lsd && <button type="button" className="wh-callout-copy" aria-label={copied ? "LSD copied" : "Copy LSD"} onClick={copyLsd}>{copied ? <Check size={13} /> : <Copy size={13} />}</button>}</span>
+      {hasAer && <a className="wh-callout-aer" href={href("aer")} onClick={(e) => { if (plain(e)) onOpenTab("aer"); }} title="Open the AER tab">AER</a>}
+      <button type="button" className="wh-callout-x" aria-label="Close info" onClick={(e) => { e.stopPropagation(); onClose(); }}><X size={16} /></button>
+    </div>
+    <strong className="wh-callout-name">{row.name}</strong>
+    
+    <dl className="wh-callout-grid">
+      <div><dt>Operator</dt><dd>{row.operator || "—"}</dd></div>
+      <div><dt>Rig</dt><dd>{row.rig ? `Rig ${row.rig}` : row.contractor || "—"}</dd></div>
+      <div><dt>{row.spud || row.released ? <><span className="wh-d-full">Spud → release</span><span className="wh-d-short">Spud</span></> : "Reports"}</dt><dd><span className="wh-d-full">{dates}</span><span className="wh-d-short">{row.spud ? day(row.spud) : dates}</span></dd></div>
+      <div><dt>TD</dt><dd>{td ? m(td) : geoLoaded ? "—" : "…"}</dd></div>
+    </dl>
+    {summary && <p className="wh-callout-sum">{summary}</p>}
+    <div className="wh-callout-acts">
+      <a className="wh-callout-open" href={href("overview")} onClick={(e) => { if (plain(e)) onOpenTab("overview"); }}>Open well <ArrowRight size={16} aria-hidden="true" /></a>
+      <a className="wh-callout-btn" href={directions(pos)} target="_blank" rel="noreferrer"><Navigation size={16} aria-hidden="true" /><span>Directions</span></a>
+      {!compact && <button type="button" className="wh-callout-btn" onClick={onFit} disabled={!legs.length}><Crosshair size={16} aria-hidden="true" /><span>Fit legs</span></button>}
+    </div>
+  </div>, host);
 }
