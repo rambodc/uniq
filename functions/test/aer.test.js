@@ -81,7 +81,7 @@ test("every AER and Wells callable checks the mini app first", () => {
 });
 
 test("AER and Wells copy no prices: the box strips money keys and the UI has no money helper", () => {
-  const wellsUi = ["../../src/wells/data.ts", "../../src/wells/WellView.tsx", "../../src/wells/ReportPage.tsx", "../../src/wells/WellsList.tsx"].map((p) => readFileSync(new URL(p, import.meta.url), "utf8")).join("\n");
+  const wellsUi = ["../../src/wells/data.ts", "../../src/wells/WellView.tsx", "../../src/wells/ReportPage.tsx", "../../src/wells/home/WellsHome.tsx"].map((p) => readFileSync(new URL(p, import.meta.url), "utf8")).join("\n");
   assert.doesNotMatch(wellsUi, /money\(|currency|\$\{?\s*cost|usedCost|dailyTotalCost|priceEach/);
 });
 
