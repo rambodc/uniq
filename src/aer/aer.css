@@ -21,7 +21,6 @@
 .aer-unread{width:10px;height:10px;border-radius:50%;background:var(--accent);flex:none;align-self:center}
 .aer-foot{margin:18px 0 0;color:var(--portal-muted);font-size:13px;line-height:1.55}
 .portal-tile{position:relative}
-.aer-tile-badge{position:absolute;top:-6px;right:-6px;z-index:2;min-width:22px;height:22px;padding:0 6px;display:grid;place-items:center;border-radius:999px;background:#ef4a5b;color:#fff;font-size:12px;font-weight:800;box-shadow:0 0 0 3px var(--portal-bg)}
 .portal-tile .portal-tile-icon{position:relative}
 /* chat page */
 .aer-chat{display:grid;gap:14px;margin:0 0 16px}

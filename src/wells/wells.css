@@ -125,3 +125,10 @@
   .wx-rep.wx-doc>:nth-child(3){grid-column:3}
   .wx-rep.wx-doc>.pdf{grid-column:3;justify-self:start}
 }
+
+/* floating round Back (appears once the page's Back scrolls away) */
+.wx-fback{position:fixed;z-index:40;top:12px;left:max(8px,calc((100vw - 1100px) / 2 - 66px));width:48px;height:48px;display:grid;place-items:center;border-radius:50%;color:#032018;background:linear-gradient(135deg,#35f5c7,#12caa7);box-shadow:0 10px 26px rgba(0,0,0,.35),0 0 0 4px color-mix(in srgb,var(--portal-bg) 75%,transparent);opacity:0;transform:scale(.7);pointer-events:none;transition:opacity .18s ease,transform .18s ease}
+.wx-fback.show{opacity:1;transform:none;pointer-events:auto}
+.portal-main:has(.wm) .wx-fback{left:max(8px,calc((100vw - 1440px) / 2 - 66px))}
+@media(max-width:1239px){.wx-fback-wide{display:none}}
+@media(max-width:800px){.wx-fback{top:10px;left:8px;width:44px;height:44px}.wx-fback svg{width:20px;height:20px}}
