@@ -108,6 +108,8 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const [base, setBase] = useState<Base>(readBase);
   const [showLegs, setShowLegs] = useState(true);
   const [geo, setGeo] = useState<GeoIndex | null>(null);
+  const [geoFailed, setGeoFailed] = useState(false);
+  const [geoTry, setGeoTry] = useState(0);
   const [view, setView] = useState<Bounds | null>(null);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
@@ -344,9 +346,12 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   useEffect(() => {
     if (!wantGeo || geo) return;
     let on = true;
-    const t = setTimeout(() => loadGeo().then((g) => { if (on) setGeo(g); }).catch(() => undefined), st.sel || (view?.z ?? 0) >= LEGS_MIN_ZOOM - 1 ? 0 : 1500);
+    const t = setTimeout(() => {
+      const attempt = (left: number): Promise<GeoIndex> => loadGeo().catch((e: unknown) => left > 0 ? new Promise<void>((r) => setTimeout(r, 1500)).then(() => attempt(left - 1)) : Promise.reject(e));
+      attempt(2).then((g) => { if (on) { setGeo(g); setGeoFailed(false); } }).catch(() => { if (on) setGeoFailed(true); });
+    }, st.sel || (view?.z ?? 0) >= LEGS_MIN_ZOOM - 1 ? 0 : 1500);
     return () => { on = false; clearTimeout(t); };
-  }, [wantGeo, geo, st.sel, view?.z]);
+  }, [wantGeo, geo, st.sel, view?.z, geoTry]);
   useEffect(() => {
     const m = mapRef.current; if (!m || !ready) return;
     const others: GeoJSON.Feature[] = [];
@@ -639,6 +644,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     <Link className="wh-fback" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={20} aria-hidden="true" /></Link>
     <button type="button" className={`wh-opt${optsOpen ? " on" : ""}`} aria-label={optsOpen ? "Hide map options" : "Map options"} aria-expanded={optsOpen} onClick={() => setOptsOpen(!optsOpen)}>{optsOpen ? <X size={20} aria-hidden="true" /> : <Layers size={20} aria-hidden="true" />}</button>
     {failed && <p className="wh-fail">The map could not start in this browser.</p>}
+    {!failed && geoFailed && <p className="wh-fail wh-geofail" role="status">Well paths could not be loaded. <button type="button" onClick={() => { setGeoFailed(false); setGeoTry((n) => n + 1); }}>Try again</button></p>}
     <div className="wh-tl">
       <span className="wh-count wh-glass"><i className="wh-live" /><b>{inView.length.toLocaleString()}</b><span className="wh-inview">in view</span><span className="wh-sep" /><span className="wh-seglbl">{segLabel}</span></span>
       <span className="wh-seg2 wh-glass" role="group" aria-label="Base map"><button type="button" className={base === "sat" ? "on" : ""} aria-pressed={base === "sat"} onClick={() => setBase("sat")}>Satellite</button><button type="button" className={base === "map" ? "on" : ""} aria-pressed={base === "map"} onClick={() => setBase("map")}>Map</button></span>

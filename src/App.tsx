@@ -18,6 +18,7 @@ import { isPrivatePage } from "./auth/privatePaths";
 import { ThemeProvider } from "./auth/Theme";
 import ReportButton from "./report/ReportButton";
 import "./auth/portal.css";
+import RouteErrorBoundary from "./core/RouteErrorBoundary";
 
 function PortalFrame() { return <ThemeProvider><Outlet /><ReportButton /></ThemeProvider>; }
 
@@ -35,7 +36,7 @@ function RouteMetadata() {
 }
 
 export default function App() {
-  return <AuthProvider><RouteMetadata /><Routes>
+  return <AuthProvider><RouteMetadata /><RouteErrorBoundary><Routes>
     <Route element={<PortalFrame />}>
     <Route path="/signin" element={<SignIn />} />
     <Route element={<RequireMiniApp />}><Route path="/dashboard" element={<Dashboard />} /></Route>
@@ -52,5 +53,5 @@ export default function App() {
     <Route element={<RequireMiniApp app="profile" />}><Route path="/profile" element={<ProfileApp />} /></Route>
     </Route>
     <Route path="*" element={<PublicSite />} />
-  </Routes></AuthProvider>;
+  </Routes></RouteErrorBoundary></AuthProvider>;
 }

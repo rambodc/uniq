@@ -363,3 +363,5 @@
 html.wh-kb .wh-sheet{transition:none}
 .wh-tabs-top{margin:6px 0 14px}
 @media (max-width:760px){ .wh-sheet-head .wh-mtabs{margin:0 0 10px} }
+.wh-geofail{inset:auto 12px calc(12px + env(safe-area-inset-bottom)) 12px;padding:8px 12px;border-radius:12px;background:rgba(3,19,29,.82);font-size:13px}
+.wh-geofail button{margin-left:6px;padding:4px 12px;border:1px solid rgba(255,255,255,.4);border-radius:999px;background:none;color:#fff;font:inherit;font-weight:700;cursor:pointer}

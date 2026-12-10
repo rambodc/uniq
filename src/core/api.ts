@@ -31,6 +31,23 @@ export type Profile = { firstName: string; lastName: string; email: string; phot
 export type Access = { type: UserType | null; miniApps: MiniAppId[]; profile: Profile | null };
 export const getAccess = () => invoke<undefined, Access>("getAccess");
 
+/** Errors worth trying again: a 401 from App Check or a stale sign-in token, a dropped connection, a timeout. A real "no access"
+ *  answer is a successful call with type null, so it never lands here. */
+const transientAccess = (error: unknown) => {
+  const code = String((error as { code?: unknown })?.code ?? "");
+  const status = Number((error as { status?: unknown; httpStatus?: unknown })?.status ?? (error as { httpStatus?: unknown })?.httpStatus ?? 0);
+  return /unauthenticated|unavailable|deadline-exceeded|internal|app-check|network/i.test(code) || status === 401 || /app.?check|401|unauthenticated/i.test(String((error as Error)?.message ?? ""));
+};
+/** getAccess with up to 3 retries (about 0.8 s, 2 s, 4 s apart) when the failure looks temporary. */
+export async function getAccessWithRetry(delays: number[] = [800, 2000, 4000]): Promise<Access> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await getAccess(); } catch (error) {
+      if (attempt >= delays.length || !transientAccess(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+
 export type InviteStatus = "sent" | "delivered" | "delayed" | "bounced" | "complained" | "failed";
 export type UserInvite = { status: InviteStatus; at: string | null; by: string; error: string | null; checkedAt: string | null };
 export type InviteResult = { sent: true; id: string } | { sent: false; reason: string };
