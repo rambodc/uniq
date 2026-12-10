@@ -3,8 +3,8 @@ import { Link, NavLink, useParams } from "react-router-dom";
 import { Files, FileText, Image, RefreshCw, Sparkles, Ticket } from "lucide-react";
 import { messageOf, requestWellDetail } from "../core/api";
 import { asList, dayLabel, grouped, loadGroup, loadIndex, loadWell, loadWellAer, nearestOurs, prettyEmail, watchRequest, whenLabel, type DetailRequest, type DocMap, type WellRow } from "./data";
-import { WellsPage } from "./chrome";
-import { StatusPill } from "./WellsList";
+import { StatusPill, WellTempPage } from "./chrome";
+import { touchRecent } from "./recent/recent";
 import { readWellsListState, saveWellsListState, type DocsType } from "./listState";
 import { useAuth } from "../auth/AuthContext";
 import OverviewBody, { TopRow } from "./overview/Overview";
@@ -41,6 +41,10 @@ export default function WellView() {
   const asked = useRef("");
   const [aer, setAer] = useState<{ id: string; doc: WellAer | null } | null>(null);
   const [askError, setAskError] = useState("");
+  const { user } = useAuth();
+  const uid = user?.uid;
+  // Opening a well (from the map, a link or the address bar) puts it at the top of Recently viewed.
+  useEffect(() => { touchRecent(uid, id, true); }, [uid, id]);
 
   useEffect(() => {
     let active = true;
@@ -76,9 +80,9 @@ export default function WellView() {
   const counts: Partial<Record<Tab, number>> = { reports: Number(derived.reportCount) || row?.reports || undefined, documents: Number(derived.documents) || undefined };
   const refresh = () => { setAskError(""); requestWellDetail(id).catch((error) => setAskError(messageOf(error, "The well could not be refreshed."))); };
 
-  if (rows && !row && well === null) return <WellsPage title="Well" backTo="/wells"><p className="portal-empty">That well is not in the list.</p></WellsPage>;
+  if (rows && !row && well === null) return <WellTempPage title="Well"><p className="portal-empty">That well is not in the Wells index.</p></WellTempPage>;
   const name = row?.name || String(well?.name || "Well");
-  return <WellsPage title={name} eyebrow="Wells · Well" backTo="/wells">
+  return <WellTempPage title={name} status={row?.status}>
     <p className="wx-sub">{row && <StatusPill status={row.status} />} {[row?.lsd, (row?.licence || well?.license) ? `Licence ${row?.licence || well?.license}` : "", row?.operator, [row?.contractor, row?.rig && `Rig ${row.rig}`].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}{version ? ` · details synced ${whenLabel(version)}` : ""} <button className={`wx-refresh${busy ? " busy" : ""}`} type="button" onClick={refresh} disabled={busy} aria-busy={busy} aria-label={busy ? "Refreshing this well…" : "Refresh this well"} title={busy ? "Refreshing this well…" : "Refresh this well"}><RefreshCw size={15} aria-hidden="true" /></button></p>
     {askError && <p className="portal-empty" role="alert">{askError}</p>}
     {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
@@ -98,7 +102,7 @@ export default function WellView() {
       {current === "volumes" && <Volumes id={id} version={version} />}
       {current === "documents" && <Documents id={id} version={version} />}
     </>}
-  </WellsPage>;
+  </WellTempPage>;
 }
 
 function DetailWaiting({ well, request }: { well: Well | null | undefined; request: DetailRequest | null }) {

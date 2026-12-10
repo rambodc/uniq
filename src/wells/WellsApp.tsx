@@ -1,16 +1,27 @@
-import { Navigate, Route, Routes } from "react-router-dom";
-import WellsList from "./WellsList";
+import { lazy, Suspense, useState } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import ReportPage from "./ReportPage";
 import WellView from "./WellView";
 import Well3DPage from "./overview/Well3DPage";
 import "./wells.css";
 
+const WellsHome = lazy(() => import("./home/WellsHome"));
+
+/** The map page stays mounted (hidden) while a well, report or 3D view is open, so Close returns to the same map instance:
+ *  same camera, picked well, tab, filters and search, with no reload. */
 export default function WellsApp() {
-  return <Routes>
-    <Route index element={<WellsList />} />
-    <Route path=":wellId/reports/:reportId" element={<ReportPage />} />
-    <Route path=":wellId" element={<Navigate to="overview" replace />} />
-    <Route path=":wellId/3d" element={<Well3DPage />} />
-    <Route path=":wellId/:tab" element={<WellView />} />
-  </Routes>;
+  const { pathname } = useLocation();
+  const atHome = /^\/wells\/?$/.test(pathname);
+  const [kept, setKept] = useState(atHome);
+  if (atHome && !kept) setKept(true);
+  return <>
+    {kept && <div className="wh-keep" hidden={!atHome}><Suspense fallback={<p className="wx-note wh-loading">Loading the map…</p>}><WellsHome active={atHome} /></Suspense></div>}
+    {!atHome && <Routes>
+      <Route path=":wellId/reports/:reportId" element={<ReportPage />} />
+      <Route path=":wellId" element={<Navigate to="overview" replace />} />
+      <Route path=":wellId/3d" element={<Well3DPage />} />
+      <Route path=":wellId/:tab" element={<WellView />} />
+      <Route path="*" element={<Navigate to="/wells" replace />} />
+    </Routes>}
+  </>;
 }

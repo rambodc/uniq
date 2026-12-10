@@ -1,0 +1,520 @@
+/* The Wells page: one full-page map (no top bar). Desktop: a slim left panel (Back to Home, logo + theme, search with inline
+ * results, Recently viewed, status tabs, then filters + stats + map key, or the picked well's summary) and the map edge to edge.
+ * Phone: a compact header, the map, and a bottom section in the page flow. No overlays, modals or drawers.
+ * The component stays mounted while a well is open (WellsApp keeps it), so Close brings back the same map instance. */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import type { GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, Crosshair, Minus, Navigation, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import WellIcon from "../../auth/WellIcon";
+import { ThemeToggle, usePortalTheme } from "../../auth/Theme";
+import { useAuth } from "../../auth/AuthContext";
+import { cachedIndex, dayLabel, inSegment, loadIndex, matches, whenLabel, type IndexMeta, type WellRow } from "../data";
+import { legColor } from "../overview/model";
+import { loadGeo, mapPosition, STATUS_COLORS, STATUS_LABELS, statusKey, toLngLat, type GeoIndex, type GeoLeg, type StatusKey } from "../geo";
+import { agoLabel, clearRecent, touchRecent, useRecentWells, type RecentItem } from "../recent/recent";
+import { captureMapThumb, pushTempOrigin } from "../../portal/useRestorableView";
+import { fromSearch, initialState, sameFilters, saveState, toSearch, type HomeState, type MapSeg } from "./state";
+import "./wellsHome.css";
+
+const TILES = {
+  sat: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  satref: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+  street: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+  dark: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  darkref: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+};
+const BASE_KEY = "uniqenergy-wells-map-base";
+const LEGS_MIN_ZOOM = 9.5;
+const LABEL_MIN_ZOOM = 11.6;
+const SEGS: { id: MapSeg; label: string }[] = [{ id: "active", label: "Active" }, { id: "all", label: "All" }, { id: "completed", label: "Completed" }];
+type Base = "sat" | "map";
+type Placed = { row: WellRow; lat: number; lon: number; s: StatusKey };
+type Bounds = { w: number; s: number; e: number; n: number; z: number };
+
+const readBase = (): Base => { try { return localStorage.getItem(BASE_KEY) === "map" ? "map" : "sat"; } catch { return "sat"; } };
+const fcol = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features });
+const directions = (p: { lat: number; lon: number }) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
+const short = (name: string) => name.replace(/\s+\d{1,3}-\d{1,2}-\d{2,3}-\d{1,2}.*$/, "").slice(0, 26);
+const coarse = () => { try { return globalThis.matchMedia?.("(pointer: coarse)").matches === true; } catch { return false; } };
+const narrow = () => { try { return globalThis.matchMedia?.("(max-width: 760px)").matches === true; } catch { return false; } };
+const legLines = (p: { lat: number; lon: number }, legs: GeoLeg[]) => legs.map((l) => l.pts.map((pt) => toLngLat(p.lat, p.lon, pt)));
+const pinSvg = '<svg width="32" height="43" viewBox="0 0 30 40" aria-hidden="true"><path d="M15 1C7 1 1 7 1 15c0 10 14 24 14 24s14-14 14-24C29 7 23 1 15 1z" fill="#ea4335" stroke="#fff" stroke-width="1.6"/><circle cx="15" cy="15" r="5.5" fill="#7a1a12"/></svg>';
+const inSeg = (row: WellRow, seg: MapSeg) => inSegment(row, seg);
+const placeOf = (row: WellRow): Placed | null => { const p = mapPosition(row); return p ? { row, ...p, s: statusKey(row.status) } : null; };
+
+export default function WellsHome({ active = true }: { active?: boolean }) {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const search = params.toString();
+  const { user } = useAuth();
+  const uid = user?.uid;
+  const theme = usePortalTheme();
+
+  // ---- state: URL + sessionStorage (see ./state). Restored exactly on Close; old list links land on the closest tab.
+  const [st, setSt] = useState<HomeState>(() => initialState(search));
+  const [seenSearch, setSeenSearch] = useState(search);
+  if (active && search !== seenSearch) {
+    setSeenSearch(search);
+    const fromUrl = fromSearch(search);
+    if (fromUrl && !sameFilters(fromUrl, st)) setSt((cur) => ({ ...cur, ...fromUrl, c: cur.c, z: cur.z }));
+  }
+  const [draft, setDraft] = useState(st.q);
+  const [draftFor, setDraftFor] = useState(st.q);
+  if (st.q !== draftFor) { setDraftFor(st.q); setDraft(st.q); }
+  const [results, setResults] = useState(false);
+  const [moreRecent, setMoreRecent] = useState(false);
+  const [mobileFilters, setMobileFilters] = useState(false);
+
+  const [cached] = useState(cachedIndex);
+  const [rows, setRows] = useState<WellRow[] | null>(cached?.rows ?? null);
+  const [meta, setMeta] = useState<IndexMeta | null>(cached?.meta ?? null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let on = true;
+    loadIndex().then((r) => { if (on) { setRows(r.rows); setMeta(r.meta); } }).catch(() => { if (on && !cached) setError("The wells could not be loaded. Refresh the page to try again."); });
+    return () => { on = false; };
+  }, [cached]);
+
+  const recent = useRecentWells(uid);
+  const [base, setBase] = useState<Base>(readBase);
+  const [showLegs, setShowLegs] = useState(true);
+  const [geo, setGeo] = useState<GeoIndex | null>(null);
+  const [view, setView] = useState<Bounds | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
+  const box = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<MlMap | null>(null);
+  const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
+  const stRef = useRef(st);
+  const fitPending = useRef(!(st.c && st.z != null));
+  const firstFit = useRef(true);
+
+  // keep URL + sessionStorage in step with the state (only while the map page is showing)
+  useEffect(() => {
+    stRef.current = st;
+    saveState(st);
+    if (!active) return;
+    const want = toSearch(st);
+    if (want !== search) setParams(new URLSearchParams(want), { replace: true });
+  }, [st, active, search, setParams]);
+  // debounce the search box into the state
+  useEffect(() => {
+    if (draft === st.q) return;
+    const t = setTimeout(() => { fitPending.current = true; setSt((c) => ({ ...c, q: draft, sel: "" })); }, 250);
+    return () => clearTimeout(t);
+  }, [draft, st.q]);
+
+  const all = useMemo(() => rows || [], [rows]);
+  const counts = useMemo(() => Object.fromEntries(SEGS.map((s) => [s.id, all.filter((r) => inSeg(r, s.id)).length])) as Record<MapSeg, number>, [all]);
+  const segRows = useMemo(() => all.filter((r) => inSeg(r, st.seg)), [all, st.seg]);
+  const shown = useMemo(() => segRows.filter((r) => (!st.op || r.operator === st.op) && (!st.ctr || r.contractor === st.ctr || r.rig === st.ctr) && matches(r, st.q)), [segRows, st.op, st.ctr, st.q]);
+  const placed = useMemo(() => shown.flatMap((r) => { const p = placeOf(r); return p ? [p] : []; }), [shown]);
+  const byId = useMemo(() => new Map(all.map((r) => [r.id, r])), [all]);
+  const operators = useMemo(() => [...new Set(segRows.map((r) => r.operator).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [segRows]);
+  const contractors = useMemo(() => [...new Set(segRows.map((r) => r.contractor).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [segRows]);
+  const selRow = st.sel ? byId.get(st.sel) || null : null;
+  const selected = useMemo(() => (selRow ? placeOf(selRow) : null), [selRow]);
+  const padMates = useMemo(() => selected ? all.flatMap((r) => { if (r.id === selected.row.id) return []; const p = placeOf(r); return p && Math.abs(p.lat - selected.lat) < 1e-4 && Math.abs(p.lon - selected.lon) < 1e-4 ? [p] : []; }) : [], [selected, all]);
+  const selLegs = useMemo(() => (selected && geo ? geo.get(selected.row.id) || [] : []), [selected, geo]);
+  const placedTotal = useMemo(() => all.filter((r) => mapPosition(r)).length, [all]);
+
+  // ---- actions
+  const update = (patch: Partial<HomeState>, fit = false) => { if (fit) fitPending.current = true; setSt((c) => ({ ...c, ...patch })); };
+  const pick = (id: string, fly: boolean) => {
+    const row = byId.get(id);
+    setResults(false);
+    touchRecent(uid, id, false);
+    setSt((c) => {
+      const next = { ...c, sel: id };
+      if (row && !inSeg(row, c.seg)) { next.seg = statusKey(row.status) === "completed" ? "completed" : "active"; next.op = ""; next.ctr = ""; next.q = ""; }
+      else if (row && ((c.op && row.operator !== c.op) || (c.ctr && row.contractor !== c.ctr && row.rig !== c.ctr) || !matches(row, c.q))) { next.op = ""; next.ctr = ""; next.q = ""; }
+      return next;
+    });
+    const p = row ? placeOf(row) : null; const m = mapRef.current;
+    if (p && m && (fly || m.getZoom() < 10 || !m.getBounds().contains([p.lon, p.lat]))) m.flyTo({ center: [p.lon, p.lat], zoom: Math.max(m.getZoom(), 13), speed: 1.6 });
+  };
+  const openWell = (id: string) => {
+    const m = mapRef.current;
+    if (m) { const c = m.getCenter(); stRef.current = { ...stRef.current, c: [c.lng, c.lat], z: m.getZoom() }; saveState(stRef.current); }
+    touchRecent(uid, id, true);
+    const go = (thumb: string) => {
+      const q = toSearch(stRef.current);
+      pushTempOrigin({ to: `/wells${q ? `?${q}` : ""}`, label: "Wells map", thumb, key: "wells.map" });
+      navigate(`/wells/${encodeURIComponent(id)}/overview`);
+    };
+    if (!m) { go(""); return; }
+    // WebGL clears the canvas after each frame: grab the thumbnail right after a fresh render (or give up after 200 ms).
+    let done = false;
+    const finish = () => { if (done) return; done = true; go(captureMapThumb(m.getCanvas())); };
+    m.once("render", finish); m.triggerRepaint(); setTimeout(finish, 200);
+  };
+  const fitAll = (list: Placed[], maxZoom: number, duration: number) => {
+    const m = mapRef.current, ml = mlRef.current; if (!m || !ml || !list.length) return;
+    const b = new ml.LngLatBounds([list[0].lon, list[0].lat], [list[0].lon, list[0].lat]);
+    for (const p of list) b.extend([p.lon, p.lat]);
+    m.fitBounds(b, { padding: narrow() ? { top: 60, bottom: 30, left: 30, right: 60 } : { top: 80, bottom: 70, left: 60, right: 80 }, maxZoom, duration });
+  };
+  const fitLegs = () => {
+    const m = mapRef.current, ml = mlRef.current; if (!m || !ml || !selected) return;
+    const b = new ml.LngLatBounds([selected.lon, selected.lat], [selected.lon, selected.lat]);
+    for (const line of legLines(selected, selLegs)) for (const pt of line) b.extend(pt);
+    m.fitBounds(b, { padding: { top: 90, bottom: 80, left: 70, right: 90 }, maxZoom: 15.5, duration: 700 });
+  };
+
+  const pickRef = useRef(pick);
+  useEffect(() => { pickRef.current = pick; });
+
+  // ---- the map (made once; the component is kept mounted while a well is open)
+  useEffect(() => {
+    if (!box.current) return;
+    let cancelled = false; let map: MlMap | null = null; let ro: ResizeObserver | null = null;
+    (async () => {
+      const [ml] = await Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")]);
+      if (cancelled || !box.current) return;
+      mlRef.current = ml;
+      const s0 = stRef.current;
+      map = new ml.Map({
+        container: box.current, attributionControl: { compact: true, customAttribution: "Esri, Maxar, Earthstar Geographics" },
+        cooperativeGestures: false, center: s0.c || [-110.8, 53.6], zoom: s0.z ?? 4.6, maxZoom: 17.5, minZoom: 2.5, dragRotate: false, pitchWithRotate: false, fadeDuration: 0,
+        style: { version: 8, sources: {
+          sat: { type: "raster", tiles: [TILES.sat], tileSize: 256, maxzoom: 18 }, satref: { type: "raster", tiles: [TILES.satref], tileSize: 256, maxzoom: 13 },
+          street: { type: "raster", tiles: [TILES.street], tileSize: 256, maxzoom: 18 }, dark: { type: "raster", tiles: [TILES.dark], tileSize: 256, maxzoom: 16 }, darkref: { type: "raster", tiles: [TILES.darkref], tileSize: 256, maxzoom: 16 },
+        }, layers: [
+          { id: "sat", type: "raster", source: "sat" }, { id: "satref", type: "raster", source: "satref", paint: { "raster-opacity": 0.85 } },
+          { id: "street", type: "raster", source: "street", layout: { visibility: "none" } },
+          { id: "dark", type: "raster", source: "dark", layout: { visibility: "none" }, paint: { "raster-hue-rotate": 180, "raster-saturation": 0.35, "raster-brightness-max": 0.8 } },
+          { id: "darkref", type: "raster", source: "darkref", layout: { visibility: "none" }, paint: { "raster-opacity": 0.8 } },
+        ] },
+      });
+      if (coarse()) map.touchZoomRotate.disableRotation();
+      mapRef.current = map;
+      if (import.meta.env.DEV) (globalThis as { __wellsMap?: MlMap }).__wellsMap = map;
+      const el = box.current;
+      ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { if (el.clientWidth > 0 && el.clientHeight > 0) map?.resize(); }) : null;
+      ro?.observe(el);
+      map.on("error", (e) => { if (!map?.loaded() && /style|webgl/i.test(String(e.error?.message || ""))) setFailed(true); });
+      map.on("load", () => {
+        const m = map as MlMap;
+        const dot = ["match", ["get", "s"], "active", STATUS_COLORS.active, "paused", STATUS_COLORS.paused, "completed", STATUS_COLORS.completed, STATUS_COLORS.other];
+        m.addSource("wells", { type: "geojson", data: fcol([]), cluster: true, clusterRadius: 40, clusterMaxZoom: 10, clusterProperties: { live: ["+", ["case", ["any", ["==", ["get", "s"], "active"], ["==", ["get", "s"], "paused"]], 1, 0]] } });
+        m.addSource("legs", { type: "geojson", data: fcol([]) });
+        m.addSource("sel-legs", { type: "geojson", data: fcol([]) });
+        m.addSource("sel-ends", { type: "geojson", data: fcol([]) });
+        m.addLayer({ id: "legs-case", type: "line", source: "legs", minzoom: LEGS_MIN_ZOOM, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#04121a", "line-opacity": 0.55, "line-width": ["interpolate", ["linear"], ["zoom"], 9.5, 1.6, 13, 4.2, 16, 8] } });
+        m.addLayer({ id: "legs", type: "line", source: "legs", minzoom: LEGS_MIN_ZOOM, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": dot as never, "line-opacity": 0.75, "line-width": ["interpolate", ["linear"], ["zoom"], 9.5, 0.8, 13, 2.2, 16, 4.5] } });
+        m.addLayer({ id: "clq", type: "circle", source: "wells", filter: ["has", "point_count"], paint: { "circle-radius": 16, "circle-opacity": 0 } });
+        m.addLayer({ id: "pg", type: "circle", source: "wells", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 7, 11, 12, 15, 16], "circle-color": dot as never, "circle-opacity": ["match", ["get", "s"], "completed", 0.14, 0.3], "circle-blur": 0.7 } });
+        m.addLayer({ id: "pd", type: "circle", source: "wells", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ["match", ["get", "s"], "completed", 3.2, 5.2], 11, ["match", ["get", "s"], "completed", 4.4, 7], 15, ["match", ["get", "s"], "completed", 5.5, 8.5]], "circle-color": dot as never, "circle-stroke-color": "#ffffff", "circle-stroke-width": ["match", ["get", "s"], "completed", 1, 1.8] } });
+        m.addLayer({ id: "sel-case", type: "line", source: "sel-legs", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#04121a", "line-opacity": 0.8, "line-width": ["interpolate", ["linear"], ["zoom"], 8, 3, 13, 7, 16, 12] } });
+        m.addLayer({ id: "sel-legs", type: "line", source: "sel-legs", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.8, 13, 4, 16, 7] } });
+        m.addLayer({ id: "sel-ends", type: "circle", source: "sel-ends", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 2, 15, 5.5], "circle-color": "#06202a", "circle-stroke-color": ["get", "c"], "circle-stroke-width": 2 } });
+        m.on("click", "pd", (e) => { const id = e.features?.[0]?.properties?.id; if (typeof id === "string") pickRef.current(id, false); });
+        m.on("mouseenter", "pd", () => { m.getCanvas().style.cursor = "pointer"; });
+        m.on("mouseleave", "pd", () => { m.getCanvas().style.cursor = ""; });
+        const sync = () => {
+          const el2 = m.getContainer(); if (!el2.clientWidth || !el2.clientHeight) return; // hidden while a well is open
+          const b = m.getBounds(); setView({ w: b.getWest(), s: b.getSouth(), e: b.getEast(), n: b.getNorth(), z: m.getZoom() });
+        };
+        const keep = () => {
+          const el2 = m.getContainer(); if (!el2.clientWidth || !el2.clientHeight) return;
+          const c = m.getCenter(); const next = { ...stRef.current, c: [c.lng, c.lat] as [number, number], z: m.getZoom() };
+          stRef.current = next; setSt(next);
+        };
+        m.on("moveend", () => { sync(); keep(); }); m.on("idle", sync); m.on("resize", sync); sync();
+        setReady(true);
+      });
+    })().catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; ro?.disconnect(); map?.remove(); mapRef.current = null; setReady(false); };
+  }, []);
+
+  // base layers (Satellite / Map; Map follows the theme)
+  useEffect(() => {
+    const m = mapRef.current; if (!m || !ready) return;
+    const on: Record<string, boolean> = { sat: base === "sat", satref: base === "sat", street: base === "map" && theme === "light", dark: base === "map" && theme === "dark", darkref: base === "map" && theme === "dark" };
+    for (const [id, v] of Object.entries(on)) m.setLayoutProperty(id, "visibility", v ? "visible" : "none");
+    try { localStorage.setItem(BASE_KEY, base); } catch { /* private mode */ }
+  }, [base, theme, ready]);
+  // the wells, and the fit when a filter / tab / search asked for it (never on a restore)
+  useEffect(() => {
+    const m = mapRef.current; if (!m || !ready) return;
+    (m.getSource("wells") as GeoJSONSource).setData(fcol(placed.map((p) => ({ type: "Feature", properties: { id: p.row.id, s: p.s }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }))));
+    if (fitPending.current && rows) {
+      fitPending.current = false;
+      const cur = stRef.current; const now = firstFit.current; firstFit.current = false;
+      const selP = now && cur.sel ? placed.find((p) => p.row.id === cur.sel) || (byId.get(cur.sel) ? placeOf(byId.get(cur.sel) as WellRow) : null) : null;
+      // first paint jumps (no animation) so the first view and its "in view" count are right at once
+      if (selP) m.jumpTo({ center: [selP.lon, selP.lat], zoom: 13 });
+      else fitAll(placed, cur.q || cur.op || cur.ctr ? 12.5 : 9, now ? 0 : 700);
+    }
+  }, [placed, ready, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  // legs: load once zoomed in, a well is picked, or for the Recently viewed thumbnails (after first paint)
+  const wantGeo = !!st.sel || (view?.z ?? 0) >= LEGS_MIN_ZOOM - 1 || recent.length > 0;
+  useEffect(() => {
+    if (!wantGeo || geo) return;
+    let on = true;
+    const t = setTimeout(() => loadGeo().then((g) => { if (on) setGeo(g); }).catch(() => undefined), st.sel || (view?.z ?? 0) >= LEGS_MIN_ZOOM - 1 ? 0 : 1500);
+    return () => { on = false; clearTimeout(t); };
+  }, [wantGeo, geo, st.sel, view?.z]);
+  useEffect(() => {
+    const m = mapRef.current; if (!m || !ready) return;
+    const others: GeoJSON.Feature[] = [];
+    if (geo && showLegs) for (const p of placed) {
+      if (p.row.id === st.sel) continue;
+      const legs = geo.get(p.row.id); if (!legs) continue;
+      for (const line of legLines(p, legs)) others.push({ type: "Feature", properties: { s: p.s }, geometry: { type: "LineString", coordinates: line } });
+    }
+    (m.getSource("legs") as GeoJSONSource).setData(fcol(others));
+  }, [geo, placed, st.sel, showLegs, ready]);
+  useEffect(() => {
+    const m = mapRef.current; if (!m || !ready) return;
+    const lines: GeoJSON.Feature[] = []; const ends: GeoJSON.Feature[] = [];
+    if (selected && showLegs) selLegs.forEach((leg) => {
+      const c = legColor(leg.i); const coords = leg.pts.map((pt) => toLngLat(selected.lat, selected.lon, pt));
+      lines.push({ type: "Feature", properties: { c }, geometry: { type: "LineString", coordinates: coords } });
+      ends.push({ type: "Feature", properties: { c }, geometry: { type: "Point", coordinates: coords[coords.length - 1] } });
+    });
+    (m.getSource("sel-legs") as GeoJSONSource).setData(fcol(lines));
+    (m.getSource("sel-ends") as GeoJSONSource).setData(fcol(ends));
+  }, [selected?.row.id, selLegs, showLegs, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  // red pin on the picked well
+  const selKey = selected ? `${selected.lon},${selected.lat}` : "";
+  useEffect(() => {
+    const m = mapRef.current, ml = mlRef.current; if (!m || !ml || !ready || !selKey) return;
+    const [lon, lat] = selKey.split(",").map(Number);
+    const el = document.createElement("div"); el.className = "wh-selpin"; el.innerHTML = pinSvg;
+    const mk = new ml.Marker({ element: el, anchor: "bottom" }).setLngLat([lon, lat]).addTo(m);
+    return () => { mk.remove(); };
+  }, [selKey, ready]);
+  // cluster bubbles + labels (DOM markers)
+  useEffect(() => {
+    const m = mapRef.current, ml = mlRef.current; if (!m || !ml || !ready) return;
+    const bubbles = new Map<number, Marker>(); let labels: Marker[] = [];
+    const draw = () => {
+      const seen = new Set<number>();
+      for (const f of m.queryRenderedFeatures({ layers: ["clq"] })) {
+        const id = Number(f.properties?.cluster_id); if (seen.has(id)) continue; seen.add(id);
+        if (bubbles.has(id)) continue;
+        const n = Number(f.properties?.point_count) || 0, live = Number(f.properties?.live) || 0;
+        const d = Math.round(Math.min(64, 32 + Math.sqrt(n) * 3.3));
+        const el = document.createElement("button"); el.type = "button"; el.className = `wh-cluster${live ? " live" : ""}`;
+        el.style.width = el.style.height = `${d}px`;
+        el.setAttribute("aria-label", `${n} wells${live ? `, ${live} active` : ""}. Zoom in`);
+        el.innerHTML = `<span>${n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n}</span>${live && live < n ? `<em>${live}</em>` : ""}`;
+        const at = (f.geometry as GeoJSON.Point).coordinates as [number, number];
+        el.addEventListener("click", (ev) => { ev.stopPropagation(); (m.getSource("wells") as GeoJSONSource).getClusterExpansionZoom(id).then((z) => m.easeTo({ center: at, zoom: Math.min(z + 0.3, 14) })).catch(() => m.easeTo({ center: at, zoom: m.getZoom() + 2 })); });
+        bubbles.set(id, new ml.Marker({ element: el }).setLngLat(at).addTo(m));
+      }
+      for (const [id, mk] of bubbles) if (!seen.has(id)) { mk.remove(); bubbles.delete(id); }
+      labels.forEach((l) => l.remove()); labels = [];
+      if (m.getZoom() < LABEL_MIN_ZOOM) return;
+      const b = m.getBounds(); const W = m.getCanvas().clientWidth, H = m.getCanvas().clientHeight;
+      const sel = stRef.current.sel;
+      const inView = placed.filter((p) => b.contains([p.lon, p.lat])).sort((a, z) => (a.row.id === sel ? -1 : z.row.id === sel ? 1 : 0) || Number(a.s === "completed") - Number(z.s === "completed"));
+      const pads = new Set<string>(); const boxes: { x: number; y: number }[] = [];
+      for (const p of inView) {
+        if (labels.length >= (W < 600 ? 4 : 8)) break;
+        const key = `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`; if (pads.has(key)) continue;
+        const pt = m.project([p.lon, p.lat]);
+        if (pt.x < 90 || pt.x > W - 90 || pt.y < 70 || pt.y > H - 50 || boxes.some((q) => Math.abs(q.x - pt.x) < 190 && Math.abs(q.y - pt.y) < 36)) continue;
+        boxes.push(pt); pads.add(key);
+        const n = placed.filter((q) => Math.abs(q.lat - p.lat) < 1e-4 && Math.abs(q.lon - p.lon) < 1e-4).length;
+        const el = document.createElement("div"); el.className = `wh-label${p.row.id === sel ? " sel" : ""}`;
+        el.textContent = short(p.row.name);
+        const tag = document.createElement("span"); tag.textContent = n > 1 ? `${n} wells` : p.row.rig ? `Rig ${p.row.rig}` : ""; if (tag.textContent) el.append(tag);
+        labels.push(new ml.Marker({ element: el, anchor: "top", offset: [0, 10] }).setLngLat([p.lon, p.lat]).addTo(m));
+      }
+    };
+    m.on("idle", draw); m.on("moveend", draw); draw();
+    return () => { m.off("idle", draw); m.off("moveend", draw); bubbles.forEach((b) => b.remove()); labels.forEach((l) => l.remove()); };
+  }, [placed, st.sel, ready]);
+  // returning from a well: the container was hidden; give the map its size back and refresh the thumbnail later
+  useEffect(() => {
+    const m = mapRef.current; if (!m || !ready || !active) return;
+    m.resize();
+  }, [active, ready]);
+  // "/" focuses search (desktop)
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "/" && !(e.target as HTMLElement | null)?.closest?.("input, textarea, select")) { e.preventDefault(); searchRef.current?.focus(); } };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  }, [active]);
+
+  const inView = useMemo(() => view ? placed.filter((p) => p.lon >= view.w && p.lon <= view.e && p.lat >= view.s && p.lat <= view.n) : placed, [placed, view]);
+  const searching = !!(st.q || st.op || st.ctr);
+  const unplaced = shown.length - placed.length;
+  const segLabel = SEGS.find((s) => s.id === st.seg)?.label || "";
+
+  // ---- pieces
+  const searchBox = (id: string, placeholder: string) => <label className={`wh-search${draft ? " on" : ""}`} htmlFor={id}>
+    <Search size={18} aria-hidden="true" />
+    <input id={id} ref={id === "wh-q" ? searchRef : undefined} type="search" autoComplete="off" aria-label="Search wells" placeholder={placeholder} value={draft}
+      onChange={(e) => { setDraft(e.target.value); setResults(true); }}
+      onFocus={() => { if (draft) setResults(true); }}
+      onKeyDown={(e) => { if (e.key === "Enter") { setResults(false); fitPending.current = true; setSt((c) => ({ ...c, q: draft, sel: "" })); } if (e.key === "Escape") { setDraft(""); setResults(false); update({ q: "" }, true); } }} />
+    {draft ? <button type="button" className="wh-clr" aria-label="Clear search" onClick={() => { setDraft(""); setResults(false); update({ q: "" }, true); }}><X size={14} /></button> : <span className="wh-kbd" aria-hidden="true">/</span>}
+  </label>;
+
+  const resultList = (n: number) => {
+    if (!results || !st.q || draft !== st.q) return null;
+    const list = shown.slice().sort((a, b) => Number(statusKey(a.status) === "completed") - Number(statusKey(b.status) === "completed") || a.name.localeCompare(b.name));
+    if (!list.length) return <div className="wh-results" role="status"><div className="wh-res-foot"><span>No wells match “{st.q}” in {segLabel}.</span>{st.seg !== "all" && <button type="button" onClick={() => update({ seg: "all" }, true)}>Search all</button>}</div></div>;
+    return <div className="wh-results">
+      <ul>{list.slice(0, n).map((r) => { const s = statusKey(r.status); return <li key={r.id}><button type="button" className="wh-res" onClick={() => pick(r.id, true)}>
+        <i className="wh-dot" style={{ color: STATUS_COLORS[s] }} /><span className="wh-res-main"><strong>{r.name}</strong><small>{r.operator || "—"} · {r.lsd || "no UWI"}</small></span>{r.rig ? <span className="wh-rig">Rig {r.rig}</span> : <span />}
+      </button></li>; })}</ul>
+      <div className="wh-res-foot"><span><b>{Math.min(n, list.length)}</b> of {list.length.toLocaleString()} match{list.length === 1 ? "" : "es"}</span><button type="button" onClick={() => setResults(false)}>Show all on map</button></div>
+    </div>;
+  };
+
+  const recentRows = recent.map((x) => ({ x, r: byId.get(x.id) })).filter((y): y is { x: RecentItem; r: WellRow } => !!y.r);
+  const recentBlock = (compact: boolean, max: number) => {
+    if (!recentRows.length) return null;
+    const head = <div className="wh-h"><span>Recently viewed <i className="wh-cnt">{recentRows.length}</i></span><button type="button" onClick={() => clearRecent(uid)}>Clear</button></div>;
+    if (compact) return <section className="wh-recent compact" aria-label="Recently viewed">{head}<div className="wh-rchips">
+      {recentRows.map(({ x, r }) => <button key={x.id} type="button" className={`wh-rchip${x.id === st.sel ? " on" : ""}`} onClick={() => pick(x.id, true)}>
+        <i className="wh-dot" style={{ color: STATUS_COLORS[statusKey(r.status)] }} />{short(r.name)}<time>{agoLabel(x.at).replace(" ago", "")}</time></button>)}
+    </div></section>;
+    const n = moreRecent ? recentRows.length : max;
+    return <section className="wh-recent" aria-label="Recently viewed">{head}<ul className="wh-rbox">
+      {recentRows.slice(0, n).map(({ x, r }) => <li key={x.id}><button type="button" className={`wh-rrow${x.id === st.sel ? " on" : ""}`} onClick={() => pick(x.id, true)}>
+        <i className="wh-dot" style={{ color: STATUS_COLORS[statusKey(r.status)] }} />
+        <span className="wh-rm"><strong>{r.name}</strong><small>{r.operator || "—"}{r.rig ? ` · Rig ${r.rig}` : ""}</small><em>{r.lastReport ? `Report ${dayLabel(r.lastReport).replace(/, \d{4}$/, "")}` : "No reports yet"}{r.td ? <span>{r.td.toLocaleString("en-CA")} m TD</span> : null}</em></span>
+        <span className="wh-rr"><LegThumb legs={geo?.get(r.id) || null} color={STATUS_COLORS[statusKey(r.status)]} /><time>{x.opened && <ArrowUpRight size={12} aria-label="Opened" />}{agoLabel(x.at)}</time></span>
+      </button></li>)}
+      {recentRows.length > max && <li><button type="button" className="wh-rmore" onClick={() => setMoreRecent(!moreRecent)}>{moreRecent ? "Show fewer" : `Show ${recentRows.length - max} more`}</button></li>}
+    </ul></section>;
+  };
+
+  const tabs = <nav className="wh-tabs" aria-label="Well status">{SEGS.map((s) => <button key={s.id} type="button" className={st.seg === s.id ? "on" : ""} aria-pressed={st.seg === s.id} onClick={() => update({ seg: s.id, sel: "", op: "", ctr: "" }, true)}>{s.label} <b>{rows ? counts[s.id].toLocaleString() : "…"}</b></button>)}</nav>;
+  const selects = <>
+    <div className="wh-sel"><select aria-label="Operator" className={st.op ? "on" : ""} value={st.op} onChange={(e) => update({ op: e.target.value, sel: "" }, true)}><option value="">All operators</option>{operators.map((o) => <option key={o} value={o}>{o}</option>)}</select></div>
+    <div className="wh-sel"><select aria-label="Contractor or rig" className={st.ctr ? "on" : ""} value={st.ctr} onChange={(e) => update({ ctr: e.target.value, sel: "" }, true)}><option value="">All contractors / rigs</option>{contractors.map((o) => <option key={o} value={o}>{o}</option>)}</select></div>
+  </>;
+  const chips = (st.q || st.op || st.ctr) ? <div className="wh-chips">
+    {st.q && <button type="button" className="wh-chip" onClick={() => { setDraft(""); update({ q: "" }, true); }}>“{st.q}” <X size={12} aria-label="Remove" /></button>}
+    {st.op && <button type="button" className="wh-chip" onClick={() => update({ op: "" }, true)}>{st.op} <X size={12} aria-label="Remove" /></button>}
+    {st.ctr && <button type="button" className="wh-chip" onClick={() => update({ ctr: "" }, true)}>{st.ctr} <X size={12} aria-label="Remove" /></button>}
+  </div> : null;
+
+  const split = { active: 0, paused: 0, completed: 0, other: 0 } as Record<StatusKey, number>;
+  for (const r of shown) split[statusKey(r.status)]++;
+  const opsCount: Record<string, number> = {}; for (const r of shown) if (r.operator) opsCount[r.operator] = (opsCount[r.operator] || 0) + 1;
+  const topOps = Object.entries(opsCount).sort((a, b) => b[1] - a[1]).slice(0, 5); const topMax = topOps[0]?.[1] || 1;
+  const rigs = new Set(shown.filter((r) => statusKey(r.status) !== "completed").map((r) => r.rig).filter(Boolean));
+  const stats = <>
+    <section className="wh-stats" aria-label="Counts">
+      <div className="wh-stat hot"><small>{st.seg === "all" ? "Wells" : `${segLabel} wells`}</small><b>{rows ? shown.length.toLocaleString() : "…"}</b><em>{placed.length.toLocaleString()} on the map</em></div>
+      <div className="wh-stat"><small>In the current view</small><b>{inView.length.toLocaleString()}</b><em>pan or zoom to update</em></div>
+      <div className="wh-stat"><small>Operators</small><b>{Object.keys(opsCount).length}</b><em>{st.op ? "filtered" : "in this tab"}</em></div>
+      <div className="wh-stat"><small>Rigs working</small><b>{rigs.size}</b><em>{split.paused ? `${split.paused} paused` : "none paused"}</em></div>
+    </section>
+    <section className="wh-sect" aria-label="Map key"><div className="wh-h"><span>Map key</span></div><div className="wh-key">
+      <div className="wh-split">{(["active", "paused", "completed"] as StatusKey[]).filter((k) => split[k]).map((k) => <i key={k} style={{ flex: split[k], background: STATUS_COLORS[k] }} />)}</div>
+      <div className="wh-keyrows">{(["active", "paused", "completed"] as StatusKey[]).map((k) => <span key={k} className={split[k] ? "" : "dim"}><i className="wh-dot" style={{ color: STATUS_COLORS[k] }} />{STATUS_LABELS[k]}<b>{split[k].toLocaleString()}</b></span>)}
+        <span><span className="wh-legline"><s style={{ background: legColor(0) }} /><s style={{ background: legColor(1) }} /><s style={{ background: legColor(2) }} /></span>Legs<small>picked well</small></span></div>
+      <p>Bubbles count the wells inside; the teal badge counts the active ones. Other wells draw their legs in one status colour.</p>
+    </div></section>
+    {topOps.length > 1 && <section className="wh-sect" aria-label="Top operators"><div className="wh-h"><span>Top operators</span>{st.op ? <button type="button" onClick={() => update({ op: "" }, true)}>Clear</button> : <span className="wh-hint2">tap to filter</span>}</div>
+      <div className="wh-bars">{topOps.map(([o, c]) => <button key={o} type="button" className="wh-bar" onClick={() => update({ op: o, sel: "" }, true)}><span>{o}</span><b>{c.toLocaleString()}</b><u><i style={{ width: `${Math.max(4, (c / topMax) * 100)}%` }} /></u></button>)}</div></section>}
+    <p className="wh-foot">{unplaced > 0 ? `${unplaced.toLocaleString()} matching well${unplaced === 1 ? " has" : "s have"} no usable coordinates, so ${unplaced === 1 ? "it is" : "they are"} not on the map. ` : ""}{meta ? `Updated ${whenLabel(meta.lastDailyAt || meta.builtAt)}.` : ""}</p>
+  </>;
+
+  const card = (compact: boolean) => selRow ? <WellCard row={selRow} pos={selected} legs={selLegs} geoLoaded={!!geo} pad={padMates} compact={compact}
+    onBack={() => update({ sel: "" })} onPick={(id) => pick(id, true)} onFit={fitLegs} onOpen={() => openWell(selRow.id)} /> : null;
+
+  const mapBox = <section className="wh-mapwrap" aria-label="Wells map">
+    <div className="wh-map" ref={box} />
+    {failed && <p className="wh-fail">The map could not start in this browser.</p>}
+    <div className="wh-tl">
+      <span className="wh-count wh-glass"><i className="wh-live" /><b>{inView.length.toLocaleString()}</b><span className="wh-inview">in view</span><span className="wh-sep" /><span className="wh-seglbl">{segLabel}</span></span>
+      <span className="wh-seg2 wh-glass" role="group" aria-label="Base map"><button type="button" className={base === "sat" ? "on" : ""} aria-pressed={base === "sat"} onClick={() => setBase("sat")}>Satellite</button><button type="button" className={base === "map" ? "on" : ""} aria-pressed={base === "map"} onClick={() => setBase("map")}>Map</button></span>
+      <button type="button" className={`wh-toggle wh-glass${showLegs ? " on" : ""}`} aria-pressed={showLegs} onClick={() => setShowLegs(!showLegs)}><i />Legs</button>
+    </div>
+    <div className="wh-tr">
+      <div className="wh-zoom wh-glass"><button type="button" aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Plus size={18} /></button><button type="button" aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Minus size={18} /></button></div>
+      <button type="button" className="wh-fab wh-glass" aria-label="Show all wells" title="Show all wells" onClick={() => fitAll(placed, searching ? 12.5 : 9, 700)}><Crosshair size={18} /></button>
+    </div>
+    {showLegs && (view?.z ?? 0) < LEGS_MIN_ZOOM && !selected && <div className="wh-hint wh-glass">Zoom in to see wellbore legs</div>}
+  </section>;
+
+  return <div className="wh" data-active={active ? "1" : "0"}>
+    <aside className="wh-side" aria-label="Wells">
+      <div className="wh-top">
+        <Link className="wh-back" to="/dashboard"><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></Link>
+        <Link className="wh-brand" to="/dashboard" aria-label="UniqEnergy home"><img src="/brand/uniqenergy-mark-64.png" alt="" width={22} height={22} /><span>UniqEnergy</span></Link>
+        <ThemeToggle />
+      </div>
+      <div className="wh-scroll">
+        <div className="wh-hero"><span className="wh-appicon"><WellIcon size={28} aria-hidden="true" /></span><div><p className="wh-eyebrow">Wells</p><h1>Wells map</h1><p className="wh-sub">{rows ? `${placedTotal.toLocaleString()} of ${all.length.toLocaleString()} wells on the map` : error || "Loading wells…"}</p></div></div>
+        {searchBox("wh-q", "Search name, UWI, operator or rig…")}
+        {resultList(6)}
+        {recentBlock(!!(st.sel || draft), 3)}
+        {tabs}
+        {selRow ? <div className="wh-cardwrap">{card(false)}</div> : <>
+          <section className="wh-sect" aria-label="Filters"><div className="wh-h"><span>Filters</span>{searching && <button type="button" onClick={() => { setDraft(""); update({ q: "", op: "", ctr: "" }, true); }}>Clear all</button>}</div><div className="wh-filters">{selects}</div>{chips}</section>
+          {stats}
+        </>}
+      </div>
+    </aside>
+    <header className="wh-mhead">
+      <Link className="wh-back icon" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={18} aria-hidden="true" /></Link>
+      {searchBox("wh-qm", "Search name, UWI, rig…")}
+      <button type="button" className={`wh-ibtn${mobileFilters || st.op || st.ctr ? " on" : ""}`} aria-label="Filters" aria-expanded={mobileFilters} onClick={() => setMobileFilters(!mobileFilters)}><SlidersHorizontal size={18} />{(st.op ? 1 : 0) + (st.ctr ? 1 : 0) > 0 && <em>{(st.op ? 1 : 0) + (st.ctr ? 1 : 0)}</em>}</button>
+    </header>
+    <div className="wh-mtabs">{tabs}</div>
+    {mobileFilters && <div className="wh-mfilters"><div className="wh-filters">{selects}</div>{chips}</div>}
+    <div className="wh-mres">{resultList(4)}</div>
+    {mapBox}
+    <section className="wh-mbottom" aria-label={selRow ? "Picked well" : "Wells summary"}>
+      {selRow ? <>{recentBlock(true, 3)}{card(true)}</> : <>
+        <div className="wh-mini"><span><b>{inView.length.toLocaleString()}</b> wells in view</span><span>·</span><span>{shown.length.toLocaleString()} {st.seg === "all" ? "total" : segLabel.toLowerCase()}</span>{unplaced > 0 && <span className="wh-mini-muted">· {unplaced} not placed</span>}</div>
+        {recentBlock(false, 3)}
+      </>}
+    </section>
+  </div>;
+}
+
+function LegThumb({ legs, color }: { legs: GeoLeg[] | null; color: string }) {
+  const W = 52, H = 32;
+  if (!legs || !legs.length) return <svg className="wh-th" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true"><circle cx={W / 2} cy={H / 2} r={4} fill={color} /><circle cx={W / 2} cy={H / 2} r={9} fill="none" stroke={color} strokeOpacity={0.35} /></svg>;
+  let a = 0, b = 0, c = 0, d = 0;
+  for (const l of legs) for (const [n, e] of l.pts) { a = Math.min(a, e); b = Math.max(b, e); c = Math.min(c, -n); d = Math.max(d, -n); }
+  const sc = Math.min((W - 8) / Math.max(b - a, 1), (H - 8) / Math.max(d - c, 1));
+  const ox = (W - (b - a) * sc) / 2 - a * sc, oy = (H - (d - c) * sc) / 2 - c * sc;
+  return <svg className="wh-th" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+    {legs.map((l) => <polyline key={l.i} fill="none" stroke={legColor(l.i)} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" points={l.pts.map(([n, e]) => `${(e * sc + ox).toFixed(1)},${(-n * sc + oy).toFixed(1)}`).join(" ")} />)}
+    <circle cx={ox} cy={oy} r={2.2} fill={color} stroke="#fff" strokeWidth={0.8} />
+  </svg>;
+}
+
+function WellCard({ row, pos, legs, geoLoaded, pad, compact, onBack, onPick, onFit, onOpen }: { row: WellRow; pos: { lat: number; lon: number } | null; legs: GeoLeg[]; geoLoaded: boolean; pad: Placed[]; compact: boolean; onBack: () => void; onPick: (id: string) => void; onFit: () => void; onOpen: () => void }) {
+  const s = statusKey(row.status);
+  const pill = <span className={`wh-pill ${s}`}><i />{row.status || STATUS_LABELS[s]}</span>;
+  const acts = <div className="wh-acts">
+    <a className="wh-btn pri" href={`/wells/${encodeURIComponent(row.id)}/overview`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); onOpen(); }}>Open well <ArrowRight size={17} aria-hidden="true" /></a>
+    {pos ? <a className="wh-btn" href={directions(pos)} target="_blank" rel="noreferrer"><Navigation size={16} aria-hidden="true" /> Directions</a> : <span className="wh-btn off">No location</span>}
+    <button type="button" className="wh-btn" onClick={onFit} disabled={!legs.length}><Crosshair size={16} aria-hidden="true" /> Fit legs</button>
+  </div>;
+  const top = <div className="wh-card-top"><button type="button" className="wh-linkback" onClick={onBack}><ChevronLeft size={16} aria-hidden="true" /> All wells</button>{pill}</div>;
+  if (compact) return <div className="wh-card compact">{top}<h2 className="wh-wname">{row.name}</h2><p className="wh-uwi">{row.lsd || "No UWI"}{row.operator ? ` · ${row.operator}` : ""}</p>{acts}
+    <div className="wh-facts three"><div><small>Rig</small><b>{row.rig ? `Rig ${row.rig}` : "—"}</b></div><div><small>Last report</small><b>{row.lastReport ? dayLabel(row.lastReport).replace(/, \d{4}$/, "") : "—"}</b></div><div><small>TD</small><b>{row.td ? `${row.td.toLocaleString("en-CA")} m` : "—"}</b></div></div>
+    {legs.length > 0 && <div className="wh-mlegs">{legs.slice(0, 5).map((l) => <span key={l.i}><i style={{ background: legColor(l.i) }} />Leg {l.i + 1}{l.md ? <em>{l.md.toLocaleString("en-CA")} m</em> : null}</span>)}{legs.length > 5 && <span>+{legs.length - 5}</span>}</div>}
+  </div>;
+  return <div className="wh-card">{top}<h2 className="wh-wname">{row.name}</h2><p className="wh-uwi">{row.lsd || "No UWI recorded"}{row.licence ? ` · Licence ${row.licence}` : ""}</p>{acts}
+    <div className="wh-facts">
+      <div><small>Operator</small><b>{row.operator || "—"}</b></div>
+      <div><small>Contractor · rig</small><b>{row.contractor || "—"}{row.rig ? ` · ${row.rig}` : ""}</b></div>
+      <div><small>Spud → release</small><b>{row.spud ? dayLabel(row.spud) : "—"} → {row.released ? dayLabel(row.released) : "—"}</b></div>
+      <div><small>Formation · field</small><b>{[row.formation, row.field].filter(Boolean).join(" · ") || "—"}</b></div>
+      <div><small>Daily reports</small><b>{row.reports}{row.lastReport ? ` · last ${dayLabel(row.lastReport).replace(/, \d{4}$/, "")}` : ""}</b></div>
+      <div><small>Surface location</small><b className="wh-mono">{pos ? `${pos.lat.toFixed(4)}, ${pos.lon.toFixed(4)}` : "No usable coordinates"}</b></div>
+    </div>
+    {legs.length > 0 ? <div className="wh-legs"><div className="wh-h"><span>{legs.length} wellbore leg{legs.length === 1 ? "" : "s"}</span><button type="button" onClick={onFit}>Fit legs</button></div>
+      <ul>{legs.map((l) => <li key={l.i}><i style={{ background: legColor(l.i) }} /><b>Leg {l.i + 1}</b><span>{l.md ? `TD ${l.md.toLocaleString("en-CA")} m` : ""}</span></li>)}</ul></div>
+      : <p className="wh-muted">{geoLoaded ? "No wellbore legs recorded for this well yet." : "Loading wellbore legs…"}</p>}
+    {pad.length > 0 && <div className="wh-pad"><div className="wh-h"><span>Also on this pad · {pad.length}</span></div>
+      <ul>{pad.slice(0, 6).map((p) => <li key={p.row.id}><button type="button" className="wh-res" onClick={() => onPick(p.row.id)}><i className="wh-dot" style={{ color: STATUS_COLORS[p.s] }} /><span className="wh-res-main"><strong>{p.row.name}</strong><small>{p.row.operator} · {p.row.lsd}</small></span>{p.row.rig ? <span className="wh-rig">Rig {p.row.rig}</span> : <span />}</button></li>)}</ul></div>}
+  </div>;
+}
