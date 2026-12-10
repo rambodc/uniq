@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { auth, authReady } from "../core/firebase";
-import { getAccess, type Access, type Profile } from "../core/api";
+import { getAccess, getAccessWithRetry, type Access, type Profile } from "../core/api";
 import type { MiniAppId, UserType } from "./miniApps";
 import { clearWellsListState } from "../wells/listState";
 import { accessErrorMessage } from "./signInMessages";
@@ -45,16 +45,28 @@ function AuthProviderLive({ children }: { children: ReactNode }) {
 
   const uid = user?.uid;
   const verified = user?.emailVerified === true;
+  const [accessAttempt, setAccessAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     if (!uid || !verified) return () => { active = false; };
-    getAccess().then((result) => {
+    getAccessWithRetry().then((result) => {
       if (active) { setAccess({ uid, value: result }); setAccessError(null); }
     }, (cause: unknown) => {
       if (active) { setAccess({ uid, value: NO_ACCESS }); setAccessError(accessErrorMessage(cause)); }
     });
     return () => { active = false; };
-  }, [uid, verified]);
+  }, [uid, verified, accessAttempt]);
+
+  // Back on screen after the app was in the background: if the access check had failed, check again instead of staying locked out.
+  const accessFailed = accessError !== null;
+  useEffect(() => {
+    if (!accessFailed) return;
+    const recheck = () => { if (document.visibilityState === "visible") setAccessAttempt((n) => n + 1); };
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("pageshow", recheck);
+    window.addEventListener("online", recheck);
+    return () => { document.removeEventListener("visibilitychange", recheck); window.removeEventListener("pageshow", recheck); window.removeEventListener("online", recheck); };
+  }, [accessFailed]);
 
   const value = useMemo<AuthState>(() => {
     const ready = access && access.uid === uid ? access.value : null;

@@ -35,5 +35,21 @@
       })();
     </script>
   </head>
-  <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+  <body><div id="root"></div><script>
+      // The app's own script can be missing after a new deploy (a cached page points at an old file). If it fails to load, reload once
+      // for the new page; the sessionStorage stamp (same key as src/core/staleReload.ts) stops a loop.
+      (function () {
+        var KEY = "uniqenergy-stale-reload";
+        window.addEventListener("error", function (e) {
+          var t = e.target;
+          if (!t || t.tagName !== "SCRIPT" || t.type !== "module") return;
+          try {
+            var last = Number(sessionStorage.getItem(KEY) || 0);
+            if (last && Date.now() - last < 60000) return;
+            sessionStorage.setItem(KEY, String(Date.now()));
+          } catch (x) { return; }
+          location.reload();
+        }, true);
+      })();
+    </script><script type="module" src="/src/main.tsx"></script></body>
 </html>
