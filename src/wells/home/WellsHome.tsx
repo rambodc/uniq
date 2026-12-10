@@ -199,6 +199,29 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   };
 
   const pickRef = useRef(pick);
+  const tapAtRef = useRef<((pt: { x: number; y: number }, touch: boolean) => void) | null>(null);
+  const lastTap = useRef<{ id: string; t: number }>({ id: "", t: 0 });
+  // Touch fallback (phones): iOS Safari does not always deliver MapLibre's synthetic "click" for a finger tap, so a
+  // single-finger tap is detected from touchstart/touchend and runs the same pick. If the click did arrive, it is skipped.
+  useEffect(() => {
+    const el = box.current; if (!el) return;
+    let sx = 0, sy = 0, st0 = 0, multi = false, moved = false;
+    const down = (e: TouchEvent) => { multi = e.touches.length !== 1; moved = false; if (!multi) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st0 = performance.now(); } };
+    const move = (e: TouchEvent) => { if (e.touches.length !== 1 || Math.hypot(e.touches[0].clientX - sx, e.touches[0].clientY - sy) > 12) moved = true; };
+    const up = (e: TouchEvent) => {
+      if (multi || moved || e.touches.length !== 0 || performance.now() - st0 > 600) return;
+      const tgt = e.target as HTMLElement | null;
+      if (tgt?.closest(".wh-cluster, .wh-callout, .wh-fback, .wh-opt, .wh-tl, .wh-tr, .wh-sheet, .wh-selpin, .wh-label")) return;
+      const c = mapRef.current; if (!c) return;
+      const r = c.getCanvas().getBoundingClientRect();
+      const pt = { x: sx - r.left, y: sy - r.top };
+      // give MapLibre's own click a moment; only act if it did not
+      const before = lastTap.current.t;
+      setTimeout(() => { if (lastTap.current.t === before) tapAtRef.current?.(pt, true); }, 60);
+    };
+    el.addEventListener("touchstart", down, { passive: true }); el.addEventListener("touchmove", move, { passive: true }); el.addEventListener("touchend", up, { passive: true });
+    return () => { el.removeEventListener("touchstart", down); el.removeEventListener("touchmove", move); el.removeEventListener("touchend", up); };
+  }, []);
   useEffect(() => { pickRef.current = pick; });
   useEffect(() => {
     if (!focusWant || !active || !ready || !rows) return;
@@ -262,17 +285,22 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
           for (const f of feats) { const id = f.properties?.id; if (typeof id !== "string" || f.geometry.type !== "Point") continue; const q = m.project(f.geometry.coordinates as [number, number]); const d = (q.x - pt.x) ** 2 + (q.y - pt.y) ** 2; if (d < bestD) { bestD = d; best = id; } }
           return best;
         };
+        const tapAt = (pt: { x: number; y: number }, touch: boolean) => {
+          let id = pickAt(pt, touch ? 14 : 3);
+          // no dot: a leg line (the picked well's, or any other well's) selects that well
+          if (!id) {
+            const r = touch ? 12 : 4; const box: [[number, number], [number, number]] = [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]];
+            if (stRef.current.sel && m.queryRenderedFeatures(box, { layers: ["sel-legs", "sel-case", "sel-ends"] }).length) id = stRef.current.sel;
+            else { const f = m.queryRenderedFeatures(box, { layers: ["legs"] }).find((x) => typeof x.properties?.id === "string"); if (f) id = f.properties!.id as string; }
+          }
+          if (id) { pickRef.current(id, false); setCallout(id); lastTap.current = { id, t: performance.now() }; }
+          else { lastTap.current = { id: "", t: performance.now() }; if (!narrow()) setCallout(""); } // desktop: an empty-map click closes the card. On a phone only the X closes it.
+        };
+        tapAtRef.current = tapAt;
         m.on("click", (e) => {
           const t = e.originalEvent as Event | undefined;
           const touch = !!t && (("pointerType" in t && (t as PointerEvent).pointerType === "touch") || t.type.startsWith("touch") || coarse());
-          let id = pickAt(e.point, touch ? 10 : 3);
-          // a click on the picked well's own leg lines / ends brings its card back too
-          if (!id && stRef.current.sel) {
-            const r = touch ? 10 : 4;
-            if (m.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ["sel-legs", "sel-case", "sel-ends"] }).length) id = stRef.current.sel;
-          }
-          if (id) { pickRef.current(id, false); setCallout(id); }
-          else if (!narrow()) setCallout(""); // desktop: an empty-map click closes the card. On a phone only the X closes it.
+          tapAt(e.point, touch);
         });
         m.on("mousemove", (e) => { m.getCanvas().style.cursor = pickAt(e.point, 3) ? "pointer" : ""; });
         const sync = () => {
@@ -325,7 +353,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     if (geo && showLegs) for (const p of placed) {
       if (p.row.id === st.sel) continue;
       const legs = geo.get(p.row.id); if (!legs) continue;
-      for (const line of legLines(p, legs)) others.push({ type: "Feature", properties: { s: p.s }, geometry: { type: "LineString", coordinates: line } });
+      for (const line of legLines(p, legs)) others.push({ type: "Feature", properties: { s: p.s, id: p.row.id }, geometry: { type: "LineString", coordinates: line } });
     }
     (m.getSource("legs") as GeoJSONSource).setData(fcol(others));
   }, [geo, placed, st.sel, showLegs, ready]);
@@ -348,9 +376,13 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const el = document.createElement("div"); el.className = "wh-selpin"; el.innerHTML = pinSvg;
     const reopen = (e: Event) => { e.stopPropagation(); setCallout(stRef.current.sel); };
     el.addEventListener("click", reopen);
+    let px = 0, py = 0;
+    const pdown = (e: TouchEvent) => { const t = e.touches[0]; if (t) { px = t.clientX; py = t.clientY; } };
+    const pup = (e: TouchEvent) => { const t = e.changedTouches[0]; if (t && Math.hypot(t.clientX - px, t.clientY - py) < 12) { e.preventDefault(); reopen(e); } };
+    el.addEventListener("touchstart", pdown, { passive: true }); el.addEventListener("touchend", pup, { passive: false });
     el.setAttribute("role", "button"); el.setAttribute("aria-label", "Show this well's info");
     const mk = new ml.Marker({ element: el, anchor: "bottom" }).setLngLat([lon, lat]).addTo(m);
-    return () => { el.removeEventListener("click", reopen); mk.remove(); };
+    return () => { el.removeEventListener("click", reopen); el.removeEventListener("touchstart", pdown); el.removeEventListener("touchend", pup); mk.remove(); };
   }, [selKey, ready]);
   // phone: coming back to the map (or restoring ?sel / ?focus) with a picked well shows its card again
   useEffect(() => {
@@ -412,10 +444,14 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
         const el = document.createElement("div"); el.className = `wh-label${p.row.id === sel ? " sel" : ""}`;
         el.textContent = short(p.row.name);
         const tag = document.createElement("span"); tag.textContent = n > 1 ? `${n} wells` : p.row.rig ? `Rig ${p.row.rig}` : ""; if (tag.textContent) el.append(tag);
-        if (p.row.id === sel) {
-          // the red label of the picked well: clicking it always brings its info card back
+        {
+          // every name label opens (or switches to) that well's info card, on click and on a finger tap
           const id = p.row.id; el.classList.add("click"); el.setAttribute("role", "button");
-          el.addEventListener("click", (e) => { e.stopPropagation(); setCallout(id); });
+          const open = (e: Event) => { e.stopPropagation(); pickRef.current(id, false); setCallout(id); lastTap.current = { id, t: performance.now() }; };
+          el.addEventListener("click", open);
+          let lx = 0, ly = 0, lt = 0;
+          el.addEventListener("touchstart", (e) => { const t = (e as TouchEvent).touches[0]; if (t) { lx = t.clientX; ly = t.clientY; lt = performance.now(); } }, { passive: true });
+          el.addEventListener("touchend", (e) => { const t = (e as TouchEvent).changedTouches[0]; if (t && Math.hypot(t.clientX - lx, t.clientY - ly) < 12 && performance.now() - lt < 600) { e.preventDefault(); open(e); } }, { passive: false });
         }
         labels.push(new ml.Marker({ element: el, anchor: "top", offset: [0, 10] }).setLngLat([p.lon, p.lat]).addTo(m));
       }
