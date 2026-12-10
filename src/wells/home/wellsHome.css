@@ -361,3 +361,5 @@
 .wh-selpin{pointer-events:auto;cursor:pointer}.wh-selpin::after{content:"";position:absolute;inset:-8px}
 /* while the keyboard is up the sheet tracks visualViewport directly: no transition to lag or fight it */
 html.wh-kb .wh-sheet{transition:none}
+.wh-tabs-top{margin:6px 0 14px}
+@media (max-width:760px){ .wh-sheet-head .wh-mtabs{margin:0 0 10px} }

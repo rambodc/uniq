@@ -523,7 +523,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
 
   // ---- pieces
   // ---- phone bottom sheet: transform-only, snap points, drag on the handle / header
-  const HEAD_PX = 84;
+  const HEAD_PX = 136; // handle + status tabs + search
   const sheetH = Math.round(vp.h * 0.92);
   const visFor = (sn: Snap) => (sn === "hidden" ? 34 : sn === "peek" ? HEAD_PX : sn === "half" ? Math.round(vp.h * 0.5) : sheetH);
   const offFor = (sn: Snap, h: number) => { const hh = Math.round(h * 0.92); const vis = sn === "hidden" ? 34 : sn === "peek" ? HEAD_PX : sn === "half" ? Math.round(h * 0.5) : hh; return hh - vis; };
@@ -662,11 +662,11 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
         <ThemeToggle />
       </div>
       <div className="wh-scroll">
+        <div className="wh-tabs-top">{tabs}</div>
         <div className="wh-hero"><span className="wh-appicon"><WellIcon size={28} aria-hidden="true" /></span><div><p className="wh-eyebrow">Wells</p><h1>Wells map</h1><p className="wh-sub">{rows ? `${placedTotal.toLocaleString()} of ${all.length.toLocaleString()} wells on the map` : error || "Loading wells…"}</p></div></div>
         {searchBox("wh-q", "Search name, UWI, operator or rig…")}
         {resultList(6)}
         {recentBlock(!!(st.sel || draft), 3)}
-        {tabs}
         {selRow ? <div className="wh-cardwrap">{card(false)}</div> : <>
           <section className="wh-sect" aria-label="Filters"><div className="wh-h"><span>Filters</span>{searching && <button type="button" onClick={() => { setDraft(""); update({ q: "", op: "", ctr: "" }, true); }}>Clear all</button>}</div><div className="wh-filters">{selects}</div>{chips}</section>
           {stats}
@@ -678,11 +678,11 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       style={{ height: sheetH, "--wh-off": `${offFor(snap, vp.h)}px` } as CSSProperties}>
       <div className="wh-sheet-head" onPointerDown={onSheetDown} onPointerMove={onSheetMove} onPointerUp={onSheetUp} onPointerCancel={onSheetUp}>
         <div className="wh-grab" role="presentation"><i /></div>
+        <div className="wh-mtabs">{tabs}</div>
         {searchBox("wh-qm", "Search name, UWI, operator or rig…")}
       </div>
       <div className="wh-sheet-body" style={{ paddingBottom: `calc(${sheetOff + 20}px + env(safe-area-inset-bottom))` }}>
         {resultList(snap === "full" ? 12 : 5)}
-        <div className="wh-mtabs">{tabs}</div>
         {recentBlock(true, 3)}
         <div className="wh-mfilt">{selects}</div>
         <div className="wh-mview"><b>{inView.length.toLocaleString()}</b> in view · {segLabel}</div>
