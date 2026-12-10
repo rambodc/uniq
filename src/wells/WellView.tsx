@@ -104,7 +104,7 @@ export default function WellView() {
     {askError && <p className="portal-empty" role="alert">{askError}</p>}
     {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
     <nav className="wx-tabs wt-tabs" aria-label="Well sections">
-      {tabs.map((item) => <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
+      {tabs.map((item) => <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} replace to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
     </nav>
     {current === "overview" && <TopRow id={id} row={row} well={well} model={model} />}
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>

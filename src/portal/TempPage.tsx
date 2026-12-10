@@ -1,6 +1,6 @@
 /** Temporary full-page view of a mini-app detail. Close (style #1: round X with a thumbnail ring of where you came from)
  *  returns to the saved origin. Esc closes. Reusable across mini apps. */
-import { useEffect, type ReactNode } from "react";
+import { useEffect, type ReactNode, type MouseEvent as ReactMouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import { peekTempOrigin, popTempOrigin, type TempOrigin } from "./useRestorableView";
@@ -32,6 +32,8 @@ export default function TempPage({ fallbackTo, fallbackLabel = "Back", title, st
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
+      const i = (window.history.state as { idx?: number } | null)?.idx;
+      if (typeof i === "number" && i > 0) { navigate(-1); return; }
       popTempOrigin();
       navigate(to);
     };
@@ -39,7 +41,15 @@ export default function TempPage({ fallbackTo, fallbackLabel = "Back", title, st
     return () => window.removeEventListener("keydown", onKey);
   }, [navigate, to]);
 
-  const close = () => { popTempOrigin(); };
+  // Close = Back through the in-app history (well A -> B -> C ... each Close steps back one), and only when there is no
+  // in-app entry behind this one (deep link) it goes to the saved origin / fallback.
+  const idx = (window.history.state as { idx?: number } | null)?.idx;
+  const canGoBack = typeof idx === "number" && idx > 0;
+  const close = (e: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    if (canGoBack) { e.preventDefault(); navigate(-1); return; }
+    popTempOrigin();
+  };
 
   return <div className="tp">
     <header className="tp-bar">
