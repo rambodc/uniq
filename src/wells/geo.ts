@@ -1,6 +1,7 @@
 /** Map-first Wells page: where each well sits, and its wellbore legs from the box's precomputed geo docs
  *  (wellsApp/main/geo/{page}, written by the box's wells/geo.mjs from our own well copies). */
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocsFromServer } from "firebase/firestore";
+import { retried, withTimeout } from "./data";
 import { db } from "../core/firebase";
 import type { WellRow } from "./data";
 
@@ -67,7 +68,11 @@ let geoLoad: Promise<GeoIndex> | null = null;
 /** All wells' legs, read once per session (a few small pages). */
 export function loadGeo(): Promise<GeoIndex> {
   if (!geoLoad) {
-    geoLoad = getDocs(collection(db, "wellsApp", "main", "geo")).then((snap) => parseGeoPages(snap.docs.sort((a, b) => a.id.localeCompare(b.id)).map((d) => d.data())));
+    geoLoad = retried(async () => {
+      const snap = await withTimeout(getDocsFromServer(collection(db, "wellsApp", "main", "geo")), 45_000);
+      if (snap.empty) throw Object.assign(new Error("No geo pages"), { code: "unavailable" }); // offline answers empty; never keep that
+      return parseGeoPages(snap.docs.sort((a, b) => a.id.localeCompare(b.id)).map((d) => d.data()));
+    }, 2);
     geoLoad.catch(() => { geoLoad = null; });
   }
   return geoLoad;
