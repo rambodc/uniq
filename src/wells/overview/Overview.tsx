@@ -68,6 +68,8 @@ export default function OverviewBody({ id, well, model, children }: { id: string
   const latest = [...m.reports].reverse().slice(0, 10);
   const incidents = m.safety.incidents.reduce((a, x) => a + x.count, 0);
   return <div className="wo-grid">
+    {/* Well story goes first: right below the drilling company and the map row. */}
+    {m.steps.length > 1 && <Card title="Well story" icon={Flag} color="#f5b942" span="wo-s12" hint="From the reports' dates and depths">
     <Card title="Days vs Depth" icon={LineChart} color="#5cb3ff" span="wo-s12" hint={m.reports.length ? `Measured depth by day since spud · ${m.reports.length} daily reports` : undefined}><DaysDepthChart model={m} /></Card>
     <Card title="Wellbore in 3D" icon={Box} color="#1ce7be" span="wo-s7" hint={m.hasSurvey ? `Built from ${m.reports.filter((r) => r.md != null).length} daily-report surveys` : "No direction data in the reports; drawn straight down"}>
       {legs.length && legs[0].path.length >= 2 ? <Link className="wo-3d wo-3d-preview" to={fromHere(href3d(id))} aria-label="Open the full 3D view"><Suspense fallback={null}><Well3D model={m} mode="preview" view={view} /></Suspense><span className="wo-expand"><Expand size={13} aria-hidden="true" /> Open 3D view</span></Link> : <p className="wx-note">No depth data in the reports yet.</p>}
@@ -87,7 +89,6 @@ export default function OverviewBody({ id, well, model, children }: { id: string
       </> : <p className="wx-note">No hole sections in the reports yet.</p>}
     </Card>
 
-    {m.steps.length > 1 && <Card title="Well story" icon={Flag} color="#f5b942" span="wo-s12" hint="From the reports' dates and depths">
       <div className="wo-steps" style={{ "--n": m.steps.length } as CSSProperties}>{m.steps.map((s, i) => <div className="wo-step" key={`${s.label}-${i}`} style={{ "--c": s.color } as CSSProperties}><span className="wo-dotn">{i + 1}</span><b>{s.label}</b><small>{[s.detail, s.day ? shortDay(s.day) : ""].filter(Boolean).join(" · ")}</small></div>)}</div>
     </Card>}
 
