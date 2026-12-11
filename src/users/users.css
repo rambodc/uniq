@@ -298,3 +298,5 @@ a.ua-logrow:hover{border-color:color-mix(in srgb,var(--portal-teal) 55%,var(--po
 .ua-apps-foot svg{flex:none;margin-top:2px}
 .ua-faceapp{display:grid;gap:10px}
 @media(max-width:800px){.ua-app-none{display:none}.ua-app-opts{margin-left:14px}.ua-app-sum{font-size:0}.ua-app-sum .ua-app-chev{font-size:0}.ua-app-main{padding-left:10px}.ua-app-row{padding-right:12px}}
+.ua-opt-row{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--portal-line)}
+.ua-opt-row .ua-opt-title{margin:0 0 2px}.ua-opt-row .ua-opt-hint{margin:0}

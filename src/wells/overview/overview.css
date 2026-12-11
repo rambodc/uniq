@@ -39,17 +39,10 @@
 .wo-lbl.below{transform:translate(-50%,35%)}
 .wo-3d-error{position:absolute;inset:auto 12px 12px;margin:0;color:#ffb4af;font-size:13px}
 .wo-expand{position:absolute;right:10px;top:10px;padding:6px 12px;border-radius:999px;background:linear-gradient(135deg,#35f5c7,#12caa7);color:#032018;font-weight:800;font-size:12px;display:flex;gap:6px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.35)}
-/* rig */
-.wo-rig{padding:0}.wo-rig-img{position:relative;height:250px;background:url(/images/wells/rig-illustration.jpg) center 40%/cover}
-.wo-rig-img::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(3,19,29,0) 40%,rgba(8,30,40,.95) 100%)}
-.wo-badge,.wo-illus{position:absolute;z-index:2;top:12px;padding:5px 11px;border-radius:999px;background:rgba(3,19,29,.72);border:1px solid rgba(163,215,225,.25);font-size:12px;font-weight:750;color:#f4fbfd}
-.wo-badge{left:12px}.wo-badge i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#f5b942;margin-right:6px}.wo-illus{right:12px;font-weight:600;font-size:11px;color:#cfe1e8}
-.wo-rig-name{position:absolute;z-index:2;left:16px;bottom:12px;color:#f4fbfd}.wo-rig-name small{color:#f5b942;font-weight:800;letter-spacing:.1em;font-size:11px;text-transform:uppercase}.wo-rig-name h3{margin:2px 0 0;font-size:22px}
-.wo-rig-body{padding:12px 16px 16px;display:grid;gap:10px}
-.wo-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.wo-kv>div{display:flex;gap:10px;align-items:center;padding:9px 10px;border-radius:12px;background:var(--portal-input);border:1px solid var(--portal-line);min-width:0}
-.wo-av{flex:none;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-weight:800;font-size:12px;color:#06202a}
-.wo-kv small,.wo-kv3 small,.wo-stats small{display:block;color:var(--portal-muted);font-size:11px}.wo-kv b{font-size:13.5px;overflow-wrap:anywhere}
-.wo-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.wo-stats>div{padding:8px 10px;border-radius:12px;background:var(--portal-input);border:1px solid var(--portal-line)}.wo-stats b{font-size:15px;color:var(--c)}
+/* drilling company: plain text, no picture */
+.wo-drill{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:12px 16px;border-radius:14px;background:var(--portal-panel-solid);border:1px solid var(--portal-line)}
+.wo-kv3 small{display:block;color:var(--portal-muted);font-size:11px}
+.wo-drill small{color:var(--portal-muted);font-size:11px;font-weight:750;letter-spacing:.08em;text-transform:uppercase}.wo-drill b{font-size:17px}.wo-drill span{color:var(--portal-muted);font-size:14px}
 /* charts */
 .wo-chart{width:100%;height:auto;display:block}.wo-gridline{stroke:var(--portal-line)}.wo-dot{fill:var(--portal-panel-solid)}
 .wo-secbar{width:100%;height:16px;display:block}.wo-legbars{width:100%;height:auto;display:block;max-height:72px}
@@ -92,7 +85,7 @@
 .wo-chips button.on{color:#032018;background:linear-gradient(135deg,#35f5c7,#12caa7)}.wo-chips button:disabled{opacity:.45;cursor:default}
 .wo-legchips{gap:6px}.wo-legchip{border:1px solid var(--portal-line)!important;background:var(--portal-panel-solid)!important;display:inline-flex;align-items:center;gap:6px;opacity:.55}
 .wo-legchip i{width:10px;height:10px;border-radius:50%;background:var(--c,var(--portal-muted))}.wo-legchip.on{opacity:1;color:var(--portal-text)!important;border-color:color-mix(in srgb,var(--c) 70%,transparent)!important;background:color-mix(in srgb,var(--c) 14%,var(--portal-panel-solid))!important}
-.wo-stage{position:relative;height:min(72vh,700px);min-height:420px;border-radius:20px;overflow:hidden;background:radial-gradient(circle at 70% 15%,#14465a,#04121b 70%);border:1px solid var(--portal-line);color:#f4fbfd}
+.wo-stage{position:relative;height:clamp(420px,calc(100dvh - 410px),780px);border-radius:20px;overflow:hidden;background:radial-gradient(circle at 70% 15%,#14465a,#04121b 70%);border:1px solid var(--portal-line);color:#f4fbfd}
 .wo-zoom{position:absolute;right:12px;top:12px;display:grid;gap:6px;z-index:5}.wo-zoom button{width:38px;height:38px;border-radius:10px;background:rgba(3,19,29,.82);border:1px solid rgba(163,215,225,.3);color:#f4fbfd;font-weight:800;font-size:16px;cursor:pointer}
 .wo-mwleg{position:absolute;left:12px;bottom:12px;z-index:5;padding:10px 12px;border-radius:14px;background:rgba(3,19,29,.85);border:1px solid rgba(163,215,225,.25);font-size:11.5px;width:230px}
 .wo-grad{height:10px;border-radius:99px;margin:6px 0 4px}.wo-ends{display:flex;justify-content:space-between;color:#8ea6b3}
@@ -110,12 +103,18 @@
 @container wv (max-width:760px){
  .wo-toprow{grid-template-columns:1fr}.wo-maptile{min-height:170px;order:-1}
  .wo-grid{grid-template-columns:1fr}.wo-s4,.wo-s5,.wo-s7,.wo-s12{grid-column:1/-1}
- .wo-3d{height:300px}.wo-stats{grid-template-columns:repeat(2,1fr)}
+ .wo-3d{height:300px}
  .wo-steps{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:14px}.wo-steps::before{display:none}
  .wo-rrow{grid-template-columns:40px minmax(0,1fr) auto;gap:4px 12px}.wo-rrow .wo-rnum{grid-row:1/span 2}.wo-rdate{grid-column:2;grid-row:1}.wo-ract{grid-column:2;grid-row:2}.wo-rbar{display:none}.wo-rmw{grid-column:3;grid-row:1;text-align:right}.wo-rchip{grid-column:3;grid-row:2;justify-self:end}
  .wo-bar{grid-template-columns:104px minmax(0,1fr) 78px}
  .wo-sec{grid-template-columns:12px minmax(0,1fr) auto}.wo-sec small{grid-column:2/-1;grid-row:2}
  .wo-stage{height:62vh;min-height:360px}
+ .wo-stage-wrap>.wo-stage{order:-1}.wo-chips button{min-height:32px;padding:0 11px}.wo-chips,.wo-legchips{gap:6px}
 }
 .wo-map-dir{position:absolute;right:8px;bottom:8px;z-index:700;padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:700;line-height:1;color:#e8f6fb;background:rgba(3,19,29,.82);border:1px solid rgba(255,255,255,.22);text-decoration:none;backdrop-filter:blur(6px)}
 .wo-map-dir:hover,.wo-map-dir:focus-visible{background:rgba(3,19,29,.95);border-color:#1ce7be;outline:none}
+/* the 3D page inside the Wells map's right panel */
+.wo-3dpanel{display:grid;gap:10px}
+.wo-3dback{justify-self:start;display:inline-flex;align-items:center;gap:6px;max-width:100%;height:36px;padding:0 14px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;font-weight:700;font-size:13.5px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.wo-3dback:hover{border-color:#1ce7be}
+.wo-dd{width:100%}.wo-dd svg{display:block;max-width:100%}.wo-dd text{font-size:11px}.wo-dd .wo-ax{font-size:11px;font-weight:700;letter-spacing:.02em}

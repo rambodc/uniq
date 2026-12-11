@@ -16,6 +16,8 @@ export type AuthState = {
   accessError: string | null;
   accessLoading: boolean;
   can: (app: MiniAppId) => boolean;
+  /** Wells Inventory shows list prices next to quantities for this user (a per-user switch, off by default). */
+  showPricing: boolean;
   logout: () => Promise<void>;
 };
 const NO_ACCESS: Access = { type: null, miniApps: [], profile: null };
@@ -85,6 +87,7 @@ function AuthProviderLive({ children }: { children: ReactNode }) {
       accessError,
       accessLoading: Boolean(user && verified && !ready),
       can: (app) => miniApps.includes(app),
+      showPricing: ready?.showPricing === true,
       logout: () => { clearWellsListState(); return signOut(auth); },
     };
   }, [user, loading, uid, verified, access, accessError]);

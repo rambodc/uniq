@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { AppIcon } from "./AppIcon";
@@ -7,12 +7,14 @@ import { ThemeToggle } from "./Theme";
 import BarAvatar from "./BarAvatar";
 
 /** Shared chrome for every mini app: the same top bar, logo, and Back button as Profile. */
-export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", watermark, hideHead, children }: {
+export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", onBack, watermark, hideHead, children }: {
   title: string;
   eyebrow?: string;
   appId?: MiniAppId;
   back?: boolean;
   backTo?: string;
+  /** Replaces the Back link's default navigation (e.g. step back through history). */
+  onBack?: (e: MouseEvent<HTMLAnchorElement>) => void;
   watermark?: boolean;
   /** The page draws its own title block (e.g. a hero with the h1). */
   hideHead?: boolean;
@@ -33,7 +35,7 @@ export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", 
       </div>
     </header>
     <main className="portal-main">
-      {back && <Link className="portal-back-link" to={backTo}><ArrowLeft size={18} aria-hidden="true" /> Back</Link>}
+      {back && <Link className="portal-back-link" to={backTo} onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> Back</Link>}
       {!hideHead && <div className="portal-page-head">
         {Icon && <AppIcon icon={Icon} />}
         <div>

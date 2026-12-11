@@ -3,6 +3,7 @@ import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type CSSPropert
 import { Link, useParams } from "react-router-dom";
 import { dayLabel, loadGroup, loadReport, loadWell, type DocMap } from "./data";
 import { WellsPage } from "./chrome";
+import { useFromHere, useKeepFrom } from "./nav";
 import { annulus, annulusNames, calm, casingProgram, drillString, listOf, mudOf, mudTaken, num, parseRecs, pumps, rowsOf, sectionColor, summaryDays, targetsOf, usedProducts, activityKind, type Row } from "./reports/model";
 import { ActTile, AnnulusArt, BitFace, PACK, PackTile, PropIcon, Triplex, type PropKey } from "./reports/icons";
 import { DepthMini, Gauge, PhScale, Spark, Thermo, fmt } from "./reports/charts";
@@ -38,6 +39,7 @@ export default function ReportPage() {
 }
 
 function Body({ id, well, report, reportId, inventory, all }: { id: string; well: Doc | null; report: Doc; reportId: string; inventory: DocMap; all: DocMap }) {
+  const keepFrom = useKeepFrom(), fromHere = useFromHere();
   const rows = useMemo(() => rowsOf({ ...all, [reportId]: report }), [all, report, reportId]);
   const me = rows.find((r) => r.id === reportId) as Row;
   const idx = rows.indexOf(me); const prev = idx > 0 ? rows[idx - 1] : null; const next = idx >= 0 && idx < rows.length - 1 ? rows[idx + 1] : null;
@@ -52,7 +54,7 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
   const shakers = listOf(obj(report.solidsControl).shakers), controls = listOf(obj(report.solidsControl).solidcontrols);
   const dens = rows.map((r) => r.density).filter((x): x is number => x != null);
   const deepest = Math.max(0, ...rows.map((r) => r.md ?? 0));
-  const link = (r: Row) => `/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(r.id)}`;
+  const link = (r: Row) => keepFrom(`/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(r.id)}`);
   const delta = (k: keyof Row, d = 0) => { const a = me[k] as number | null, b = prev ? (prev[k] as number | null) : null; if (a == null || b == null) return null; const dv = a - b; return <span className={`rp-delta ${dv > 0 ? "up" : dv < 0 ? "dn" : ""}`}>{dv === 0 ? "=" : dv > 0 ? "▲" : "▼"} {dv ? fmt(Math.abs(dv), d) : ""} vs #{prev?.n}</span>; };
   const { tankVol, annular, pipe: pipeVol, storage, losses } = tankData;
   const reserve = num(v.totalStorageVol), active = num(v.totalVol);
@@ -114,7 +116,7 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
       <PackTile pack={l.pack} /><b className="n">{l.name}</b><small>{p.label} · {l.unit || "unit not recorded"}</small>
       <div className="q">{fmt(l.used, 2)} <em>{litres ? "L" : `× ${l.unit}`}</em></div>
       {l.remaining != null && <><span className="rp-pbar"><i style={{ width: `${(l.used / (l.used + l.remaining || 1)) * 100}%` }} /></span><small>{fmt(l.remaining, 2)}{litres ? " L" : ""} left after this report</small></>}</div>; })}</div>}
-    <p className="wx-note"><Link to={`/wells/${encodeURIComponent(id)}/products`}>All products on this well</Link></p>
+    <p className="wx-note"><Link to={fromHere(`/wells/${encodeURIComponent(id)}/products`)}>All products on this well</Link></p>
 
     {pumpList.length > 0 && <>
       <Title icon={<span className="rp-ic" style={{ "--c": "#ff5f6d" } as CSSProperties}><PropIcon k="wave" size={18} /></span>} title="Pumps" hint={[...new Set(pumpList.map((p) => [p.kind, p.model].filter(Boolean).join(" · ")))].filter(Boolean).join(", ")} />

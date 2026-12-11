@@ -43,7 +43,7 @@ export async function resolveAccess(request, database = db) {
   if (!snapshot.exists) return null;
   const record = snapshot.data();
   if (record.email !== address || record.disabled === true || !USER_TYPES.includes(record.type) || !hasNames(record)) return null;
-  return { uid: request.auth.uid, email: address, type: record.type, miniApps: miniAppsFor(record.type, record.miniApps), profile: profileView(record) };
+  return { uid: request.auth.uid, email: address, type: record.type, miniApps: miniAppsFor(record.type, record.miniApps), profile: profileView(record), showPricing: record.wellsPricing === true };
 }
 /** Throws "not authorized" unless the signed-in, verified account may open the mini app `appId`. */
 export async function requireMiniApp(request, appId, database = db) {

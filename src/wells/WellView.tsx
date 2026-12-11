@@ -18,9 +18,11 @@ import { WellTempPage } from "./chrome";
 import { touchRecent } from "./recent/recent";
 import { readWellsListState, saveWellsListState, type DocsType } from "./listState";
 import { useAuth } from "../auth/AuthContext";
-import OverviewBody, { TopRow } from "./overview/Overview";
+import OverviewBody, { DrillingCard, TopRow } from "./overview/Overview";
+import Well3DPage from "./overview/Well3DPage";
 import { useOverview } from "./overview/useOverview";
 import ReportsTab from "./reports/ReportsTab";
+import { useKeepFrom } from "./nav";
 import AerTab from "./aer/AerTab";
 import type { WellAer } from "./aer/model";
 
@@ -44,9 +46,10 @@ function useGroup(id: string, group: string, version: string) {
 
 /** The same well page in two places: the full page at /wells/:id/:tab, and (desktop) docked on the right of the Wells map.
  *  The map passes `panel`; everything below it is shared, only the frame (bar, tab links) differs. */
-export type WellPanel = { id: string; tab: string; onTab: (tab: string) => void; onFull: () => void; onClose: () => void };
+export type WellPanel = { id: string; tab: string; onTab: (tab: string) => void; onBack3d?: () => void; onFull: () => void; onClose: () => void };
 
 export default function WellView({ panel }: { panel?: WellPanel } = {}) {
+  const keepFrom = useKeepFrom();
   const params = useParams();
   const wellId = panel ? encodeURIComponent(panel.id) : params.wellId || "";
   const tab = panel ? panel.tab : params.tab || "overview";
@@ -97,8 +100,13 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   const counts: Partial<Record<Tab, number>> = { reports: Number(derived.reportCount) || row?.reports || undefined, documents: Number(derived.documents) || undefined };
   const refresh = () => { setAskError(""); requestWellDetail(id).catch((error) => setAskError(messageOf(error, "The well could not be refreshed."))); };
 
+  // In the panel, "Open 3D view" shows the 3D page right there (its Back returns to this well) instead of leaving the map.
+  const open3d = (e: React.MouseEvent) => {
+    const a = (e.target as HTMLElement).closest?.("a[href*='/3d']");
+    if (a && panel && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); panel.onTab("3d"); }
+  };
   const frame = (title: string, status: string | undefined, head: React.ReactNode, body: React.ReactNode) => panel
-    ? <div className="wt-panel"><div className="wt-panelbar"><button type="button" className="wt-full" onClick={panel.onFull}><ArrowUpRight size={16} aria-hidden="true" /> Open full page</button><button type="button" className="wt-x" aria-label="Close well page" onClick={panel.onClose}><X size={18} /></button></div><div className="wt-panelbody"><div className="wx">{head}{body}</div></div></div>
+    ? <div className="wt-panel"><div className="wt-panelbar"><button type="button" className="wt-full" onClick={panel.onFull}><ArrowUpRight size={16} aria-hidden="true" /> Open full page</button><button type="button" className="wt-x" aria-label="Close well page" onClick={panel.onClose}><X size={18} /></button></div><div className="wt-panelbody" onClickCapture={open3d}>{panel.tab === "3d" ? <div className="wx"><Well3DPage panel={{ id, onBack: () => (panel.onBack3d ? panel.onBack3d() : panel.onTab("overview")) }} /></div> : <div className="wx">{head}{body}</div>}</div></div>
     : <WellTempPage title={title} status={status} head={head}>{body}</WellTempPage>;
   if (rows && !row && well === null) return frame("Well", undefined, null, <p className="portal-empty">That well is not in the Wells index.</p>);
   const name = row?.name || String(well?.name || "Well");
@@ -117,8 +125,9 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
     <nav className="wx-tabs wt-tabs" aria-label="Well sections">
       {tabs.map((item) => panel
         ? <a key={item} className={item === current ? "on" : ""} href={`/wells/${encodeURIComponent(id)}/${item}`} onClick={(e) => { e.preventDefault(); panel.onTab(item); }}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</a>
-        : <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} replace to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
+        : <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} replace to={keepFrom(`/wells/${encodeURIComponent(id)}/${item}`)}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
     </nav>
+    {current === "overview" && well && <DrillingCard well={well} />}
     {current === "overview" && <TopRow id={id} row={row} well={well} model={model} />}
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>
       {current === "overview" && (well ? <OverviewBody id={id} well={well} model={model}><div className="wo-s12 wo-props"><Properties well={well} onRefresh={refresh} busy={busy} /></div></OverviewBody> : <DetailWaiting well={well} request={request} />)}
@@ -126,7 +135,7 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
       {current === "aer" && (aerDoc ? <AerTab aer={aerDoc} /> : (aer?.id === id ? <p className="wx-note">No AER production or injection data for this well.</p> : <SkelCard label="Loading AER data…" cards={2} lines={4} />))}
       {current === "nearby" && <NearbyTab rows={rows || []} row={row} />}
       {current === "products" && <ProductsPane id={id} version={version} />}
-      {current === "inventory" && <InventoryPane id={id} version={version} td={Number(well?.totalDepth) || row?.td || null} />}
+      {current === "inventory" && <InventoryPane id={id} version={version} />}
       {current === "safety" && <Safety id={id} version={version} />}
       {current === "notes" && <Notes id={id} version={version} />}
       {current === "volumes" && <Volumes id={id} version={version} />}
@@ -145,10 +154,11 @@ function usePrices(): Price[] | null {
   useEffect(() => { let active = true; loadPrices().then((l) => { if (active) setList(l); }).catch(() => { if (active) setList([]); }); return () => { active = false; }; }, []);
   return list;
 }
-function InventoryPane({ id, version, td }: { id: string; version: string; td: number | null }) {
+function InventoryPane({ id, version }: { id: string; version: string }) {
   const data = useTabsData(id, version);
   const prices = usePrices();
-  return data ? <InventoryTab data={data} prices={prices} td={td} /> : <SkelCard label="Loading inventory…" cards={2} lines={5} />;
+  const { showPricing } = useAuth();
+  return data ? <InventoryTab data={data} prices={prices} showPricing={showPricing} /> : <SkelCard label="Loading inventory…" cards={2} lines={5} />;
 }
 function DetailWaiting({ well, request }: { well: Well | null | undefined; request: DetailRequest | null }) {
   if (well === undefined) return <SkelCard label="Loading well…" cards={2} lines={4} />;

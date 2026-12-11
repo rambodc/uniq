@@ -33,7 +33,7 @@ export const archiveContactInquiry = (inquiryId: string) => invoke("archiveConta
 export const restoreContactInquiry = (inquiryId: string) => invoke("restoreContactInquiry", { inquiryId });
 
 export type Profile = { firstName: string; lastName: string; email: string; photo: string | null };
-export type Access = { type: UserType | null; miniApps: MiniAppId[]; profile: Profile | null };
+export type Access = { type: UserType | null; miniApps: MiniAppId[]; profile: Profile | null; /** Per-user Wells feature: show list prices next to quantities on the Inventory tab. Off unless a super admin turned it on. */ showPricing?: boolean };
 export const getAccess = () => invoke<undefined, Access>("getAccess");
 
 /** Errors worth trying again: a 401 from App Check or a stale sign-in token, a dropped connection, a timeout. A real "no access"
@@ -56,7 +56,7 @@ export async function getAccessWithRetry(delays: number[] = [800, 2000, 4000]): 
 export type InviteStatus = "sent" | "delivered" | "delayed" | "bounced" | "complained" | "failed";
 export type UserInvite = { status: InviteStatus; at: string | null; by: string; error: string | null; checkedAt: string | null };
 export type InviteResult = { sent: true; id: string } | { sent: false; reason: string };
-export type UserRecord = { uid: string; firstName: string; lastName: string; photo: string | null; email: string; type: UserType; miniApps: MiniAppId[]; photoCheck?: Partial<Record<MiniAppId, UserPhotoCheck>>; disabled: boolean; createdAt: string | null; updatedAt: string | null; createdBy: string; invite: UserInvite | null; lastSignInAt: string | null; loginCount?: number; lastLoginAt?: string | null; you: boolean };
+export type UserRecord = { uid: string; firstName: string; lastName: string; photo: string | null; email: string; type: UserType; miniApps: MiniAppId[]; photoCheck?: Partial<Record<MiniAppId, UserPhotoCheck>>; wellsPricing?: boolean; disabled: boolean; createdAt: string | null; updatedAt: string | null; createdBy: string; invite: UserInvite | null; lastSignInAt: string | null; loginCount?: number; lastLoginAt?: string | null; you: boolean };
 export type UserInput = { firstName: string; lastName: string; email: string; type: UserType; miniApps: MiniAppId[] };
 export const listUsers = () => invoke<undefined, { users: UserRecord[] }>("listUsers");
 export const createUser = (data: UserInput) => invoke<typeof data, { uid: string; email: string; invite: InviteResult }>("createUser", data);
@@ -176,6 +176,7 @@ export const photoCheckSubmit = (data: { app: MiniAppId; photo: string; thumb: s
 export const photoCheckQrStart = (app: MiniAppId) => invoke<{ app: MiniAppId }, { token: string; expiresAt: string }>("photoCheckQrStart", { app });
 export const photoCheckQrClaim = (app: MiniAppId, token: string) => invoke<{ app: MiniAppId; token: string }, { computer: string; expiresAt: string | null }>("photoCheckQrClaim", { app, token });
 export const getPhotoCheckQr = (app: MiniAppId, token: string) => invoke<{ app: MiniAppId; token: string }, { status: "waiting" | "linked" | "done" | "expired" }>("getPhotoCheckQr", { app, token });
+export const setWellsPricing = (data: { uid: string; on: boolean }) => invoke<typeof data, { ok: true }>("setWellsPricing", data);
 export const setPhotoCheckFrequency = (data: { uid: string; app: MiniAppId; frequency: PhotoCheckFrequency }) => invoke<typeof data, { ok: true }>("setPhotoCheckFrequency", data);
 export const resetPhotoCheckFace = (data: { uid: string; app: MiniAppId }) => invoke<typeof data, { ok: true }>("resetPhotoCheckFace", data);
 export const getPhotoCheckFace = (data: { uid: string; app: MiniAppId }) => invoke<typeof data, { enrolledAt: string | null; photo: string | null; logId: string | null }>("getPhotoCheckFace", data);

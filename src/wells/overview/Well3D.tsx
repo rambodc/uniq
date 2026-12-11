@@ -55,7 +55,7 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
       // ground, grid, target formation band
       const margin = S * 0.12; const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2; const gw = size.x + margin * 2, gd = size.z + margin * 2;
       const gg = new THREE.BoxGeometry(gw, S * 0.01, gd); disposables.push(gg); const ground = new THREE.Mesh(gg, mat("#2f6b3c", { transparent: true, opacity: 0.8, emissiveIntensity: 0.05 })); ground.position.set(cx, -S * 0.005, cz); scene.add(ground);
-      const grid = new THREE.GridHelper(Math.max(gw, gd), 20, 0x5be0b0, 0x2a5a4a); (grid.material as import("three").Material).transparent = true; (grid.material as import("three").Material).opacity = 0.3; grid.position.set(cx, 1, cz); scene.add(grid); disposables.push(grid.geometry);
+      // (no grid: the ground is kept plain)
       if (model.lateralTvd) {
         const y1 = exaggerate(model.lateralTvd[0] - 3, view.exag, top), y2 = exaggerate(model.lateralTvd[1] + 3, view.exag, top);
         const bg = new THREE.BoxGeometry(gw, Math.max(2, y2 - y1), gd); disposables.push(bg);
@@ -64,8 +64,9 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
       }
       // rig
       const rigH = S * 0.12; const rigM = mat(SURFACE_COLOR, { emissiveIntensity: 0.35 });
-      for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const g = new THREE.CylinderGeometry(R * 0.35, R * 0.55, rigH, 6); disposables.push(g); const m = new THREE.Mesh(g, rigM); m.position.set(x * R * 1.4, rigH / 2, z * R * 1.4); m.rotation.z = -x * 0.08; m.rotation.x = z * 0.08; scene.add(m); }
+      for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const g = new THREE.CylinderGeometry(R * 0.35, R * 0.55, rigH, 6); disposables.push(g); const m = new THREE.Mesh(g, rigM); m.position.set(x * R * 1.4, rigH / 2, z * R * 1.4); m.rotation.z = x * 0.08; m.rotation.x = -z * 0.08; scene.add(m); }
       const bgeo = new THREE.BoxGeometry(R * 7, R * 1.6, R * 4.5); disposables.push(bgeo); const base = new THREE.Mesh(bgeo, mat("#cfd8dc", { emissiveIntensity: 0.05 })); base.position.y = R * 0.8; scene.add(base);
+      { const cg = new THREE.BoxGeometry(R * 2.2, R * 1.2, R * 2.2); disposables.push(cg); const crown = new THREE.Mesh(cg, rigM); crown.position.y = rigH * 0.98; scene.add(crown); }
 
       // wellbore
       const shoes = model.casing; const surf = shoes[0]?.setAt ?? null; const icp = shoes.length > 1 ? shoes[shoes.length - 1].setAt : null;
@@ -98,23 +99,27 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
         ball(pointAt(leg.path, r.md), R * 1.1, r.density != null && dens.length ? mudColor(r.density, lo, hi) : leg.color);
       }
 
-      // labels
-      const many = legs.length > 6; const full = mode === "full";
+      // labels: only a few key ones, always on: the two casing shoes and the deepest TD. Every other detail (each leg's TD and
+      // kick-off, each daily report) shows only while the pointer hovers or a finger taps that spot.
       if (legs[0] && view.visible[0]) {
-        if (surf != null) label(pointAt(legs[0].path, surf), `Surface csg ${fmt(surf)} m`, SURFACE_COLOR);
-        if (icp != null) label(pointAt(legs[0].path, icp), full ? `${shoes[shoes.length - 1].type} ${shoes[shoes.length - 1].od ?? ""}${shoes[shoes.length - 1].od ? " mm" : ""} @ ${fmt(icp)} m` : `ICP ${fmt(icp)} m`, INTERMEDIATE_COLOR, true);
+        if (surf != null) label(pointAt(legs[0].path, surf), `Surface casing @ ${fmt(surf)} m`, SURFACE_COLOR);
+        if (icp != null) label(pointAt(legs[0].path, icp), `${/casing/i.test(shoes[shoes.length - 1].type) ? shoes[shoes.length - 1].type : `${shoes[shoes.length - 1].type} casing`} @ ${fmt(icp)} m`, INTERMEDIATE_COLOR, true);
       }
+      const shown = legs.filter((l) => view.visible[l.index]);
+      const deepest = shown.reduce<typeof shown[number] | null>((a, l) => (!a || l.path[l.path.length - 1].md > a.path[a.path.length - 1].md ? l : a), null);
+      if (deepest) { const e = deepest.path[deepest.path.length - 1]; label(e, `${legs.length > 1 ? `${deepest.label} · ` : ""}TD ${fmt(e.md)} m`, deepest.color, true); }
+      const hoverLabels: (Label & { r: number })[] = [];
+      const hlabel = (p: Point, text: string, color: string, r: number) => { const v = V(p); hoverLabels.push({ x: v.x, y: v.y, z: v.z, text, color, r }); };
       legs.forEach((leg) => {
         if (!view.visible[leg.index]) return;
         const endP = leg.path[leg.path.length - 1];
-        if (!many || full) label(endP, `${legs.length > 1 ? `${leg.label} ` : ""}TD ${fmt(endP.md)} m`, leg.color, leg.index % 2 === 1);
-        if (leg.index > 0 && (!many || full) && leg.start != null) label(leg.path[0], `${leg.label} from ${fmt(leg.start)} m${leg.startApprox ? " (est.)" : ""}`, leg.color, leg.index % 2 === 0);
+        if (leg !== deepest) hlabel(endP, `${legs.length > 1 ? `${leg.label} ` : ""}TD ${fmt(endP.md)} m`, leg.color, R * 3);
+        if (leg.index > 0 && leg.start != null) hlabel(leg.path[0], `${leg.label} from ${fmt(leg.start)} m${leg.startApprox ? " (est.)" : ""}`, leg.color, R * 3);
       });
-      if (full && view.progress && model.reports.length <= 30 && model.legs.length <= 6) for (const r of model.reports) {
+      for (const r of model.reports) {
         const leg = model.legs[r.leg]; if (!leg || !view.visible[leg.index] || r.md == null || leg.path.length < 2 || (r.n ?? 0) < 2) continue;
-        label(pointAt(leg.path, r.md), `#${r.n} ${shortDay(r.day)} · ${fmt(r.md)} m`, r.density != null && dens.length ? mudColor(r.density, lo, hi) : leg.color, r.leg % 2 === 1);
+        hlabel(pointAt(leg.path, r.md), `#${r.n} ${shortDay(r.day)} · ${fmt(r.md)} m`, r.density != null && dens.length ? mudColor(r.density, lo, hi) : leg.color, R * 2.2);
       }
-      if (model.lateralTvd) label({ md: 0, n: -(box.min.z - margin * 0.6), e: box.max.x + margin * 0.6, v: model.lateralTvd[1] }, "Target zone", "#5cb3ff", true);
 
       // camera: look across the main lateral direction so it spreads left to right
       const center = box.getCenter(new THREE.Vector3());
@@ -123,25 +128,82 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
       const side = new THREE.Vector3(-dir.z, 0, dir.x);
       const camDir = side.clone().multiplyScalar(1).add(dir.clone().multiplyScalar(-0.45)).add(new THREE.Vector3(0, mode === "full" ? 0.55 : 0.42, 0)).normalize();
       const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
-      const dist = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * (W() / H() < 1 ? 1.45 : 0.92);
-      const home = () => { camera.position.copy(center).add(camDir.clone().multiplyScalar(dist)); camera.lookAt(center); };
+      // Home view: pull the camera back until the whole wellbore (and the rig) sits inside the frame, whatever its shape.
+      // This works for any stage size, so the narrow right panel and a phone get the same complete picture.
+      const fitPts = [...all, new THREE.Vector3(0, rigH, 0)];
+      const home = () => {
+        const v = new THREE.Vector3(); let d = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2));
+        for (let k = 0; k < 6; k++) {
+          camera.position.copy(center).add(camDir.clone().multiplyScalar(d)); camera.lookAt(center); camera.updateMatrixWorld();
+          let m = 0; for (const p of fitPts) { v.copy(p).project(camera); m = Math.max(m, Math.abs(v.x), Math.abs(v.y)); }
+          d *= Math.max(0.3, Math.min(3, m / 0.78));
+        }
+      };
       home();
       const controls = Orbit ? new Orbit(camera, renderer.domElement) : null;
       if (controls) { controls.target.copy(center); controls.enableDamping = false; controls.update(); if (savedCam.current) { camera.position.fromArray(savedCam.current.pos); controls.target.fromArray(savedCam.current.target); controls.update(); } }
 
       const tmp = new THREE.Vector3();
+      let hovered: Label | null = null;
       const draw = () => {
         renderer.render(scene, camera);
         const lb = labelBox.current; if (!lb) return;
-        lb.replaceChildren(...labels.map((l) => {
+        // Labels are listed most important first; one that would sit on top of an earlier one is hidden, so nothing piles up.
+        const taken: { x0: number; x1: number; y0: number; y1: number }[] = [];
+        lb.replaceChildren(...[...labels, ...(hovered ? [hovered] : [])].map((l) => {
           tmp.set(l.x, l.y, l.z).project(camera);
           const d = document.createElement("div"); d.className = `wo-lbl${l.below ? " below" : ""}`; d.style.setProperty("--c", l.color); d.textContent = l.text;
-          if (tmp.z > 1 || Math.abs(tmp.x) > 1.05 || Math.abs(tmp.y) > 1.05) d.style.display = "none";
-          d.style.left = `${((tmp.x + 1) / 2) * W()}px`; d.style.top = `${((1 - tmp.y) / 2) * H()}px`; return d;
+          const x = ((tmp.x + 1) / 2) * W(), y = ((1 - tmp.y) / 2) * H(), w = l.text.length * 6.6 + 24;
+          const r = { x0: x - w / 2 - 3, x1: x + w / 2 + 3, y0: l.below ? y + 6 : y - 30, y1: l.below ? y + 32 : y - 4 };
+          const clash = taken.some((t) => r.x0 < t.x1 && r.x1 > t.x0 && r.y0 < t.y1 && r.y1 > t.y0);
+          if (clash || tmp.z > 1) d.style.display = "none"; else {
+            taken.push(r);
+            // keep a key label inside the frame instead of dropping it when it would stick out
+            const dx = r.x0 < 2 ? 2 - r.x0 : r.x1 > W() - 2 ? W() - 2 - r.x1 : 0, dy = r.y0 < 2 ? 2 - r.y0 : r.y1 > H() - 2 ? H() - 2 - r.y1 : 0;
+            d.style.left = `${x + dx}px`; d.style.top = `${y + dy}px`;
+          }
+          return d;
         }));
         if (controls) savedCam.current = { pos: camera.position.toArray(), target: controls.target.toArray() };
       };
       controls?.addEventListener("change", draw);
+      // hover / tap: the nearest detail point within reach shows its label; it goes away when the pointer leaves (tap: after 3 s).
+      let tapTimer = 0; let downAt: [number, number] | null = null;
+      const pick = (ev: PointerEvent) => {
+        const rc = renderer.domElement.getBoundingClientRect(); const px = ev.clientX - rc.left, py = ev.clientY - rc.top;
+        let best: Label | null = null, bd = Infinity;
+        for (const h of hoverLabels) {
+          tmp.set(h.x, h.y, h.z).project(camera); if (tmp.z > 1) continue;
+          const d = Math.hypot(((tmp.x + 1) / 2) * W() - px, ((1 - tmp.y) / 2) * H() - py);
+          if (d < Math.max(16, 0) && d < bd) { bd = d; best = h; }
+        }
+        if (best !== hovered) { hovered = best; draw(); }
+      };
+      const canvas = renderer.domElement;
+      const onMove = (ev: PointerEvent) => { if (ev.pointerType === "mouse") pick(ev); };
+      const onLeave = () => { if (hovered) { hovered = null; draw(); } };
+      const onDown = (ev: PointerEvent) => { downAt = [ev.clientX, ev.clientY]; };
+      const onUp = (ev: PointerEvent) => {
+        if (ev.pointerType === "mouse" || !downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 8) return;
+        pick(ev); clearTimeout(tapTimer); tapTimer = window.setTimeout(() => { hovered = null; draw(); }, 3000);
+      };
+      canvas.addEventListener("pointermove", onMove); canvas.addEventListener("pointerleave", onLeave); canvas.addEventListener("pointerdown", onDown); canvas.addEventListener("pointerup", onUp);
+      // very slow auto-rotation: pauses while the user drags, zooms or pans, resumes 2.5 s after they stop; off for reduced motion.
+      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      let raf = 0, last = performance.now(), resumeAt = 0, interacting = false;
+      const spin = (now: number) => {
+        raf = requestAnimationFrame(spin);
+        const dt = Math.min(0.1, (now - last) / 1000); last = now;
+        if (!controls || reduceMotion || interacting || now < resumeAt || document.hidden) return;
+        const off = camera.position.clone().sub(controls.target);
+        off.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.09); // about 70 s per turn
+        camera.position.copy(controls.target).add(off); camera.lookAt(controls.target); draw();
+      };
+      if (controls && !reduceMotion) {
+        controls.addEventListener("start", () => { interacting = true; });
+        controls.addEventListener("end", () => { interacting = false; resumeAt = performance.now() + 2500; });
+        raf = requestAnimationFrame(spin);
+      }
       api.current = {
         zoom: (f) => { const t = controls ? controls.target : center; camera.position.sub(t).multiplyScalar(f).add(t); controls?.update(); draw(); },
         reset: () => { savedCam.current = null; home(); if (controls) { controls.target.copy(center); controls.update(); } draw(); },
@@ -149,7 +211,7 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
       const ro = new ResizeObserver(() => { renderer.setSize(W(), H()); camera.aspect = W() / H(); camera.updateProjectionMatrix(); draw(); });
       ro.observe(el);
       draw();
-      cleanup = () => { ro.disconnect(); controls?.dispose(); disposables.forEach((d) => d.dispose()); renderer.dispose(); renderer.domElement.remove(); labelBox.current?.replaceChildren(); api.current = null; };
+      cleanup = () => { ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(tapTimer); canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerleave", onLeave); canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointerup", onUp); controls?.dispose(); disposables.forEach((d) => d.dispose()); renderer.dispose(); renderer.domElement.remove(); labelBox.current?.replaceChildren(); api.current = null; };
     })().catch(() => setError("The 3D view could not load."));
     return () => { disposed = true; cleanup(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -8,16 +8,15 @@ import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Crosshair, Layers, Minus, Navigation, Plus, Search, X } from "lucide-react";
-import WellIcon from "../../auth/WellIcon";
 import { ThemeToggle, usePortalTheme } from "../../auth/Theme";
 import { useAuth } from "../../auth/AuthContext";
-import { cachedIndex, dayLabel, loadWellAer, inSegment, loadIndex, matches, whenLabel, type IndexMeta, type WellRow } from "../data";
+import { cachedIndex, dayLabel, loadWellAer, inSegment, loadIndex, matches, type WellRow } from "../data";
 import { legColor } from "../overview/model";
 import { loadGeo, mapPosition, STATUS_COLORS, STATUS_LABELS, statusKey, toLngLat, type GeoIndex, type GeoLeg, type StatusKey } from "../geo";
 import { agoLabel, clearRecent, touchRecent, useRecentWells, type RecentItem } from "../recent/recent";
 import { captureMapThumb, pushTempOrigin } from "../../portal/useRestorableView";
 import { fromSearch, initialState, sameFilters, saveState, toSearch, type HomeState, type MapSeg } from "./state";
-import { BrandLoader, InlineLoading } from "../../core/loaders";
+import { BrandLoader } from "../../core/loaders";
 import WellView from "../WellView";
 import "./wellsHome.css";
 
@@ -63,8 +62,38 @@ const compactCount = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : S
 const SIDE_MIN = 408, SIDE_MAX = 520;
 const sideMax = () => Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.floor(globalThis.innerWidth * 0.4)));
 const clampSide = (w: number) => Math.round(Math.min(Math.max(w, SIDE_MIN), sideMax()));
-const sideKey = (uid: string | undefined) => `uniqenergy-wells-panel-w:${uid || "anon"}`;
-const readSide = (uid: string | undefined) => { try { const w = Number(localStorage.getItem(sideKey(uid))); return Number.isFinite(w) && w > 0 ? clampSide(w) : SIDE_MIN; } catch { return SIDE_MIN; } };
+/** A side panel's width: drag its edge (or use the arrow keys), double-click to reset. Remembered per person. `dir` is +1 for the
+ *  left panel (its handle is on its right edge) and -1 for the right one. */
+function usePanelWidth(uid: string | undefined, name: string, dir: 1 | -1) {
+  const key = `uniqenergy-wells-${name}-w:${uid || "anon"}`;
+  const read = () => { try { const w = Number(localStorage.getItem(key)); return Number.isFinite(w) && w > 0 ? clampSide(w) : SIDE_MIN; } catch { return SIDE_MIN; } };
+  const [w, setW] = useState<number>(read);
+  const [forKey, setForKey] = useState(key);
+  if (key !== forKey) { setForKey(key); setW(read()); }
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => { // the window got narrower: keep the panel within 40% of it
+    const onResize = () => setW((x) => clampSide(x));
+    window.addEventListener("resize", onResize); return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const save = (x: number) => { try { if (x <= SIDE_MIN) localStorage.removeItem(key); else localStorage.setItem(key, String(x)); } catch { /* private mode */ } };
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX, startW = w; let last = startW;
+    setDragging(true);
+    const move = (ev: PointerEvent) => { last = clampSide(startW + dir * (ev.clientX - startX)); setW(last); };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); setDragging(false); save(last); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+  };
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home") return;
+    e.preventDefault();
+    const x = e.key === "Home" ? SIDE_MIN : clampSide(w + dir * (e.key === "ArrowRight" ? 16 : -16));
+    setW(x); save(x);
+  };
+  const handle = { onPointerDown, onKeyDown, onDoubleClick: () => { setW(SIDE_MIN); save(SIDE_MIN); } };
+  return { w, dragging, handle };
+}
 type CallSide = "dock" | "top" | "bottom" | "left" | "right" | "top-left" | "top-right" | "bottom-left" | "bottom-right";
 const CALL_SIDES: CallSide[] = ["top", "right", "left", "bottom", "top-right", "top-left", "bottom-right", "bottom-left"];
 const placeOf = (row: WellRow): Placed | null => { const p = mapPosition(row); return p ? { row, ...p, s: statusKey(row.status) } : null; };
@@ -92,7 +121,6 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const [draft, setDraft] = useState(st.q);
   const [draftFor, setDraftFor] = useState(st.q);
   if (st.q !== draftFor) { setDraftFor(st.q); setDraft(st.q); }
-  const [results, setResults] = useState(false);
   const [moreRecent, setMoreRecent] = useState(false);
   type Snap = "hidden" | "peek" | "half" | "full";
   const [snap, setSnap] = useState<Snap>("peek");
@@ -109,12 +137,11 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
 
   const [cached] = useState(cachedIndex);
   const [rows, setRows] = useState<WellRow[] | null>(cached?.rows ?? null);
-  const [meta, setMeta] = useState<IndexMeta | null>(cached?.meta ?? null);
   const [error, setError] = useState("");
   const [loadTry, setLoadTry] = useState(0);
   useEffect(() => {
     let on = true;
-    loadIndex().then((r) => { if (on) { setRows(r.rows); setMeta(r.meta); setError(""); } }).catch(() => { if (on && !cached) setError("The wells could not be loaded."); });
+    loadIndex().then((r) => { if (on) { setRows(r.rows); setError(""); } }).catch(() => { if (on && !cached) setError("The wells could not be loaded."); });
     return () => { on = false; };
   }, [cached, loadTry]);
   // The list failed to load: try again when the phone is back online or the app is brought back to the front.
@@ -142,13 +169,15 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const firstFit = useRef(true);
   const [callout, setCallout] = useState("");
   const desk = useDesktop();
-  const [panelTab, setPanelTab] = useState("overview");
+  const [panelTab, setPanelTab] = useState(st.pt || "overview");
+  const prevTab = useRef("overview"); // the tab the panel's 3D view was opened from, so its Back returns there
+  const setTab = (t: string) => { if (t === "3d" && panelTab !== "3d") prevTab.current = panelTab; setPanelTab(t); setSt((c) => ({ ...c, pt: t === "overview" ? "" : t })); };
+  const [pg, setPg] = useState({ k: "", p: 0 }); // desktop list page, reset whenever the tab, filters or search change
   const calloutRef = useRef("");
   useEffect(() => { calloutRef.current = callout; });
-  const [sideW, setSideW] = useState<number>(() => readSide(uid));
-  const [sideFor, setSideFor] = useState(uid);
-  if (uid !== sideFor) { setSideFor(uid); setSideW(readSide(uid)); }
-  const [dragging, setDragging] = useState(false);
+  const left = usePanelWidth(uid, "panel", 1);
+  const right = usePanelWidth(uid, "right", -1);
+  const dragging = left.dragging || right.dragging;
 
   // keep URL + sessionStorage in step with the state (only while the map page is showing)
   useEffect(() => {
@@ -175,18 +204,16 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const contractors = useMemo(() => [...new Set(segRows.map((r) => r.contractor).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [segRows]);
   const selRow = st.sel ? byId.get(st.sel) || null : null;
   const selected = useMemo(() => (selRow ? placeOf(selRow) : null), [selRow]);
-  const padMates = useMemo(() => selected ? all.flatMap((r) => { if (r.id === selected.row.id) return []; const p = placeOf(r); return p && Math.abs(p.lat - selected.lat) < 1e-4 && Math.abs(p.lon - selected.lon) < 1e-4 ? [p] : []; }) : [], [selected, all]);
   const selLegs = useMemo(() => (selected && geo ? geo.get(selected.row.id) || [] : []), [selected, geo]);
-  const placedTotal = useMemo(() => all.filter((r) => mapPosition(r)).length, [all]);
 
   // ---- actions
   const update = (patch: Partial<HomeState>, fit = false) => { if (fit) fitPending.current = true; setSt((c) => ({ ...c, ...patch })); };
   const pick = (id: string, fly: boolean) => {
     const row = byId.get(id);
-    setResults(false);
+    
     touchRecent(uid, id, false);
     setSt((c) => {
-      const next = { ...c, sel: id };
+      const next = { ...c, sel: id, pt: "" };
       if (row && !inSeg(row, c.seg)) { next.seg = statusKey(row.status) === "completed" ? "completed" : "active"; next.op = ""; next.ctr = ""; next.q = ""; }
       else if (row && ((c.op && row.operator !== c.op) || (c.ctr && row.contractor !== c.ctr && row.rig !== c.ctr) || !matches(row, c.q))) { next.op = ""; next.ctr = ""; next.q = ""; }
       return next;
@@ -207,7 +234,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const go = (thumb: string) => {
       const q = toSearch(stRef.current);
       pushTempOrigin({ to: `/wells${q ? `?${q}` : ""}`, label: "Wells map", thumb, key: "wells.map" });
-      navigate(`/wells/${encodeURIComponent(id)}/${tab}`);
+      navigate(`/wells/${encodeURIComponent(id)}/${tab}?from=${encodeURIComponent(`/wells${q ? `?${q}` : ""}`)}`);
     };
     if (!m) { go(""); return; }
     // WebGL clears the canvas after each frame: grab the thumbnail right after a fresh render (or give up after 200 ms).
@@ -523,28 +550,6 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setCallout(""); };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, [active, callout]);
-  // the window got narrower: keep the panel within 40% of it
-  useEffect(() => {
-    const onResize = () => setSideW((w) => clampSide(w));
-    window.addEventListener("resize", onResize); return () => window.removeEventListener("resize", onResize);
-  }, []);
-  const saveSide = (w: number) => { try { if (w <= SIDE_MIN) localStorage.removeItem(sideKey(uid)); else localStorage.setItem(sideKey(uid), String(w)); } catch { /* private mode */ } };
-  const onHandleDown = (e: ReactPointerEvent<HTMLElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const startX = e.clientX, startW = sideW; let last = startW;
-    setDragging(true);
-    const move = (ev: PointerEvent) => { last = clampSide(startW + ev.clientX - startX); setSideW(last); };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); setDragging(false); saveSide(last); };
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
-  };
-  const onHandleKey = (e: ReactKeyboardEvent<HTMLElement>) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home") return;
-    e.preventDefault();
-    const w = e.key === "Home" ? SIDE_MIN : clampSide(sideW + (e.key === "ArrowRight" ? 16 : -16));
-    setSideW(w); saveSide(w);
-  };
-  const resetSide = () => { setSideW(SIDE_MIN); saveSide(SIDE_MIN); };
 
   const calloutRow = callout && callout === st.sel ? byId.get(callout) || null : null;
   const panelRow = desk ? calloutRow : null; // desktop: the docked well page; otherwise the on-map card
@@ -557,7 +562,6 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const calloutLegs = useMemo(() => (calloutRow && geo ? geo.get(calloutRow.id) || [] : []), [calloutRow, geo]);
   const inView = useMemo(() => view ? placed.filter((p) => p.lon >= view.w && p.lon <= view.e && p.lat >= view.s && p.lat <= view.n) : placed, [placed, view]);
   const searching = !!(st.q || st.op || st.ctr);
-  const unplaced = shown.length - placed.length;
   const segLabel = SEGS.find((s) => s.id === st.seg)?.label || "";
 
   // ---- pieces
@@ -619,23 +623,10 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const searchBox = (id: string, placeholder: string) => <label className={`wh-search${draft ? " on" : ""}`} htmlFor={id}>
     <Search size={18} aria-hidden="true" />
     <input id={id} ref={searchRef} type="search" autoComplete="off" aria-label="Search wells" placeholder={placeholder} value={draft}
-      onChange={(e) => { setDraft(e.target.value); setResults(true); }}
-      onFocus={() => { if (draft) setResults(true); }}
-      onKeyDown={(e) => { if (e.key === "Enter") { setResults(false); fitPending.current = true; setSt((c) => ({ ...c, q: draft, sel: "" })); } if (e.key === "Escape") { setDraft(""); setResults(false); update({ q: "" }, true); } }} />
-    {draft ? <button type="button" className="wh-clr" aria-label="Clear search" onClick={() => { setDraft(""); setResults(false); update({ q: "" }, true); }}><X size={14} /></button> : <span className="wh-kbd" aria-hidden="true">/</span>}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter") {  fitPending.current = true; setSt((c) => ({ ...c, q: draft, sel: "" })); } if (e.key === "Escape") { setDraft("");  update({ q: "" }, true); } }} />
+    {draft ? <button type="button" className="wh-clr" aria-label="Clear search" onClick={() => { setDraft("");  update({ q: "" }, true); }}><X size={14} /></button> : <span className="wh-kbd" aria-hidden="true">/</span>}
   </label>;
-
-  const resultList = (n: number) => {
-    if (!results || !st.q || draft !== st.q) return null;
-    const list = shown.slice().sort((a, b) => Number(statusKey(a.status) === "completed") - Number(statusKey(b.status) === "completed") || a.name.localeCompare(b.name));
-    if (!list.length) return <div className="wh-results" role="status"><div className="wh-res-foot"><span>No wells match “{st.q}” in {segLabel}.</span>{st.seg !== "all" && <button type="button" onClick={() => update({ seg: "all" }, true)}>Search all</button>}</div></div>;
-    return <div className="wh-results">
-      <ul>{list.slice(0, n).map((r) => { const s = statusKey(r.status); return <li key={r.id}><button type="button" className="wh-res" onClick={() => pick(r.id, true)}>
-        <i className="wh-dot" style={{ color: STATUS_COLORS[s] }} /><span className="wh-res-main"><strong>{r.name}</strong><small>{r.operator || "—"} · {r.lsd || "no UWI"}</small></span>{r.rig ? <span className="wh-rig">Rig {r.rig}</span> : <span />}
-      </button></li>; })}</ul>
-      <div className="wh-res-foot"><span><b>{Math.min(n, list.length)}</b> of {list.length.toLocaleString()} match{list.length === 1 ? "" : "es"}</span><button type="button" onClick={() => setResults(false)}>Show all on map</button></div>
-    </div>;
-  };
 
   const recentRows = recent.map((x) => ({ x, r: byId.get(x.id) })).filter((y): y is { x: RecentItem; r: WellRow } => !!y.r);
   const recentBlock = (compact: boolean, max: number) => {
@@ -671,7 +662,8 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   </div> : null;
 
   // ---- phone search page
-  const words = pq.toLowerCase().split(/\s+/).filter(Boolean);
+  const hq = desk ? draft : pq; // the phone search page has its own box; on desktop the left panel's box drives the list
+  const words = hq.toLowerCase().split(/\s+/).filter(Boolean);
   const hl = (text: string) => {
     if (!words.length || !text) return text;
     const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "ig");
@@ -680,7 +672,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const psList = useMemo(() => (pq.trim() ? segRows.filter((r) => (!st.op || r.operator === st.op) && (!st.ctr || r.contractor === st.ctr || r.rig === st.ctr) && matches(r, pq))
     .sort((a, b) => Number(statusKey(a.status) === "completed") - Number(statusKey(b.status) === "completed") || a.name.localeCompare(b.name)) : []), [segRows, st.op, st.ctr, pq]);
   const PS_MAX = 40;
-  const psRow = (r: WellRow, sub: string) => { const sk = statusKey(r.status); return <li key={r.id}><button type="button" className="wh-psr" onClick={() => leaveSearch(() => pick(r.id, true))}>
+  const psRow = (r: WellRow, sub: string) => { const sk = statusKey(r.status); return <li key={r.id}><button type="button" className={`wh-psr${r.id === st.sel ? " on" : ""}`} onClick={() => (desk ? pick(r.id, true) : leaveSearch(() => pick(r.id, true)))}>
     <i className="wh-dot" style={{ color: STATUS_COLORS[sk] }} />
     <span className="wh-psr-main"><strong>{hl(r.name)}</strong><small>{hl(r.operator || "—")} · {hl(r.lsd || "no UWI")}</small><em>{sub}</em></span>
     {r.rig ? <span className="wh-rig">Rig {hl(r.rig)}</span> : null}<ChevronRight size={16} aria-hidden="true" className="wh-psr-go" />
@@ -711,31 +703,24 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     {psList.length > 1 && <div className="wh-ps-foot"><button type="button" onClick={showOnMap}><Crosshair size={16} aria-hidden="true" /> Show all {psList.length.toLocaleString()} on the map</button></div>}
   </section>;
 
-  const split = { active: 0, paused: 0, completed: 0, other: 0 } as Record<StatusKey, number>;
-  for (const r of shown) split[statusKey(r.status)]++;
-  const opsCount: Record<string, number> = {}; for (const r of shown) if (r.operator) opsCount[r.operator] = (opsCount[r.operator] || 0) + 1;
-  const topOps = Object.entries(opsCount).sort((a, b) => b[1] - a[1]).slice(0, 5); const topMax = topOps[0]?.[1] || 1;
-  const rigs = new Set(shown.filter((r) => statusKey(r.status) !== "completed").map((r) => r.rig).filter(Boolean));
-  const stats = <>
-    <section className="wh-stats" aria-label="Counts">
-      <div className="wh-stat hot"><small>{st.seg === "all" ? "Wells" : `${segLabel} wells`}</small><b>{rows ? shown.length.toLocaleString() : "…"}</b><em>{placed.length.toLocaleString()} on the map</em></div>
-      <div className="wh-stat"><small>In the current view</small><b>{inView.length.toLocaleString()}</b><em>pan or zoom to update</em></div>
-      <div className="wh-stat"><small>Operators</small><b>{Object.keys(opsCount).length}</b><em>{st.op ? "filtered" : "in this tab"}</em></div>
-      <div className="wh-stat"><small>Rigs working</small><b>{rigs.size}</b><em>{split.paused ? `${split.paused} paused` : "none paused"}</em></div>
-    </section>
-    <section className="wh-sect" aria-label="Map key"><div className="wh-h"><span>Map key</span></div><div className="wh-key">
-      <div className="wh-split">{(["active", "paused", "completed"] as StatusKey[]).filter((k) => split[k]).map((k) => <i key={k} style={{ flex: split[k], background: STATUS_COLORS[k] }} />)}</div>
-      <div className="wh-keyrows">{(["active", "paused", "completed"] as StatusKey[]).map((k) => <span key={k} className={split[k] ? "" : "dim"}><i className="wh-dot" style={{ color: STATUS_COLORS[k] }} />{STATUS_LABELS[k]}<b>{split[k].toLocaleString()}</b></span>)}
-        <span><span className="wh-legline"><s style={{ background: legColor(0) }} /><s style={{ background: legColor(1) }} /><s style={{ background: legColor(2) }} /></span>Legs<small>picked well</small></span></div>
-      <p>Bubbles count the wells inside; the teal badge counts the active ones. Other wells draw their legs in one status colour.</p>
-    </div></section>
-    {topOps.length > 1 && <section className="wh-sect" aria-label="Top operators"><div className="wh-h"><span>Top operators</span>{st.op ? <button type="button" onClick={() => update({ op: "" }, true)}>Clear</button> : <span className="wh-hint2">tap to filter</span>}</div>
-      <div className="wh-bars">{topOps.map(([o, c]) => <button key={o} type="button" className="wh-bar" onClick={() => update({ op: o, sel: "" }, true)}><span>{o}</span><b>{c.toLocaleString()}</b><u><i style={{ width: `${Math.max(4, (c / topMax) * 100)}%` }} /></u></button>)}</div></section>}
-    <p className="wh-foot">{unplaced > 0 ? `${unplaced.toLocaleString()} matching well${unplaced === 1 ? " has" : "s have"} no usable coordinates, so ${unplaced === 1 ? "it is" : "they are"} not on the map. ` : ""}{meta ? `Updated ${whenLabel(meta.lastDailyAt || meta.builtAt)}.` : ""}</p>
-  </>;
-
-  const card = (compact: boolean) => selRow ? <WellCard row={selRow} pos={selected} legs={selLegs} geoLoaded={!!geo} pad={padMates} compact={compact}
-    onBack={() => update({ sel: "" })} onPick={(id) => pick(id, true)} onFit={fitLegs} onOpen={() => openWell(selRow.id)} /> : null;
+  // ---- desktop left panel: the same rows as the phone search page, 10 to a page
+  const PAGE = 10;
+  const deskList = useMemo(() => shown.slice().sort((a, b) => Number(statusKey(a.status) === "completed") - Number(statusKey(b.status) === "completed") || a.name.localeCompare(b.name)), [shown]);
+  const listKey = `${st.seg}|${st.op}|${st.ctr}|${st.q}`;
+  const pages = Math.max(1, Math.ceil(deskList.length / PAGE));
+  const page = Math.min(pg.k === listKey ? pg.p : 0, pages - 1);
+  const goPage = (p: number) => setPg({ k: listKey, p: Math.min(Math.max(p, 0), pages - 1) });
+  const listBlock = <section className="wh-list" aria-label="Wells">
+    <div className="wh-ps-h"><span>{rows ? <><b>{deskList.length.toLocaleString()}</b> well{deskList.length === 1 ? "" : "s"} · {segLabel}</> : "Wells"}</span>{searching && <button type="button" onClick={() => { setDraft(""); update({ q: "", op: "", ctr: "" }, true); }}>Clear all</button>}</div>
+    {!rows ? null : deskList.length === 0
+      ? <div className="wh-ps-empty" role="status"><b>No wells match</b><span>in {segLabel}.</span>{st.seg !== "all" && <button type="button" onClick={() => update({ seg: "all", sel: "", op: "", ctr: "" }, true)}>Search all wells</button>}</div>
+      : <ul className="wh-pslist">{deskList.slice(page * PAGE, page * PAGE + PAGE).map((r) => psRow(r, `${STATUS_LABELS[statusKey(r.status)]} · ${r.lastReport ? `Last report ${dayLabel(r.lastReport)}` : "No reports yet"}`))}</ul>}
+    {pages > 1 && <nav className="wh-pager" aria-label="Wells pages">
+      <button type="button" aria-label="Previous page" disabled={page === 0} onClick={() => goPage(page - 1)}><ChevronLeft size={16} aria-hidden="true" /></button>
+      <span>{page * PAGE + 1}–{Math.min(deskList.length, page * PAGE + PAGE)} of {deskList.length.toLocaleString()} <small>· page {page + 1} of {pages}</small></span>
+      <button type="button" aria-label="Next page" disabled={page >= pages - 1} onClick={() => goPage(page + 1)}><ChevronRight size={16} aria-hidden="true" /></button>
+    </nav>}
+  </section>;
 
   const mapBox = <section className={`wh-mapwrap${optsOpen ? " opts" : ""}`} aria-label="Wells map">
     <div className="wh-map" ref={box} />
@@ -757,31 +742,29 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     {!desk && calloutRow && callPos && <MapCallout map={mapRef} pos={callPos} row={calloutRow} legs={calloutLegs} geoLoaded={!!geo} onOpenTab={(tab) => openWell(calloutRow.id, tab)} onClose={() => setCallout("")} onFit={fitLegs} />}
   </section>;
 
-  return <div className={`wh${dragging ? " dragging" : ""}${panelRow ? " has-right" : ""}`} data-active={active ? "1" : "0"} style={{ "--wh-sidew": `${sideW}px` } as CSSProperties}>
+  return <div className={`wh${dragging ? " dragging" : ""}${panelRow ? " has-right" : ""}`} data-active={active ? "1" : "0"} style={{ "--wh-sidew": `${left.w}px`, "--wh-rightw": `${right.w}px` } as CSSProperties}>
     <aside className="wh-side" aria-label="Wells">
       <button type="button" className="wh-handle" aria-label="Resize panel (drag, or double-click to reset)"
-        title="Drag to widen the panel · double-click to reset" onPointerDown={onHandleDown} onDoubleClick={resetSide} onKeyDown={onHandleKey}><i /></button>
+        title="Drag to widen the panel · double-click to reset" {...left.handle}><i /></button>
       <div className="wh-top">
         <Link className="wh-back" to="/dashboard"><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></Link>
         <Link className="wh-brand" to="/dashboard" aria-label="UniqEnergy home"><img src="/brand/uniqenergy-mark-64.png" alt="" width={22} height={22} /><span>UniqEnergy</span></Link>
         <ThemeToggle />
       </div>
       <div className="wh-scroll">
-        <div className="wh-tabs-top">{tabs}</div>
         {error && !rows && loadNote}
-        <div className="wh-hero"><span className="wh-appicon"><WellIcon size={28} aria-hidden="true" /></span><div><p className="wh-eyebrow">Wells</p><h1>Wells map</h1><p className="wh-sub">{rows ? `${placedTotal.toLocaleString()} of ${all.length.toLocaleString()} wells on the map` : error ? "Could not load" : "Loading wells…"}</p></div></div>
         {searchBox("wh-q", "Search name, UWI, operator or rig…")}
-        {resultList(6)}
-        {recentBlock(!!(st.sel || draft), 3)}
-        {selRow ? <div className="wh-cardwrap">{card(false)}</div> : <>
-          <section className="wh-sect" aria-label="Filters"><div className="wh-h"><span>Filters</span>{searching && <button type="button" onClick={() => { setDraft(""); update({ q: "", op: "", ctr: "" }, true); }}>Clear all</button>}</div><div className="wh-filters">{selects}</div>{chips}</section>
-          {stats}
-        </>}
+        <div className="wh-filters">{selects}</div>
+        <div className="wh-tabs-top">{tabs}</div>
+        {listBlock}
+        {recentBlock(false, 3)}
       </div>
     </aside>
     {mapBox}
     {panelRow && <aside className="wh-right" aria-label={`${panelRow.name} well page`}>
-      <WellView panel={{ id: panelRow.id, tab: panelTab, onTab: setPanelTab, onClose: () => setCallout(""), onFull: () => openWell(panelRow.id, panelTab) }} />
+      <button type="button" className="wh-handle wh-handle-r" aria-label="Resize well panel (drag, or double-click to reset)"
+        title="Drag to widen the panel · double-click to reset" {...right.handle}><i /></button>
+      <WellView panel={{ id: panelRow.id, tab: panelTab, onTab: setTab, onBack3d: () => setTab(prevTab.current || "overview"), onClose: () => setCallout(""), onFull: () => openWell(panelRow.id, panelTab) }} />
     </aside>}
     {psOpen && searchPage}
     <section ref={sheetRef} className={`wh-sheet${dragging2 ? " drag" : ""}`} aria-label="Search and filters" data-snap={snap}
@@ -815,36 +798,6 @@ function LegThumb({ legs, color }: { legs: GeoLeg[] | null; color: string }) {
     {legs.map((l) => <polyline key={l.i} fill="none" stroke={legColor(l.i)} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" points={l.pts.map(([n, e]) => `${(e * sc + ox).toFixed(1)},${(-n * sc + oy).toFixed(1)}`).join(" ")} />)}
     <circle cx={ox} cy={oy} r={2.2} fill={color} stroke="#fff" strokeWidth={0.8} />
   </svg>;
-}
-
-function WellCard({ row, pos, legs, geoLoaded, pad, compact, onBack, onPick, onFit, onOpen }: { row: WellRow; pos: { lat: number; lon: number } | null; legs: GeoLeg[]; geoLoaded: boolean; pad: Placed[]; compact: boolean; onBack: () => void; onPick: (id: string) => void; onFit: () => void; onOpen: () => void }) {
-  const s = statusKey(row.status);
-  const pill = <span className={`wh-pill ${s}`}><i />{row.status || STATUS_LABELS[s]}</span>;
-  const acts = <div className="wh-acts">
-    <a className="wh-btn pri" href={`/wells/${encodeURIComponent(row.id)}/overview`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); onOpen(); }}>Open well <ArrowRight size={17} aria-hidden="true" /></a>
-    {pos ? <a className="wh-btn" href={directions(pos)} target="_blank" rel="noreferrer"><Navigation size={16} aria-hidden="true" /> Directions</a> : <span className="wh-btn off">No location</span>}
-    <button type="button" className="wh-btn" onClick={onFit} disabled={!legs.length}><Crosshair size={16} aria-hidden="true" /> Fit legs</button>
-  </div>;
-  const top = <div className="wh-card-top"><button type="button" className="wh-linkback" onClick={onBack}><ChevronLeft size={16} aria-hidden="true" /> All wells</button>{pill}</div>;
-  if (compact) return <div className="wh-card compact">{top}<h2 className="wh-wname">{row.name}</h2><p className="wh-uwi">{row.lsd || "No UWI"}{row.operator ? ` · ${row.operator}` : ""}</p>{acts}
-    <div className="wh-facts three"><div><small>Rig</small><b>{row.rig ? `Rig ${row.rig}` : "—"}</b></div><div><small>Last report</small><b>{row.lastReport ? dayLabel(row.lastReport) : "—"}</b></div><div><small>TD</small><b>{row.td ? `${row.td.toLocaleString("en-CA")} m` : "—"}</b></div></div>
-    {legs.length > 0 && <div className="wh-mlegs">{legs.slice(0, 5).map((l) => <span key={l.i}><i style={{ background: legColor(l.i) }} />Leg {l.i + 1}{l.md ? <em>{l.md.toLocaleString("en-CA")} m</em> : null}</span>)}{legs.length > 5 && <span>+{legs.length - 5}</span>}</div>}
-  </div>;
-  return <div className="wh-card">{top}<h2 className="wh-wname">{row.name}</h2><p className="wh-uwi">{row.lsd || "No UWI recorded"}{row.licence ? ` · Licence ${row.licence}` : ""}</p>{acts}
-    <div className="wh-facts">
-      <div><small>Operator</small><b>{row.operator || "—"}</b></div>
-      <div><small>Contractor · rig</small><b>{row.contractor || "—"}{row.rig ? ` · ${row.rig}` : ""}</b></div>
-      <div><small>Spud → release</small><b>{row.spud ? dayLabel(row.spud) : "—"} → {row.released ? dayLabel(row.released) : "—"}</b></div>
-      <div><small>Formation · field</small><b>{[row.formation, row.field].filter(Boolean).join(" · ") || "—"}</b></div>
-      <div><small>Daily reports</small><b>{row.reports}{row.lastReport ? ` · last ${dayLabel(row.lastReport)}` : ""}</b></div>
-      <div><small>Surface location</small><b className="wh-mono">{pos ? `${pos.lat.toFixed(4)}, ${pos.lon.toFixed(4)}` : "No usable coordinates"}</b></div>
-    </div>
-    {legs.length > 0 ? <div className="wh-legs"><div className="wh-h"><span>{legs.length} wellbore leg{legs.length === 1 ? "" : "s"}</span><button type="button" onClick={onFit}>Fit legs</button></div>
-      <ul>{legs.map((l) => <li key={l.i}><i style={{ background: legColor(l.i) }} /><b>Leg {l.i + 1}</b><span>{l.md ? `TD ${l.md.toLocaleString("en-CA")} m` : ""}</span></li>)}</ul></div>
-      : <p className="wh-muted">{geoLoaded ? "No wellbore legs recorded for this well yet." : <InlineLoading>Loading wellbore legs…</InlineLoading>}</p>}
-    {pad.length > 0 && <div className="wh-pad"><div className="wh-h"><span>Also on this pad · {pad.length}</span></div>
-      <ul>{pad.slice(0, 6).map((p) => <li key={p.row.id}><button type="button" className="wh-res" onClick={() => onPick(p.row.id)}><i className="wh-dot" style={{ color: STATUS_COLORS[p.s] }} /><span className="wh-res-main"><strong>{p.row.name}</strong><small>{p.row.operator} · {p.row.lsd}</small></span>{p.row.rig ? <span className="wh-rig">Rig {p.row.rig}</span> : <span />}</button></li>)}</ul></div>}
-  </div>;
 }
 
 type Box = { x: number; y: number; w: number; h: number };

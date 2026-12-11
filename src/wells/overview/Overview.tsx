@@ -3,9 +3,10 @@ import { lazy, Suspense, useMemo, type CSSProperties, type ReactNode } from "rea
 import { Link } from "react-router-dom";
 import { Box, ClipboardList, Droplets, Expand, Flag, Layers, LineChart, Package, ShieldCheck } from "lucide-react";
 import type { WellRow } from "../data";
-import { CalendarStrip, DepthChart, DepthGauge, Donut, Ring, Sparkline, Strata, colorOfReport, fmt, shortDay } from "./charts";
+import { CalendarStrip, DaysDepthChart, DepthGauge, Donut, Ring, Sparkline, Strata, colorOfReport, fmt, shortDay } from "./charts";
 import { INTERMEDIATE_COLOR, SURFACE_COLOR, prettyFlag, type OverviewModel } from "./model";
 import type { View3D } from "./Well3D";
+import { useFromHere } from "../nav";
 import "./overview.css";
 
 const MapTile = lazy(() => import("./MapTile"));
@@ -19,6 +20,12 @@ const duration = (a: string | null | undefined, b: string | null | undefined) =>
   const h = Math.round(ms / 36e5); return h >= 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h} h`;
 };
 export const previewView = (model: OverviewModel): View3D => ({ visible: model.legs.map(() => true), exag: 1, colorBy: "legs", casing: true, progress: false });
+
+/** First thing on the overview: who drilled it. Plain on purpose: the drilling company, and the rig when one is recorded. */
+export function DrillingCard({ well }: { well: Well }) {
+  const company = String(well.contractor_name || "").trim(); const rig = well.rig_name != null && String(well.rig_name).trim() !== "" ? `Rig ${well.rig_name}` : "";
+  return <section className="wo-drill" aria-label="Drilling company"><small>Drilling company</small><b>{company || "Not recorded"}</b>{rig && <span>{rig}</span>}</section>;
+}
 
 /** The top row on every tab: Spud → release, Total depth, Formation · field, and the map. */
 export function TopRow({ id, row, well, model }: { id: string; row: WellRow | null; well: Well | null | undefined; model: OverviewModel | null }) {
@@ -48,11 +55,10 @@ function Card({ title, icon: Icon, color, hint, span, children, id }: { title: s
 }
 
 export default function OverviewBody({ id, well, model, children }: { id: string; well: Well; model: OverviewModel | null; children?: ReactNode }) {
+  const fromHere = useFromHere();
   const view = useMemo(() => (model ? previewView(model) : null), [model]);
   if (!model || !view) return <SkelCard label="Loading the overview…" cards={2} lines={4} />;
   const m = model; const legs = m.legs;
-  const rig = [well.contractor_name, well.rig_name != null && well.rig_name !== "" ? `Rig ${well.rig_name}` : ""].filter(Boolean).join(" ") || "Rig not recorded";
-  const onWell = duration(well.spud_date ? new Date(String(well.spud_date)).toISOString() : null, well.released_date ? new Date(String(well.released_date)).toISOString() : null);
   const mud = ([["Mud weight", "kg/m³", m.reports.map((r) => r.density), "#ff7a59"], ["Funnel vis", "s/L", m.reports.map((r) => r.fv), "#f5b942"], ["Plastic vis", "mPa·s", m.reports.map((r) => r.pv), "#a78bfa"], ["Yield point", "Pa", m.reports.map((r) => r.yp), "#5cb3ff"], ["Losses", "m³", m.reports.map((r) => r.losses), "#f472b6"]] as [string, string, (number | null)[], string][])
     .map(([n, u, v, c]) => [n, u, v.filter((x): x is number => x != null), c] as [string, string, number[], string]).filter(([, , v]) => v.length >= 2 && v.some((x) => x !== 0));
   const liquids = m.products.filter((p) => p.liquid).slice(0, 4); const packs = m.products.filter((p) => !p.liquid).slice(0, 5);
@@ -62,19 +68,16 @@ export default function OverviewBody({ id, well, model, children }: { id: string
   const latest = [...m.reports].reverse().slice(0, 10);
   const incidents = m.safety.incidents.reduce((a, x) => a + x.count, 0);
   return <div className="wo-grid">
+    {/* Well story goes first: right below the drilling company and the map row. */}
+    {m.steps.length > 1 && <Card title="Well story" icon={Flag} color="#f5b942" span="wo-s12" hint="From the reports' dates and depths">
+    <Card title="Days vs Depth" icon={LineChart} color="#5cb3ff" span="wo-s12" hint={m.reports.length ? `Measured depth by day since spud · ${m.reports.length} daily reports` : undefined}><DaysDepthChart model={m} /></Card>
     <Card title="Wellbore in 3D" icon={Box} color="#1ce7be" span="wo-s7" hint={m.hasSurvey ? `Built from ${m.reports.filter((r) => r.md != null).length} daily-report surveys` : "No direction data in the reports; drawn straight down"}>
-      {legs.length && legs[0].path.length >= 2 ? <Link className="wo-3d wo-3d-preview" to={href3d(id)} aria-label="Open the full 3D view"><Suspense fallback={null}><Well3D model={m} mode="preview" view={view} /></Suspense><span className="wo-expand"><Expand size={13} aria-hidden="true" /> Open 3D view</span></Link> : <p className="wx-note">No depth data in the reports yet.</p>}
+      {legs.length && legs[0].path.length >= 2 ? <Link className="wo-3d wo-3d-preview" to={fromHere(href3d(id))} aria-label="Open the full 3D view"><Suspense fallback={null}><Well3D model={m} mode="preview" view={view} /></Suspense><span className="wo-expand"><Expand size={13} aria-hidden="true" /> Open 3D view</span></Link> : <p className="wx-note">No depth data in the reports yet.</p>}
       <div className="wo-legend"><span style={{ "--c": SURFACE_COLOR } as CSSProperties}><i />Surface</span><span style={{ "--c": INTERMEDIATE_COLOR } as CSSProperties}><i />Intermediate</span>
         {legs.slice(0, 8).map((l) => <span key={l.index} style={{ "--c": l.color } as CSSProperties}><i />{legs.length > 1 ? l.label : "Main hole"}</span>)}{legs.length > 8 && <span>+{legs.length - 8} legs</span>}
         {m.lateralTvd && <span style={{ "--c": "#5cb3ff" } as CSSProperties}><i />Target zone</span>}</div>
     </Card>
-    <section className="wo-card wo-s5 wo-rig">
-      <div className="wo-rig-img" role="img" aria-label="Illustration of a drilling rig"><span className="wo-badge"><i />{m.releaseDay ? `Released ${longDay(m.releaseDay)}` : String(well.status || "")}</span><span className="wo-illus">Illustration</span><div className="wo-rig-name"><small>Drilling rig</small><h3>{rig}</h3></div></div>
-      <div className="wo-rig-body"><div className="wo-kv"><div><span className="wo-av" style={{ background: SURFACE_COLOR }}>{String(well.contractor_name || "?").slice(0, 2).toUpperCase()}</span><span><small>Contractor</small><b>{String(well.contractor_name || "—")}</b></span></div><div><span className="wo-av" style={{ background: "#5cb3ff" }}>{String(well.operator_name || "?").slice(0, 2).toUpperCase()}</span><span><small>Operator</small><b>{String(well.operator_name || "—")}</b></span></div></div>
-        <div className="wo-stats"><div style={{ "--c": SURFACE_COLOR } as CSSProperties}><small>On well</small><b>{onWell || "—"}</b></div><div style={{ "--c": INTERMEDIATE_COLOR } as CSSProperties}><small>Drilled</small><b>{m.totalDepth ? `${fmt(m.totalDepth)} m` : "—"}</b></div><div style={{ "--c": "#1ce7be" } as CSSProperties}><small>Best ROP</small><b>{m.bestRop ? `${fmt(m.bestRop, 1)} m/h` : "—"}</b></div><div style={{ "--c": "#ff8a3d" } as CSSProperties}><small>Legs</small><b>{legs.length || "—"}</b></div></div></div>
-    </section>
 
-    <Card title="Depth vs day" icon={LineChart} color="#5cb3ff" span="wo-s7" hint={<span className="wo-legend">{legs.slice(0, 6).map((l) => <span key={l.index} style={{ "--c": l.color } as CSSProperties}><i />{legs.length > 1 ? l.label : "MD"}</span>)}{legs.length > 6 && <span>+{legs.length - 6}</span>}<span style={{ "--c": INTERMEDIATE_COLOR } as CSSProperties}><i />TVD</span></span>}><DepthChart model={m} /></Card>
     <Card title="Hole sections & casing" icon={Layers} color="#a78bfa" span="wo-s5" hint={legs.length > 1 ? `Multilateral · ${legs.length} legs` : undefined}>
       {m.sections.length ? <>
         <svg className="wo-secbar" viewBox="0 0 420 16" preserveAspectRatio="none" aria-hidden="true">{m.sections.map((s, i) => { const a = ((s.from || 0) / maxMd) * 420, b = ((s.to || s.from || 0) / maxMd) * 420; const color = i === m.sections.length - 1 && !/surf|inter/i.test(s.name) ? legs[0]?.color || s.color : s.color; return <rect key={s.name} x={a} y={2} width={Math.max(1, b - a)} height={12} rx={3} fill={color} />; })}</svg>
@@ -86,7 +89,6 @@ export default function OverviewBody({ id, well, model, children }: { id: string
       </> : <p className="wx-note">No hole sections in the reports yet.</p>}
     </Card>
 
-    {m.steps.length > 1 && <Card title="Well story" icon={Flag} color="#f5b942" span="wo-s12" hint="From the reports' dates and depths">
       <div className="wo-steps" style={{ "--n": m.steps.length } as CSSProperties}>{m.steps.map((s, i) => <div className="wo-step" key={`${s.label}-${i}`} style={{ "--c": s.color } as CSSProperties}><span className="wo-dotn">{i + 1}</span><b>{s.label}</b><small>{[s.detail, s.day ? shortDay(s.day) : ""].filter(Boolean).join(" · ")}</small></div>)}</div>
     </Card>}
 
@@ -108,13 +110,13 @@ export default function OverviewBody({ id, well, model, children }: { id: string
     {children}
 
     <Card title="Latest mud reports" icon={ClipboardList} color="#1ce7be" span="wo-s12" hint={m.reports.length ? `${m.reports.length} reports · ${shortDay(m.reports[0].day)} – ${shortDay(m.reports[m.reports.length - 1].day)}` : undefined} id="wo-reports">
-      {latest.length ? <div className="wo-rlist">{latest.map((r) => { const c = colorOfReport(r, legs); return <Link className="wo-rrow" key={r.id} to={`/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(r.id)}`} style={{ "--c": c } as CSSProperties}>
+      {latest.length ? <div className="wo-rlist">{latest.map((r) => { const c = colorOfReport(r, legs); return <Link className="wo-rrow" key={r.id} to={fromHere(`/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(r.id)}`)} style={{ "--c": c } as CSSProperties}>
         <span className="wo-rnum">#{r.n ?? "?"}</span><span className="wo-rdate"><b>{shortDay(r.day)}</b><small>{legs.length > 1 && r.leg > 0 ? `${r.section || "Main"} · leg ${r.leg + 1}` : r.section || "—"}</small></span>
         <span className="wo-ract"><b>{r.activity || "Report"}</b> <small>{r.md != null ? `· MD ${fmt(r.md)} m` : ""}{r.tvd != null ? ` · TVD ${fmt(r.tvd)} m` : ""}</small></span>
         <span className="wo-rbar"><span className="wo-track"><i style={{ width: `${((r.md || 0) / maxMd) * 100}%` }} /></span></span>
         <span className="wo-rmw">{r.density != null ? <><b>{fmt(r.density)}</b> <small>kg/m³</small></> : <small>—</small>}</span>
         <span className="wo-rchip">{r.activity === "Drilling" && r.rop ? `ROP ${fmt(r.rop, 1)} m/h` : r.inc != null ? `Inc ${fmt(r.inc, 1)}°` : "—"}</span></Link>; })}</div> : <p className="wx-note">No reports on this well.</p>}
-      {m.reports.length > 0 && <Link className="wx-btn wo-viewall" to={`/wells/${encodeURIComponent(id)}/reports`}>All {m.reports.length} reports →</Link>}
+      {m.reports.length > 0 && <Link className="wx-btn wo-viewall" to={fromHere(`/wells/${encodeURIComponent(id)}/reports`)}>All {m.reports.length} reports →</Link>}
     </Card>
   </div>;
 }
