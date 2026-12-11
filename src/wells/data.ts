@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, onSnapshot, type DocumentData } from "firebase/firestore";
+import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, onSnapshot, type DocumentData } from "firebase/firestore";
 import { db } from "../core/firebase";
 import { expandWell, isOneDoc, type Expanded } from "./onedoc";
 
@@ -33,16 +33,51 @@ let indexCache: { version: string; meta: IndexMeta; rows: WellRow[] } | null = n
 export function cachedIndex(): { meta: IndexMeta; rows: WellRow[] } | null {
   return indexCache ? { meta: indexCache.meta, rows: indexCache.rows } : null;
 }
-/** The whole list (about 6,200 wells in 8 pages). Kept in memory for the session and reloaded only when meta/index changes. */
-export async function loadIndex(): Promise<{ meta: IndexMeta | null; rows: WellRow[] }> {
-  const metaSnap = await getDoc(doc(root(), "meta", "index"));
-  const meta = metaSnap.exists() ? (metaSnap.data() as IndexMeta) : null;
-  if (!meta) return { meta: null, rows: [] };
-  if (indexCache && indexCache.version === meta.version) return { meta, rows: indexCache.rows };
-  const pages = await getDocs(collection(root(), "index"));
-  const rows = pages.docs.sort((a, b) => a.id.localeCompare(b.id)).flatMap((page) => (page.data().rows || []) as WellRow[]);
-  indexCache = { version: meta.version, meta, rows };
-  return { meta, rows };
+/** Give a Firestore call a deadline, so a stalled connection (iOS Safari can leave a stream hanging) turns into an error that can be retried. */
+export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Object.assign(new Error("Timed out"), { code: "deadline-exceeded" })), ms);
+    work.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
+  });
+}
+/** Run a load up to `tries` times, waiting a little longer between tries. */
+export async function retried<T>(run: () => Promise<T>, tries = 3, waitMs = 1200): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await run(); } catch (error) {
+      if (attempt >= tries) throw error;
+      await new Promise((resolve) => setTimeout(resolve, waitMs * attempt));
+    }
+  }
+}
+/** The list must be (nearly) all there. The server read throws when the connection is down (the default read would quietly
+ *  return what is cached, which is nothing). A missing page is caught by the row count, so a short or empty answer is an error too
+ *  and is never kept as "the list". */
+export function checkIndexPages(rows: number, meta: IndexMeta) {
+  const want = Number(meta.count) || 0;
+  if (rows === 0 || (want > 0 && rows < want * 0.97)) throw Object.assign(new Error(`Got ${rows} of ${want} wells`), { code: "unavailable" });
+}
+let indexLoad: Promise<{ meta: IndexMeta | null; rows: WellRow[] }> | null = null;
+/** The whole list (about 6,200 wells in 8 pages). Kept in memory for the session and reloaded only when meta/index changes.
+ *  Each read has a deadline and is retried; a failed or incomplete read throws instead of returning an empty list. */
+export function loadIndex(): Promise<{ meta: IndexMeta | null; rows: WellRow[] }> {
+  if (!indexLoad) {
+    indexLoad = (async () => {
+      const metaSnap = await retried(() => withTimeout(getDocFromServer(doc(root(), "meta", "index")), 15_000));
+      const meta = metaSnap.exists() ? (metaSnap.data() as IndexMeta) : null;
+      if (!meta) return { meta: null, rows: [] };
+      if (indexCache && indexCache.version === meta.version) return { meta, rows: indexCache.rows };
+      const rows = await retried(async () => {
+        const pages = await withTimeout(getDocsFromServer(collection(root(), "index")), 45_000);
+        const list = pages.docs.sort((a, b) => a.id.localeCompare(b.id)).flatMap((page) => (page.data().rows || []) as WellRow[]);
+        checkIndexPages(list.length, meta);
+        return list;
+      });
+      indexCache = { version: meta.version, meta, rows };
+      return { meta, rows };
+    })();
+    indexLoad.then(() => { indexLoad = null; }, () => { indexLoad = null; });
+  }
+  return indexLoad;
 }
 type Loaded = { root: DocumentData | null; packed: Expanded | null };
 /** Latest load per well. New layout: the whole well is one doc (plus a rare __part2/3), read once and served to every tab and

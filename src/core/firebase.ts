@@ -1,7 +1,7 @@
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from "firebase/app-check";
 import { browserLocalPersistence, getAuth, setPersistence } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { initializeFirestore } from "firebase/firestore";
 import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
 
@@ -29,5 +29,6 @@ if (appCheckKey && typeof window !== "undefined") {
 }
 
 export const functions = getFunctions(app, "us-central1");
-export const db = getFirestore(app);
+// Safari on a phone can leave Firestore's streaming connection stalled (cellular, Private Relay, some proxies). Auto-detect falls back to long polling.
+export const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
 export const storage = getStorage(app);

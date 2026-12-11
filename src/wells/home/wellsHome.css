@@ -365,3 +365,9 @@ html.wh-kb .wh-sheet{transition:none}
 @media (max-width:760px){ .wh-sheet-head .wh-mtabs{margin:0 0 10px} }
 .wh-geofail{inset:auto 12px calc(12px + env(safe-area-inset-bottom)) 12px;padding:8px 12px;border-radius:12px;background:rgba(3,19,29,.82);font-size:13px}
 .wh-geofail button{margin-left:6px;padding:4px 12px;border:1px solid rgba(255,255,255,.4);border-radius:999px;background:none;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.wh-loaderr,.wh-loadnote{display:flex;align-items:center;gap:10px;margin:8px 0;padding:10px 12px;border-radius:12px;font-size:13px;color:var(--portal-muted)}
+.wh-loaderr{background:rgba(196,62,58,.12);color:#c43e3a}
+.wh-loaderr button{margin-left:auto;min-height:36px;padding:0 14px;border:1px solid currentColor;border-radius:999px;background:none;color:inherit;font:inherit;font-weight:700;cursor:pointer}
+.wh-maperr{position:absolute;z-index:4;left:12px;right:12px;top:calc(72px + env(safe-area-inset-top))}
+.wh-maperr .wh-loaderr{margin:0;background:rgba(3,19,29,.88);color:#ffb4af;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+@media (min-width:761px){.wh-maperr{display:none}}

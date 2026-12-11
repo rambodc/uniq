@@ -98,11 +98,19 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const [rows, setRows] = useState<WellRow[] | null>(cached?.rows ?? null);
   const [meta, setMeta] = useState<IndexMeta | null>(cached?.meta ?? null);
   const [error, setError] = useState("");
+  const [loadTry, setLoadTry] = useState(0);
   useEffect(() => {
     let on = true;
-    loadIndex().then((r) => { if (on) { setRows(r.rows); setMeta(r.meta); } }).catch(() => { if (on && !cached) setError("The wells could not be loaded. Refresh the page to try again."); });
+    loadIndex().then((r) => { if (on) { setRows(r.rows); setMeta(r.meta); setError(""); } }).catch(() => { if (on && !cached) setError("The wells could not be loaded."); });
     return () => { on = false; };
-  }, [cached]);
+  }, [cached, loadTry]);
+  // The list failed to load: try again when the phone is back online or the app is brought back to the front.
+  useEffect(() => {
+    if (!error) return;
+    const again = () => { if (document.visibilityState === "visible") { setError(""); setLoadTry((n) => n + 1); } };
+    document.addEventListener("visibilitychange", again); window.addEventListener("online", again);
+    return () => { document.removeEventListener("visibilitychange", again); window.removeEventListener("online", again); };
+  }, [error]);
 
   const recent = useRecentWells(uid);
   const [base, setBase] = useState<Base>(readBase);
@@ -602,6 +610,9 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     </ul></section>;
   };
 
+  const loadNote = rows ? null : error
+    ? <div className="wh-loaderr" role="alert"><span>{error}</span><button type="button" onClick={() => { setError(""); setLoadTry((n) => n + 1); }}>Try again</button></div>
+    : <p className="wh-loadnote" role="status">Loading wells…</p>;
   const tabs = <nav className="wh-tabs" aria-label="Well status">{SEGS.map((s) => <button key={s.id} type="button" className={st.seg === s.id ? "on" : ""} aria-pressed={st.seg === s.id} onClick={() => update({ seg: s.id, sel: "", op: "", ctr: "" }, true)}><span className="wh-tab-l">{s.label}</span>{rows ? <><b>{counts[s.id].toLocaleString()}</b><b className="wh-tab-k" aria-hidden="true">{compactCount(counts[s.id])}</b></> : <b>…</b>}</button>)}</nav>;
   const selects = <>
     <div className="wh-sel"><select aria-label="Operator" className={st.op ? "on" : ""} value={st.op} onChange={(e) => update({ op: e.target.value, sel: "" }, true)}><option value="">All operators</option>{operators.map((o) => <option key={o} value={o}>{o}</option>)}</select></div>
@@ -644,6 +655,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     <Link className="wh-fback" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={20} aria-hidden="true" /></Link>
     <button type="button" className={`wh-opt${optsOpen ? " on" : ""}`} aria-label={optsOpen ? "Hide map options" : "Map options"} aria-expanded={optsOpen} onClick={() => setOptsOpen(!optsOpen)}>{optsOpen ? <X size={20} aria-hidden="true" /> : <Layers size={20} aria-hidden="true" />}</button>
     {failed && <p className="wh-fail">The map could not start in this browser.</p>}
+    {error && !rows && <div className="wh-maperr">{loadNote}</div>}
     {!failed && geoFailed && <p className="wh-fail wh-geofail" role="status">Well paths could not be loaded. <button type="button" onClick={() => { setGeoFailed(false); setGeoTry((n) => n + 1); }}>Try again</button></p>}
     <div className="wh-tl">
       <span className="wh-count wh-glass"><i className="wh-live" /><b>{inView.length.toLocaleString()}</b><span className="wh-inview">in view</span><span className="wh-sep" /><span className="wh-seglbl">{segLabel}</span></span>
@@ -669,7 +681,8 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       </div>
       <div className="wh-scroll">
         <div className="wh-tabs-top">{tabs}</div>
-        <div className="wh-hero"><span className="wh-appicon"><WellIcon size={28} aria-hidden="true" /></span><div><p className="wh-eyebrow">Wells</p><h1>Wells map</h1><p className="wh-sub">{rows ? `${placedTotal.toLocaleString()} of ${all.length.toLocaleString()} wells on the map` : error || "Loading wells…"}</p></div></div>
+        {error && !rows && loadNote}
+        <div className="wh-hero"><span className="wh-appicon"><WellIcon size={28} aria-hidden="true" /></span><div><p className="wh-eyebrow">Wells</p><h1>Wells map</h1><p className="wh-sub">{rows ? `${placedTotal.toLocaleString()} of ${all.length.toLocaleString()} wells on the map` : error ? "Could not load" : "Loading wells…"}</p></div></div>
         {searchBox("wh-q", "Search name, UWI, operator or rig…")}
         {resultList(6)}
         {recentBlock(!!(st.sel || draft), 3)}
