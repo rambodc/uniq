@@ -21,7 +21,7 @@ export const MINI_APPS = /** @type {const} */ ([
   { id: "inventoryBot", name: "Inventory Bot", description: "Warehouse tickets, rig inventory, and the morning checks.", route: "/inventory-bot", icon: "PackageSearch", accent: "#e5a50e", superAdminOnly: false, everyone: false },
   { id: "wells", name: "Wells", description: "Every mud man app well, with its reports, products and inventory.", route: "/wells", icon: "WellIcon", accent: "#17b8a8", superAdminOnly: false, everyone: false },
   { id: "aer", name: "AER", description: "Ask questions about AER and Petrinex data, our wells and inventory.", route: "/aer", icon: "DatabaseZap", accent: "#a45cf2", superAdminOnly: false, everyone: false },
-  { id: "uniqGroupLogo", name: "UniqGroup Logo", description: "The Uniq Group in 3D: the UniqEnergy globe with Alchem, Uniquem, UniqEnergy and Kemko in orbit.", route: "/uniqgroup-logo", icon: "Orbit", accent: "#28c955", superAdminOnly: false, everyone: false },
+  { id: "uniqGroupLogo", name: "UniqGroup Logo", description: "The Uniq Group in 3D: the UniqEnergy globe with Alchem, Uniquem, UniqEnergy, Kemko and Mud Master in orbit.", route: "/uniqgroup-logo", icon: "Orbit", accent: "#28c955", superAdminOnly: false, everyone: false },
   { id: "users", name: "User Access", description: "Invite people, edit their details, and choose which mini apps each one can open.", route: "/users", icon: "ShieldCheck", accent: "#6688f0", superAdminOnly: true, everyone: false },
   { id: "builder", name: "Builder", description: "Describe a change. A cloud agent opens a pull request.", route: "/builder", icon: "Hammer", accent: "#14b574", superAdminOnly: true, everyone: false },
 ]);

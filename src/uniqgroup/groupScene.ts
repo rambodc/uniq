@@ -5,8 +5,8 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
 /**
- * The UniqGroup Logo scene: the real UniqEnergy mark in the centre, the four group companies orbiting it on a
- * tilted Saturn-style ring, on a solid black backdrop (light rays behind the mark, faint distant stars on desktop, thin rings with four electrons).
+ * The UniqGroup Logo scene: the real UniqEnergy mark in the centre, the five group companies orbiting it on a
+ * tilted Saturn-style ring, on a solid black backdrop (light rays behind the mark, faint distant stars on desktop, thin rings with its electrons).
  *
  * The centre mark is the official artwork file itself, on a plane that always faces the camera, drawn in a
  * second pass with no tone mapping, lighting, tint or colour conversion, so its pixels are the file's pixels.
@@ -25,6 +25,7 @@ export const GROUP_LOGOS = [
   { id: "uniquem", name: "Uniquem", url: "/brand/group/uniquem-orbit.png", site: "https://uniquem.ca/", height: 0.991 }, // same wordmark size as 1.03 with the old file; "Chemical Company" line removed,
   { id: "uniqenergy", name: "UniqEnergy", url: "/brand/group/uniqenergy.png", site: "https://uniqenergy.com/", height: 1.3 },
   { id: "kemko", name: "Kemko", url: "/brand/group/kemko.png", site: "https://www.kemko.ca/", height: 0.72 },
+  { id: "mudmaster", name: "Mud Master", url: "/brand/group/mudmaster.png", site: "https://mudmaster.ca/", height: 0.8 },
 ] as const;
 
 const ORBIT = 4.25;
