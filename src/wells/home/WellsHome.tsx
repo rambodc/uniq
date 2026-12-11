@@ -4,10 +4,10 @@
  * The component stays mounted while a well is open (WellsApp keeps it), so Close brings back the same map instance. */
 import { loadMaplibre } from "../../core/maplibre";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, Copy, Crosshair, Layers, Minus, Navigation, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Crosshair, Layers, Minus, Navigation, Plus, Search, X } from "lucide-react";
 import WellIcon from "../../auth/WellIcon";
 import { ThemeToggle, usePortalTheme } from "../../auth/Theme";
 import { useAuth } from "../../auth/AuthContext";
@@ -93,6 +93,10 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const sheetRef = useRef<HTMLElement | null>(null);
   const geomRef = useRef({ h: vp.h, kb: vp.kb });
   const snapRef = useRef<Snap>("peek");
+  // phone: search is its own page state (full screen, input at the top); the map and the sheet are not touched while typing
+  const [psOpen, setPsOpen] = useState(false);
+  const [pq, setPq] = useState("");
+  const psInput = useRef<HTMLInputElement | null>(null);
   const [optsOpen, setOptsOpen] = useState(false); // phone: the round options chip expands the map controls
 
   const [cached] = useState(cachedIndex);
@@ -140,10 +144,10 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   useEffect(() => {
     stRef.current = st;
     saveState(st);
-    if (!active) return;
+    if (!active || psOpen) return;
     const want = toSearch(st);
     if (want !== search) setParams(new URLSearchParams(want), { replace: true });
-  }, [st, active, search, setParams]);
+  }, [st, active, psOpen, search, setParams]);
   // debounce the search box into the state
   useEffect(() => {
     if (draft === st.q) return;
@@ -177,9 +181,13 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       else if (row && ((c.op && row.operator !== c.op) || (c.ctr && row.contractor !== c.ctr && row.rig !== c.ctr) || !matches(row, c.q))) { next.op = ""; next.ctr = ""; next.q = ""; }
       return next;
     });
-    if (narrow()) { setCallout(id); setSnap("peek"); (document.activeElement as HTMLElement | null)?.blur?.(); } // phone: the card sits on the map; the sheet drops to its peek
+    const phone = narrow();
+    if (phone) { setSnap("peek"); (document.activeElement as HTMLElement | null)?.blur?.(); } // phone: the sheet drops to its peek
     const p = row ? placeOf(row) : null; const m = mapRef.current;
-    if (p && m && (fly || m.getZoom() < 10 || !m.getBounds().contains([p.lon, p.lat]))) m.flyTo({ center: [p.lon, p.lat], zoom: Math.max(m.getZoom(), 13), speed: 1.6 });
+    const flying = !!(p && m && (fly || m.getZoom() < 10 || !m.getBounds().contains([p.lon, p.lat])));
+    if (flying && p && m) m.flyTo({ center: [p.lon, p.lat], zoom: Math.max(m.getZoom(), 13), speed: 1.6 });
+    // phone: the card sits on the map; open it when the fly ends (its own pan would otherwise cut the zoom short)
+    if (phone) { if (flying && m) m.once("moveend", () => setCallout(id)); else setCallout(id); }
   };
   const openWell = (id: string, tab: "overview" | "aer" = "overview") => {
     const m = mapRef.current;
@@ -569,13 +577,33 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const next = pts.reduce((b, c) => (Math.abs(c[1] - vis) < Math.abs(b[1] - vis) ? c : b))[0];
     el.style.setProperty("--wh-off", `${offFor(next, g.h)}px`); delete el.dataset.off; setSnap(next);
   };
-  const raiseSheet = () => setSnap((c) => (c === "full" ? c : "half"));
+  // phone search page: open straight from the tap (flushSync keeps the focus inside the gesture, so the keyboard opens at once)
+  // The page owns one history entry (same URL, marked whSearch), so the Android Back button / browser Back closes it. The URL sync is
+  // paused while it is open, so going back never restores an older URL over the state.
+  const openSearch = () => {
+    flushSync(() => { setPq(st.q); setPsOpen(true); });
+    psInput.current?.focus({ preventScroll: true });
+    window.history.pushState({ ...(window.history.state || {}), whSearch: true }, "");
+  };
+  // Leave through history.back() so the entry is removed, then run what the tap wanted (pick a well, show on the map) once it has closed.
+  const leaveSearch = (then?: () => void) => {
+    if (!psOpen) { then?.(); return; }
+    if (window.history.state?.whSearch) {
+      const done = () => { window.removeEventListener("popstate", done); then?.(); };
+      window.addEventListener("popstate", done); window.history.back();
+    } else { setPsOpen(false); (document.activeElement as HTMLElement | null)?.blur?.(); then?.(); }
+  };
+  const showOnMap = () => { const q = pq.trim(); leaveSearch(() => { setDraft(q); fitPending.current = true; setSt((c) => ({ ...c, q, sel: "" })); }); };
+  useEffect(() => {
+    if (!psOpen) return;
+    const onPop = () => { if (!window.history.state?.whSearch) { setPsOpen(false); (document.activeElement as HTMLElement | null)?.blur?.(); } };
+    window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop);
+  }, [psOpen]);
   const searchBox = (id: string, placeholder: string) => <label className={`wh-search${draft ? " on" : ""}`} htmlFor={id}>
     <Search size={18} aria-hidden="true" />
-    <input id={id} ref={id === "wh-q" ? searchRef : undefined} type="search" autoComplete="off" aria-label="Search wells" placeholder={placeholder} value={draft}
+    <input id={id} ref={searchRef} type="search" autoComplete="off" aria-label="Search wells" placeholder={placeholder} value={draft}
       onChange={(e) => { setDraft(e.target.value); setResults(true); }}
-      onPointerDown={(e) => { if (id === "wh-qm" && document.activeElement !== e.currentTarget) { e.preventDefault(); e.currentTarget.focus({ preventScroll: true }); } }}
-      onFocus={() => { if (draft) setResults(true); if (id === "wh-qm") raiseSheet(); }}
+      onFocus={() => { if (draft) setResults(true); }}
       onKeyDown={(e) => { if (e.key === "Enter") { setResults(false); fitPending.current = true; setSt((c) => ({ ...c, q: draft, sel: "" })); } if (e.key === "Escape") { setDraft(""); setResults(false); update({ q: "" }, true); } }} />
     {draft ? <button type="button" className="wh-clr" aria-label="Clear search" onClick={() => { setDraft(""); setResults(false); update({ q: "" }, true); }}><X size={14} /></button> : <span className="wh-kbd" aria-hidden="true">/</span>}
   </label>;
@@ -624,6 +652,47 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     {st.op && <button type="button" className="wh-chip" onClick={() => update({ op: "" }, true)}>{st.op} <X size={12} aria-label="Remove" /></button>}
     {st.ctr && <button type="button" className="wh-chip" onClick={() => update({ ctr: "" }, true)}>{st.ctr} <X size={12} aria-label="Remove" /></button>}
   </div> : null;
+
+  // ---- phone search page
+  const words = pq.toLowerCase().split(/\s+/).filter(Boolean);
+  const hl = (text: string) => {
+    if (!words.length || !text) return text;
+    const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "ig");
+    return text.split(re).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
+  };
+  const psList = useMemo(() => (pq.trim() ? segRows.filter((r) => (!st.op || r.operator === st.op) && (!st.ctr || r.contractor === st.ctr || r.rig === st.ctr) && matches(r, pq))
+    .sort((a, b) => Number(statusKey(a.status) === "completed") - Number(statusKey(b.status) === "completed") || a.name.localeCompare(b.name)) : []), [segRows, st.op, st.ctr, pq]);
+  const PS_MAX = 40;
+  const psRow = (r: WellRow, sub: string) => { const sk = statusKey(r.status); return <li key={r.id}><button type="button" className="wh-psr" onClick={() => leaveSearch(() => pick(r.id, true))}>
+    <i className="wh-dot" style={{ color: STATUS_COLORS[sk] }} />
+    <span className="wh-psr-main"><strong>{hl(r.name)}</strong><small>{hl(r.operator || "—")} · {hl(r.lsd || "no UWI")}</small><em>{sub}</em></span>
+    {r.rig ? <span className="wh-rig">Rig {hl(r.rig)}</span> : null}<ChevronRight size={16} aria-hidden="true" className="wh-psr-go" />
+  </button></li>; };
+  const searchPage = <section className="wh-ps" aria-label="Search wells">
+    <div className="wh-ps-top">
+      <button type="button" className="wh-ps-back" aria-label="Back to the map" onClick={() => leaveSearch()}><ArrowLeft size={20} aria-hidden="true" /></button>
+      <label className="wh-search on" htmlFor="wh-ps-q"><Search size={18} aria-hidden="true" />
+        <input id="wh-ps-q" ref={psInput} type="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} aria-label="Search wells" placeholder="Name, UWI, operator or rig" value={pq}
+          onChange={(e) => setPq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && psList.length) showOnMap(); if (e.key === "Escape") leaveSearch(); }} />
+        {pq && <button type="button" className="wh-clr" aria-label="Clear" onClick={() => { setPq(""); psInput.current?.focus({ preventScroll: true }); }}><X size={14} /></button>}
+      </label>
+    </div>
+    <div className="wh-ps-tabs">{tabs}</div>
+    <div className="wh-ps-body">
+      {!pq.trim() ? <>
+        {recentRows.length > 0 && <><div className="wh-ps-h"><span>Recently viewed</span></div>
+          <ul className="wh-pslist">{recentRows.slice(0, 5).map(({ x, r }) => psRow(r, `Opened ${agoLabel(x.at)}`))}</ul></>}
+        <div className="wh-ps-h"><span>Try an operator</span></div>
+        <div className="wh-ps-chips">{operators.slice(0, 8).map((o) => <button key={o} type="button" onClick={() => { setPq(o); psInput.current?.focus({ preventScroll: true }); }}>{o}</button>)}</div>
+        <p className="wh-ps-hint">Search {all.length.toLocaleString()} wells by name, UWI, licence, operator, rig or field.</p>
+      </> : psList.length === 0 ? <div className="wh-ps-empty" role="status"><b>No wells match “{pq.trim()}”</b><span>in {segLabel}.</span>{st.seg !== "all" && <button type="button" onClick={() => update({ seg: "all", sel: "", op: "", ctr: "" }, true)}>Search all wells</button>}</div> : <>
+        <div className="wh-ps-h"><span><b>{psList.length.toLocaleString()}</b> well{psList.length === 1 ? "" : "s"} · {segLabel}</span></div>
+        <ul className="wh-pslist">{psList.slice(0, PS_MAX).map((r) => psRow(r, `${STATUS_LABELS[statusKey(r.status)]} · ${r.lastReport ? `Last report ${dayLabel(r.lastReport)}` : "No reports yet"}`))}</ul>
+        {psList.length > PS_MAX && <p className="wh-ps-hint">Showing the first {PS_MAX}. Type more to narrow it down.</p>}
+      </>}
+    </div>
+    {psList.length > 1 && <div className="wh-ps-foot"><button type="button" onClick={showOnMap}><Crosshair size={16} aria-hidden="true" /> Show all {psList.length.toLocaleString()} on the map</button></div>}
+  </section>;
 
   const split = { active: 0, paused: 0, completed: 0, other: 0 } as Record<StatusKey, number>;
   for (const r of shown) split[statusKey(r.status)]++;
@@ -694,15 +763,18 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       </div>
     </aside>
     {mapBox}
+    {psOpen && searchPage}
     <section ref={sheetRef} className={`wh-sheet${dragging2 ? " drag" : ""}`} aria-label="Search and filters" data-snap={snap}
       style={{ height: sheetH, "--wh-off": `${offFor(snap, vp.h)}px` } as CSSProperties}>
       <div className="wh-sheet-head" onPointerDown={onSheetDown} onPointerMove={onSheetMove} onPointerUp={onSheetUp} onPointerCancel={onSheetUp}>
         <div className="wh-grab" role="presentation"><i /></div>
         <div className="wh-mtabs">{tabs}</div>
-        {searchBox("wh-qm", "Search name, UWI, operator or rig…")}
+        <div className={`wh-sbtn${st.q ? " on" : ""}`}>
+          <button type="button" className="wh-sbtn-main" onClick={openSearch} aria-label="Search wells by name, UWI, operator or rig"><Search size={18} aria-hidden="true" /><span>{st.q || "Search name, UWI, operator or rig…"}</span></button>
+          {st.q && <button type="button" className="wh-clr" aria-label="Clear search" onClick={() => { setDraft(""); update({ q: "" }, true); }}><X size={14} /></button>}
+        </div>
       </div>
       <div className="wh-sheet-body" style={{ paddingBottom: `calc(${sheetOff + 20}px + env(safe-area-inset-bottom))` }}>
-        {resultList(snap === "full" ? 12 : 5)}
         {recentBlock(true, 3)}
         <div className="wh-mfilt">{selects}</div>
         <div className="wh-mview"><b>{inView.length.toLocaleString()}</b> in view · {segLabel}</div>
