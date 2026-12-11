@@ -9,7 +9,7 @@ import "./uniqgroup.css";
 const STILL_T = 7.1;
 
 /** Order the companies are listed in (caption and keyboard links); the orbit keeps its own order. */
-const LIST_ORDER = ["uniqenergy", "uniquem", "kemko", "alchem"] as const;
+const LIST_ORDER = ["uniqenergy", "uniquem", "kemko", "alchem", "mudmaster"] as const;
 const LISTED = LIST_ORDER.map((id) => GROUP_LOGOS.find((logo) => logo.id === id)!);
 
 function canRenderWebGL() { try { const c = document.createElement("canvas"); return Boolean(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
@@ -40,13 +40,13 @@ export default function UniqGroupLogoApp() {
     return () => { disposed = true; cleanup(); };
   }, [webgl]);
   return <div className="ug-page" ref={stage}>
-    {webgl ? <canvas ref={canvas} className={ready ? "ug-canvas is-ready" : "ug-canvas"} aria-label="The UniqEnergy globe with UniqEnergy, Uniquem, Kemko and Alchem in orbit. Drag to turn the view; click a company logo to open its website." role="img" />
+    {webgl ? <canvas ref={canvas} className={ready ? "ug-canvas is-ready" : "ug-canvas"} aria-label="The UniqEnergy globe with UniqEnergy, Uniquem, Kemko, Alchem and Mud Master in orbit. Drag to turn the view; click a company logo to open its website." role="img" />
       : <img className="ug-still" src={CENTRE_LOGO_URL} alt="UniqEnergy" />}
     {webgl && !ready && <div className="ug-loading"><BrandLoader label="Preparing the Uniq Group…" /></div>}
     <Link className="ug-back" to="/dashboard" aria-label="Back to the dashboard"><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></Link>
     <nav className="ug-sites" aria-label="Uniq Group companies">
       {LISTED.map((logo) => <a key={logo.id} href={logo.site} target="_blank" rel="noopener noreferrer">{logo.name}</a>)}
     </nav>
-    <div className="ug-caption" aria-hidden="true"><b>UNIQ GROUP</b><span>UNIQENERGY · UNIQUEM · KEMKO · ALCHEM</span></div>
+    <div className="ug-caption" aria-hidden="true"><b>UNIQ GROUP</b><span>UNIQENERGY · UNIQUEM · KEMKO · ALCHEM · MUD MASTER</span></div>
   </div>;
 }
