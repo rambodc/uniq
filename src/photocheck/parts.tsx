@@ -102,10 +102,11 @@ export function Denied({ appName, reason, onRetry, onUsePhone }: { appName: stri
     <p className="pc-lede">{appName} needs a photo to open, and {why}. Nobody can open {appName} without the check.</p>
     <ol className="pc-help">
       {reason === "busy" ? <li><span>1</span><div><strong>Close the other app</strong><p>Quit video calls or other apps that use the camera.</p></div></li> : <>
-        <li><span>1</span><div><strong>iPhone or iPad (Safari)</strong><p>Tap <b>aA</b> in the address bar, then <b>Website Settings</b> → <b>Camera</b> → <b>Allow</b>.</p></div></li>
-        <li><span>2</span><div><strong>Chrome or Edge</strong><p>Tap the icon left of the address, then <b>Permissions</b> → <b>Camera</b> → <b>Allow</b>.</p></div></li>
+        <li><span>1</span><div><strong>Chrome or Edge</strong><p>Click the icon left of the address, then <b>Site settings</b> → <b>Camera</b> → <b>Allow</b>.</p></div></li>
+        <li><span>2</span><div><strong>Mac: the Mac itself may be blocking the browser</strong><p>Open <b>System Settings</b> → <b>Privacy &amp; Security</b> → <b>Camera</b> and turn on your browser (Google Chrome, Safari or Edge). If there was no camera question at all, this is usually why. Then quit the browser fully and open it again.</p></div></li>
+        <li><span>3</span><div><strong>iPhone or iPad (Safari)</strong><p>Tap <b>aA</b> in the address bar, then <b>Website Settings</b> → <b>Camera</b> → <b>Allow</b>.</p></div></li>
       </>}
-      <li><span>{reason === "busy" ? 2 : 3}</span><div><strong>Then come back here</strong><p>Press Try again. The check starts right away.</p></div></li>
+      <li><span>{reason === "busy" ? 2 : 4}</span><div><strong>Then come back here</strong><p>Press Try again. The check starts right away.</p></div></li>
     </ol>
     <div className="pc-actions">
       <button type="button" className="pc-btn is-primary" onClick={onRetry}><RefreshCw size={18} aria-hidden="true" />Try again</button>

@@ -2,6 +2,7 @@
  * results, Recently viewed, status tabs, then filters + stats + map key, or the picked well's summary) and the map edge to edge.
  * Phone: a compact header, the map, and a bottom section in the page flow. No overlays, modals or drawers.
  * The component stays mounted while a well is open (WellsApp keeps it), so Close brings back the same map instance. */
+import { loadMaplibre } from "../../core/maplibre";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -248,7 +249,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     if (!box.current) return;
     let cancelled = false; let map: MlMap | null = null; let ro: ResizeObserver | null = null;
     (async () => {
-      const [ml] = await Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")]);
+      const [ml] = await Promise.all([loadMaplibre(), import("maplibre-gl/dist/maplibre-gl.css")]);
       if (cancelled || !box.current) return;
       mlRef.current = ml;
       const s0 = stRef.current;
@@ -799,7 +800,7 @@ function MapCallout({ map, pos, row, legs, geoLoaded, onOpenTab, onClose, onFit 
     }
     let cancelled = false;
     (async () => {
-      const ml = await import("maplibre-gl");
+      const ml = await loadMaplibre();
       if (cancelled) return;
       const [lon, lat] = key.split(",").map(Number);
       markerRef.current = new ml.Marker({ element: host, anchor: "center" }).setLngLat([lon, lat]).addTo(m);

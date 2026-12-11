@@ -1,7 +1,8 @@
+import type { Map as MlMap } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Calendar, ChevronRight, Globe, MapPin, Monitor, RefreshCw, Search, ShieldCheck, Smartphone, Trash2, TriangleAlert, User } from "lucide-react";
-import maplibregl from "maplibre-gl";
+import { loadMaplibre } from "../core/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { PageShell } from "../auth/Shell";
 import { ICONS, miniAppById, type MiniAppId } from "../auth/miniApps";
@@ -76,17 +77,22 @@ function EntryMap({ e }: { e: AccessLogRow }) {
   const lat = ip ? e.ipArea?.lat : e.geo?.lat, lon = ip ? e.ipArea?.lon : e.geo?.lon;
   useEffect(() => {
     if (!box.current || lat == null || lon == null) return;
-    const dark = document.querySelector(".portal-root")?.getAttribute("data-theme") === "dark";
-    const map = new maplibregl.Map({ container: box.current, center: [lon, lat], zoom: ip ? 8.6 : 15, attributionControl: false, interactive: false,
-      style: { version: 8, sources: { b: { type: "raster", tiles: [dark ? SAT : STREET], tileSize: 256, maxzoom: 18 } }, layers: [{ id: "b", type: "raster", source: "b" }] } });
-    map.on("load", () => {
-      const r = ip ? 25000 : Math.max(15, e.geo?.accuracyM ?? 30);
-      const ring = { type: "Feature" as const, properties: {}, geometry: { type: "Polygon" as const, coordinates: [Array.from({ length: 65 }, (_, i) => { const a = (i / 64) * 2 * Math.PI; return [lon + (r * Math.cos(a)) / (111320 * Math.cos((lat * Math.PI) / 180)), lat + (r * Math.sin(a)) / 111320]; })] } };
-      map.addSource("acc", { type: "geojson", data: ring });
-      map.addLayer({ id: "accf", type: "fill", source: "acc", paint: { "fill-color": ip ? "#f5b942" : "#17b8a8", "fill-opacity": 0.22 } });
-      map.addLayer({ id: "accl", type: "line", source: "acc", paint: { "line-color": ip ? "#f5b942" : "#17b8a8", "line-width": 2, ...(ip ? { "line-dasharray": [2, 2] } : {}) } });
-    });
-    return () => map.remove();
+    let cancelled = false, map: MlMap | null = null;
+    void loadMaplibre().then((maplibregl) => {
+      if (cancelled || !box.current) return;
+      const dark = document.querySelector(".portal-root")?.getAttribute("data-theme") === "dark";
+      const made = new maplibregl.Map({ container: box.current, center: [lon, lat], zoom: ip ? 8.6 : 15, attributionControl: false, interactive: false,
+        style: { version: 8, sources: { b: { type: "raster", tiles: [dark ? SAT : STREET], tileSize: 256, maxzoom: 18 } }, layers: [{ id: "b", type: "raster", source: "b" }] } });
+      map = made;
+      made.on("load", () => {
+        const r = ip ? 25000 : Math.max(15, e.geo?.accuracyM ?? 30);
+        const ring = { type: "Feature" as const, properties: {}, geometry: { type: "Polygon" as const, coordinates: [Array.from({ length: 65 }, (_, i) => { const a = (i / 64) * 2 * Math.PI; return [lon + (r * Math.cos(a)) / (111320 * Math.cos((lat * Math.PI) / 180)), lat + (r * Math.sin(a)) / 111320]; })] } };
+        made.addSource("acc", { type: "geojson", data: ring });
+        made.addLayer({ id: "accf", type: "fill", source: "acc", paint: { "fill-color": ip ? "#f5b942" : "#17b8a8", "fill-opacity": 0.22 } });
+        made.addLayer({ id: "accl", type: "line", source: "acc", paint: { "line-color": ip ? "#f5b942" : "#17b8a8", "line-width": 2, ...(ip ? { "line-dasharray": [2, 2] } : {}) } });
+      });
+    }, () => undefined);
+    return () => { cancelled = true; map?.remove(); };
   }, [ip, lat, lon, e.geo?.accuracyM]);
   if (lat == null || lon == null) return <div className="pc-map pc-map-none"><span className="pc-map-tag">No location for this check</span></div>;
   return <div className="pc-map"><div ref={box} className="pc-map-in" /><span className={`pc-pin${ip ? " is-ip" : ""}`}><i /></span><span className="pc-map-tag">{ip ? "Approximate (from IP)" : `Browser location ±${e.geo?.accuracyM ?? "?"} m`}</span></div>;

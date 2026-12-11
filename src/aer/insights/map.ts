@@ -1,4 +1,5 @@
 /* MapLibre maps for AER Insights. Loaded lazily (only when a tab with a map opens). Esri tiles, like the Wells pages. */
+import { loadMaplibre } from "../../core/maplibre";
 import type { Map as MlMap, Marker } from "maplibre-gl";
 import { fc } from "./render";
 import type { Insights, Point } from "./types";
@@ -18,7 +19,7 @@ const pinFeatures = (pts: Point[]) => fcol(pts.filter((p) => p.lat != null && p.
 const dropSvg = (c: string) => `<svg width="26" height="36" viewBox="0 0 26 36" aria-hidden="true"><path d="M13 35C13 35 25 21.5 25 13A12 12 0 0 0 1 13c0 8.5 12 22 12 22z" fill="${c}" stroke="#fff" stroke-width="2"/><circle cx="13" cy="13" r="4.5" fill="#fff"/></svg>`;
 
 export async function makeMap(el: HTMLElement, D: Insights, o: MapOpts): Promise<AerMap> {
-  const [{ default: ml }] = await Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")]);
+  const [ml] = await Promise.all([loadMaplibre(), import("maplibre-gl/dist/maplibre-gl.css")]);
   const tiles = o.tiles || "dark", H = o.H || 7000;
   const paint = (t: Base) => (t === "dark" ? { "raster-hue-rotate": 180, "raster-saturation": 0.35, "raster-brightness-max": 0.75 } : { "raster-hue-rotate": 0, "raster-saturation": 0, "raster-brightness-max": 1 });
   const map = new ml.Map({
