@@ -412,3 +412,17 @@ html.wh-kb .wh-sheet{transition:none}
 
 /* Branded loader while the first list loads: centred in the map area */
 .wh-brandload{position:absolute;inset:0;z-index:5;display:grid;place-items:center;pointer-events:none}
+
+/* ---- desktop: the picked well's page docked on the right of the map (the same WellView as the full page) ---- */
+@media (min-width:761px){
+  .wh.has-right{grid-template-columns:var(--wh-sidew,408px) minmax(0,1fr) min(var(--wh-sidew,408px),40vw)}
+  .wh-right{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--portal-bg);border-left:1px solid var(--wh-line2);position:relative;z-index:3}
+  .wt-panel{display:flex;flex-direction:column;min-height:0;height:100%}
+  .wt-panelbar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--wh-line2)}
+  .wt-full{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--wh-line2);border-radius:999px;background:var(--wh-raised);font-weight:700;font-size:13.5px}
+  .wt-full:hover{background:var(--wh-raised2)}
+  .wt-x{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--wh-line2);border-radius:50%;background:var(--wh-raised)}
+  .wt-x:hover{background:var(--wh-raised2)}
+  .wt-panelbody{flex:1;min-height:0;overflow:auto;padding:14px 14px 28px}
+}
+@media (max-width:760px){ .wh-right{display:none} }

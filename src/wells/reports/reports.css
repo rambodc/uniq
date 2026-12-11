@@ -135,12 +135,12 @@
 .portal-root[data-theme="light"] .rp-rec p b{color:color-mix(in srgb,var(--c) 70%,#0b2a38)}
 .rp-alert{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center;padding:14px;border-radius:16px;background:linear-gradient(135deg,rgba(245,185,66,.2),rgba(255,122,89,.1));border:1px solid rgba(245,185,66,.5)}.rp-alert .rp-ic{width:44px;height:44px;border-radius:13px}.rp-alert p{margin:0;font-weight:700}
 
-@media (max-width:1060px){
+@container wv (max-width:1060px){
   .rp-card{grid-template-columns:48px 120px minmax(0,1fr) 22px;grid-template-areas:"a n x c" "d d m m"}
   .rp-card>.rp-act{grid-area:a}.rp-num{grid-area:n}.rp-actx{grid-area:x}.rp-depth{grid-area:d}.rp-met{grid-area:m}.rp-chev{grid-area:c}
   .rp-props{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-@media (max-width:760px){
+@container wv (max-width:760px){
   .rp-sumrow{grid-template-columns:1fr}
   .rp-card{grid-template-columns:44px minmax(0,1fr) 22px;grid-template-areas:"a n c" "x x x" "d d d" "m m m";gap:10px 12px;padding:12px 12px 12px 14px}
   .rp-card>.rp-act{width:44px!important;height:44px!important}

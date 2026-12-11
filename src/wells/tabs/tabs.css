@@ -48,7 +48,7 @@
 .wt-costbody{display:grid;gap:14px;padding:2px 16px 18px;border-top:1px solid var(--portal-line);padding-top:14px}.wt-costgrid{margin:0}
 .wt-priced-note,.wt-nopr{margin:0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,#f5b942 12%,transparent);border:1px solid color-mix(in srgb,#f5b942 30%,transparent);font-size:13px}
 .wt-nopr{background:var(--portal-chip)}
-@media(max-width:900px){
+@container wv (max-width:900px){
   .wt-kpis,.wt-kpis.wt-k5{grid-template-columns:repeat(2,minmax(0,1fr))}
   .wo-s6,.wo-s8,.wt-side{grid-column:1/-1}.wt-map{height:320px}
   .wt-bars li,.wt-bars li:not(:has(.rp-pack)){grid-template-columns:auto minmax(0,1fr) auto}.wt-bars .wt-track{grid-column:1/-1;order:5}.wt-bars .wt-mini{display:none}
@@ -58,7 +58,7 @@
 .wt-mapcard{display:flex;flex-direction:column}.wt-mapcard .wt-map{flex:1;min-height:430px}
 .wt-table td,.wt-table th{white-space:nowrap}.wt-table td:nth-child(2){white-space:normal;min-width:190px}
 .wt-table{font-size:13px}
-@media(max-width:640px){
+@container wv (max-width:640px){
   .wt-head{gap:8px;margin:0 0 8px;align-items:flex-start}.wt-head .portal-app-icon{display:none}
   .wt-id h1{font-size:18px;line-height:1.2}.wt-loc{font-size:12px;flex-wrap:nowrap;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.wt-loc svg{display:inline;vertical-align:-2px;margin-right:4px}
   .wt-status{height:24px;padding:0 9px;font-size:12px;gap:4px;margin-top:2px}.wt-status svg{width:13px;height:13px}

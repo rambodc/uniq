@@ -18,6 +18,7 @@ import { agoLabel, clearRecent, touchRecent, useRecentWells, type RecentItem } f
 import { captureMapThumb, pushTempOrigin } from "../../portal/useRestorableView";
 import { fromSearch, initialState, sameFilters, saveState, toSearch, type HomeState, type MapSeg } from "./state";
 import { BrandLoader, InlineLoading } from "../../core/loaders";
+import WellView from "../WellView";
 import "./wellsHome.css";
 
 const TILES = {
@@ -41,6 +42,12 @@ const directions = (p: { lat: number; lon: number }) => `https://www.google.com/
 const short = (name: string) => name.replace(/\s+\d{1,3}-\d{1,2}-\d{2,3}-\d{1,2}.*$/, "").slice(0, 26);
 const coarse = () => { try { return globalThis.matchMedia?.("(pointer: coarse)").matches === true; } catch { return false; } };
 const narrow = () => { try { return globalThis.matchMedia?.("(max-width: 760px)").matches === true; } catch { return false; } };
+/** Desktop (wider than the phone layout): a picked well opens as a docked page on the right instead of the on-map card. */
+function useDesktop() {
+  const [desk, setDesk] = useState(() => !narrow());
+  useEffect(() => { const q = globalThis.matchMedia?.("(max-width: 760px)"); if (!q) return; const on = () => setDesk(!q.matches); on(); q.addEventListener("change", on); return () => q.removeEventListener("change", on); }, []);
+  return desk;
+}
 const legLines = (p: { lat: number; lon: number }, legs: GeoLeg[]) => legs.map((l) => l.pts.map((pt) => toLngLat(p.lat, p.lon, pt)));
 const pinSvg = '<svg width="32" height="43" viewBox="0 0 30 40" aria-hidden="true"><path d="M15 1C7 1 1 7 1 15c0 10 14 24 14 24s14-14 14-24C29 7 23 1 15 1z" fill="#ea4335" stroke="#fff" stroke-width="1.6"/><circle cx="15" cy="15" r="5.5" fill="#7a1a12"/></svg>';
 const inSeg = (row: WellRow, seg: MapSeg) => inSegment(row, seg);
@@ -134,6 +141,8 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const fitPending = useRef(!(st.c && st.z != null));
   const firstFit = useRef(true);
   const [callout, setCallout] = useState("");
+  const desk = useDesktop();
+  const [panelTab, setPanelTab] = useState("overview");
   const calloutRef = useRef("");
   useEffect(() => { calloutRef.current = callout; });
   const [sideW, setSideW] = useState<number>(() => readSide(uid));
@@ -188,9 +197,10 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const flying = !!(p && m && (fly || m.getZoom() < 10 || !m.getBounds().contains([p.lon, p.lat])));
     if (flying && p && m) m.flyTo({ center: [p.lon, p.lat], zoom: Math.max(m.getZoom(), 13), speed: 1.6 });
     // phone: the card sits on the map; open it when the fly ends (its own pan would otherwise cut the zoom short)
-    if (phone) { if (flying && m) m.once("moveend", () => setCallout(id)); else setCallout(id); }
+    setPanelTab("overview");
+    if (flying && m) m.once("moveend", () => setCallout(id)); else setCallout(id);
   };
-  const openWell = (id: string, tab: "overview" | "aer" = "overview") => {
+  const openWell = (id: string, tab = "overview") => {
     const m = mapRef.current;
     if (m) { const c = m.getCenter(); stRef.current = { ...stRef.current, c: [c.lng, c.lat], z: m.getZoom() }; saveState(stRef.current); }
     touchRecent(uid, id, true);
@@ -314,7 +324,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
             else { const f = m.queryRenderedFeatures(box, { layers: ["legs"] }).find((x) => typeof x.properties?.id === "string"); if (f) id = f.properties!.id as string; }
           }
           if (id) { pickRef.current(id, false); setCallout(id); lastTap.current = { id, t: performance.now() }; }
-          else { lastTap.current = { id: "", t: performance.now() }; if (!narrow()) setCallout(""); } // desktop: an empty-map click closes the card. On a phone only the X closes it.
+          else lastTap.current = { id: "", t: performance.now() }; // the card (phone) and the docked page (desktop) close only with their X
         };
         tapAtRef.current = tapAt;
         m.on("click", (e) => {
@@ -407,9 +417,9 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     const mk = new ml.Marker({ element: el, anchor: "bottom" }).setLngLat([lon, lat]).addTo(m);
     return () => { el.removeEventListener("click", reopen); el.removeEventListener("touchstart", pdown); el.removeEventListener("touchend", pup); mk.remove(); };
   }, [selKey, ready]);
-  // phone: coming back to the map (or restoring ?sel / ?focus) with a picked well shows its card again
+  // coming back to the map (or restoring ?sel / ?focus) with a picked well shows its card (phone) or docked page (desktop) again
   useEffect(() => {
-    if (!active || !ready || !narrow()) return;
+    if (!active || !ready) return;
     const t = setTimeout(() => { const id = stRef.current.sel; if (id) setCallout(id); }, 0);
     return () => clearTimeout(t);
   }, [active, ready]);
@@ -537,6 +547,12 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const resetSide = () => { setSideW(SIDE_MIN); saveSide(SIDE_MIN); };
 
   const calloutRow = callout && callout === st.sel ? byId.get(callout) || null : null;
+  const panelRow = desk ? calloutRow : null; // desktop: the docked well page; otherwise the on-map card
+  useEffect(() => { // the map column changed width: resize it, and keep the picked well in view
+    const m = mapRef.current; if (!m) return;
+    const t = setTimeout(() => { m.resize(); const p = calloutRow ? placeOf(calloutRow) : null; if (p && desk && !m.getBounds().contains([p.lon, p.lat])) m.easeTo({ center: [p.lon, p.lat] }); }, 60);
+    return () => clearTimeout(t);
+  }, [panelRow?.id, desk]); // eslint-disable-line react-hooks/exhaustive-deps
   const callPos = useMemo(() => (calloutRow ? placeOf(calloutRow) : null), [calloutRow]);
   const calloutLegs = useMemo(() => (calloutRow && geo ? geo.get(calloutRow.id) || [] : []), [calloutRow, geo]);
   const inView = useMemo(() => view ? placed.filter((p) => p.lon >= view.w && p.lon <= view.e && p.lat >= view.s && p.lat <= view.n) : placed, [placed, view]);
@@ -738,10 +754,10 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       <button type="button" className="wh-fab wh-glass" aria-label="Show all wells" title="Show all wells" onClick={() => fitAll(placed, searching ? 12.5 : 9, 700)}><Crosshair size={18} /></button>
     </div>
     {!rows && !error && <div className="wh-brandload"><BrandLoader label="Loading wells…" sub="Getting every well, its legs and the map" /></div>}
-    {calloutRow && callPos && <MapCallout map={mapRef} pos={callPos} row={calloutRow} legs={calloutLegs} geoLoaded={!!geo} onOpenTab={(tab) => openWell(calloutRow.id, tab)} onClose={() => setCallout("")} onFit={fitLegs} />}
+    {!desk && calloutRow && callPos && <MapCallout map={mapRef} pos={callPos} row={calloutRow} legs={calloutLegs} geoLoaded={!!geo} onOpenTab={(tab) => openWell(calloutRow.id, tab)} onClose={() => setCallout("")} onFit={fitLegs} />}
   </section>;
 
-  return <div className={`wh${dragging ? " dragging" : ""}`} data-active={active ? "1" : "0"} style={{ "--wh-sidew": `${sideW}px` } as CSSProperties}>
+  return <div className={`wh${dragging ? " dragging" : ""}${panelRow ? " has-right" : ""}`} data-active={active ? "1" : "0"} style={{ "--wh-sidew": `${sideW}px` } as CSSProperties}>
     <aside className="wh-side" aria-label="Wells">
       <button type="button" className="wh-handle" aria-label="Resize panel (drag, or double-click to reset)"
         title="Drag to widen the panel · double-click to reset" onPointerDown={onHandleDown} onDoubleClick={resetSide} onKeyDown={onHandleKey}><i /></button>
@@ -764,6 +780,9 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       </div>
     </aside>
     {mapBox}
+    {panelRow && <aside className="wh-right" aria-label={`${panelRow.name} well page`}>
+      <WellView panel={{ id: panelRow.id, tab: panelTab, onTab: setPanelTab, onClose: () => setCallout(""), onFull: () => openWell(panelRow.id, panelTab) }} />
+    </aside>}
     {psOpen && searchPage}
     <section ref={sheetRef} className={`wh-sheet${dragging2 ? " drag" : ""}`} aria-label="Search and filters" data-snap={snap}
       style={{ height: sheetH, "--wh-off": `${offFor(snap, vp.h)}px` } as CSSProperties}>

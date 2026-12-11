@@ -1,6 +1,7 @@
 import { SkelCard, SkelRows } from "../core/loaders";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
+import { ArrowUpRight, X } from "lucide-react";
 import { BadgeCheck, CircleDot, Files, FileText, Image, MapPin, PauseCircle, RefreshCw, Sparkles, Ticket } from "lucide-react";
 import { AppIcon } from "../auth/AppIcon";
 import { ICONS, miniAppById } from "../auth/miniApps";
@@ -41,8 +42,14 @@ function useGroup(id: string, group: string, version: string) {
   return pack?.key === key ? pack.docs : null;
 }
 
-export default function WellView() {
-  const { wellId = "", tab = "overview" } = useParams();
+/** The same well page in two places: the full page at /wells/:id/:tab, and (desktop) docked on the right of the Wells map.
+ *  The map passes `panel`; everything below it is shared, only the frame (bar, tab links) differs. */
+export type WellPanel = { id: string; tab: string; onTab: (tab: string) => void; onFull: () => void; onClose: () => void };
+
+export default function WellView({ panel }: { panel?: WellPanel } = {}) {
+  const params = useParams();
+  const wellId = panel ? encodeURIComponent(panel.id) : params.wellId || "";
+  const tab = panel ? panel.tab : params.tab || "overview";
   const id = decodeURIComponent(wellId);
   const current = (TABS.includes(tab as Tab) ? tab : "overview") as Tab;
   const [rows, setRows] = useState<WellRow[] | null>(null);
@@ -90,7 +97,10 @@ export default function WellView() {
   const counts: Partial<Record<Tab, number>> = { reports: Number(derived.reportCount) || row?.reports || undefined, documents: Number(derived.documents) || undefined };
   const refresh = () => { setAskError(""); requestWellDetail(id).catch((error) => setAskError(messageOf(error, "The well could not be refreshed."))); };
 
-  if (rows && !row && well === null) return <WellTempPage title="Well"><p className="portal-empty">That well is not in the Wells index.</p></WellTempPage>;
+  const frame = (title: string, status: string | undefined, head: React.ReactNode, body: React.ReactNode) => panel
+    ? <div className="wt-panel"><div className="wt-panelbar"><button type="button" className="wt-full" onClick={panel.onFull}><ArrowUpRight size={16} aria-hidden="true" /> Open full page</button><button type="button" className="wt-x" aria-label="Close well page" onClick={panel.onClose}><X size={18} /></button></div><div className="wt-panelbody"><div className="wx">{head}{body}</div></div></div>
+    : <WellTempPage title={title} status={status} head={head}>{body}</WellTempPage>;
+  if (rows && !row && well === null) return frame("Well", undefined, null, <p className="portal-empty">That well is not in the Wells index.</p>);
   const name = row?.name || String(well?.name || "Well");
   const sk = statusKey(row?.status || "");
   const pill = { active: { label: "Active", Icon: CircleDot }, paused: { label: "Paused", Icon: PauseCircle }, completed: { label: /reviewed/i.test(row?.status || "") ? "Completed · reviewed" : "Completed", Icon: BadgeCheck }, other: { label: row?.status || "—", Icon: CircleDot } }[sk];
@@ -101,11 +111,13 @@ export default function WellView() {
     <div className="wt-id"><h1>{name}</h1>{place && <p className="wt-loc"><MapPin size={14} aria-hidden="true" />{place}</p>}</div>
     {row && <span className="wt-status" style={{ "--c": STATUS_COLORS[sk] } as React.CSSProperties}><pill.Icon size={15} aria-hidden="true" />{pill.label}</span>}
   </header>;
-  return <WellTempPage title={name} status={row?.status} head={head}>
+  return frame(name, row?.status, head, <>
     {askError && <p className="portal-empty" role="alert">{askError}</p>}
     {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
     <nav className="wx-tabs wt-tabs" aria-label="Well sections">
-      {tabs.map((item) => <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} replace to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
+      {tabs.map((item) => panel
+        ? <a key={item} className={item === current ? "on" : ""} href={`/wells/${encodeURIComponent(id)}/${item}`} onClick={(e) => { e.preventDefault(); panel.onTab(item); }}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</a>
+        : <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} replace to={`/wells/${encodeURIComponent(id)}/${item}`}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
     </nav>
     {current === "overview" && <TopRow id={id} row={row} well={well} model={model} />}
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>
@@ -120,7 +132,7 @@ export default function WellView() {
       {current === "volumes" && <Volumes id={id} version={version} />}
       {current === "documents" && <Documents id={id} version={version} />}
     </>}
-  </WellTempPage>;
+  </>);
 }
 
 function ProductsPane({ id, version }: { id: string; version: string }) {
