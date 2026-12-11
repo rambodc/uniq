@@ -46,7 +46,7 @@ function useGroup(id: string, group: string, version: string) {
 
 /** The same well page in two places: the full page at /wells/:id/:tab, and (desktop) docked on the right of the Wells map.
  *  The map passes `panel`; everything below it is shared, only the frame (bar, tab links) differs. */
-export type WellPanel = { id: string; tab: string; onTab: (tab: string) => void; onFull: () => void; onClose: () => void };
+export type WellPanel = { id: string; tab: string; onTab: (tab: string) => void; onBack3d?: () => void; onFull: () => void; onClose: () => void };
 
 export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   const keepFrom = useKeepFrom();
@@ -106,7 +106,7 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
     if (a && panel && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); panel.onTab("3d"); }
   };
   const frame = (title: string, status: string | undefined, head: React.ReactNode, body: React.ReactNode) => panel
-    ? <div className="wt-panel"><div className="wt-panelbar"><button type="button" className="wt-full" onClick={panel.onFull}><ArrowUpRight size={16} aria-hidden="true" /> Open full page</button><button type="button" className="wt-x" aria-label="Close well page" onClick={panel.onClose}><X size={18} /></button></div><div className="wt-panelbody" onClickCapture={open3d}>{panel.tab === "3d" ? <div className="wx"><Well3DPage panel={{ id, onBack: () => panel.onTab("overview") }} /></div> : <div className="wx">{head}{body}</div>}</div></div>
+    ? <div className="wt-panel"><div className="wt-panelbar"><button type="button" className="wt-full" onClick={panel.onFull}><ArrowUpRight size={16} aria-hidden="true" /> Open full page</button><button type="button" className="wt-x" aria-label="Close well page" onClick={panel.onClose}><X size={18} /></button></div><div className="wt-panelbody" onClickCapture={open3d}>{panel.tab === "3d" ? <div className="wx"><Well3DPage panel={{ id, onBack: () => (panel.onBack3d ? panel.onBack3d() : panel.onTab("overview")) }} /></div> : <div className="wx">{head}{body}</div>}</div></div>
     : <WellTempPage title={title} status={status} head={head}>{body}</WellTempPage>;
   if (rows && !row && well === null) return frame("Well", undefined, null, <p className="portal-empty">That well is not in the Wells index.</p>);
   const name = row?.name || String(well?.name || "Well");

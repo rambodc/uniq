@@ -169,7 +169,9 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const firstFit = useRef(true);
   const [callout, setCallout] = useState("");
   const desk = useDesktop();
-  const [panelTab, setPanelTab] = useState("overview");
+  const [panelTab, setPanelTab] = useState(st.pt || "overview");
+  const prevTab = useRef("overview"); // the tab the panel's 3D view was opened from, so its Back returns there
+  const setTab = (t: string) => { if (t === "3d" && panelTab !== "3d") prevTab.current = panelTab; setPanelTab(t); setSt((c) => ({ ...c, pt: t === "overview" ? "" : t })); };
   const [pg, setPg] = useState({ k: "", p: 0 }); // desktop list page, reset whenever the tab, filters or search change
   const calloutRef = useRef("");
   useEffect(() => { calloutRef.current = callout; });
@@ -211,7 +213,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     
     touchRecent(uid, id, false);
     setSt((c) => {
-      const next = { ...c, sel: id };
+      const next = { ...c, sel: id, pt: "" };
       if (row && !inSeg(row, c.seg)) { next.seg = statusKey(row.status) === "completed" ? "completed" : "active"; next.op = ""; next.ctr = ""; next.q = ""; }
       else if (row && ((c.op && row.operator !== c.op) || (c.ctr && row.contractor !== c.ctr && row.rig !== c.ctr) || !matches(row, c.q))) { next.op = ""; next.ctr = ""; next.q = ""; }
       return next;
@@ -762,7 +764,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
     {panelRow && <aside className="wh-right" aria-label={`${panelRow.name} well page`}>
       <button type="button" className="wh-handle wh-handle-r" aria-label="Resize well panel (drag, or double-click to reset)"
         title="Drag to widen the panel · double-click to reset" {...right.handle}><i /></button>
-      <WellView panel={{ id: panelRow.id, tab: panelTab, onTab: setPanelTab, onClose: () => setCallout(""), onFull: () => openWell(panelRow.id, panelTab) }} />
+      <WellView panel={{ id: panelRow.id, tab: panelTab, onTab: setTab, onBack3d: () => setTab(prevTab.current || "overview"), onClose: () => setCallout(""), onFull: () => openWell(panelRow.id, panelTab) }} />
     </aside>}
     {psOpen && searchPage}
     <section ref={sheetRef} className={`wh-sheet${dragging2 ? " drag" : ""}`} aria-label="Search and filters" data-snap={snap}

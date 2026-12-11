@@ -1,5 +1,5 @@
 // User Access mini app (super admins only): invite users, choose their type and mini apps, edit them, and disable them.
-// Source of truth: Firestore users/{Firebase Auth uid} = { email, firstName, lastName, type, miniApps, photo, invite, disabled, createdAt, createdBy, updatedAt, updatedBy }.
+// Source of truth: Firestore users/{Firebase Auth uid} = { email, firstName, lastName, type, miniApps, photo, invite, disabled, wellsPricing (Wells Inventory prices, off by default), createdAt, createdBy, updatedAt, updatedBy }.
 // Browsers never touch Firestore. Passwords are never read, stored, logged or returned.
 // A super admin sets names, email and access. The password and the profile photo belong to the person alone.
 import { randomBytes, randomUUID } from "node:crypto";
@@ -160,6 +160,18 @@ export const setUserDisabled = onCall(callable, async (request) => {
   }
   if (disabled) await getAuth().revokeRefreshTokens(uid);
   return { success: true, disabled };
+});
+
+/** User Access → Wells options: show list prices next to quantities on the Wells Inventory tab for one person. Off unless set (the field
+ *  only ever gets added to the user record; nothing is deleted). Read back by getAccess as showPricing. */
+export const setWellsPricing = onCall(callable, async (request) => {
+  const actor = await requireSuperAdmin(request);
+  const uid = text(request.data?.uid, "user", 128);
+  if (typeof request.data?.on !== "boolean") throw new HttpsError("invalid-argument", "Choose whether to show pricing.");
+  const ref = users().doc(uid);
+  if (!(await ref.get()).exists) throw notFound();
+  await ref.update({ wellsPricing: request.data.on, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.email });
+  return { ok: true };
 });
 
 /** Emails a fresh invite (a new one-time link to choose a password) to an existing user. */

@@ -99,7 +99,7 @@ export const restoreContactInquiry = onCall(callable, async (request) => {
  * type is null and profile is null without access. */
 export const getAccess = onCall(callable, async (request) => {
   const access = await resolveAccess(request);
-  return { type: access?.type ?? null, miniApps: access?.miniApps ?? [], profile: access?.profile ?? null };
+  return { type: access?.type ?? null, miniApps: access?.miniApps ?? [], profile: access?.profile ?? null, showPricing: access?.showPricing === true };
 });
 
 export * from "./profile-functions.js";

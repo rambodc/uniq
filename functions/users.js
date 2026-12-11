@@ -59,6 +59,7 @@ export function userView(uid, data, lastSignInAt) {
     type: data.type,
     miniApps: data.miniApps,
     disabled: data.disabled === true,
+    wellsPricing: data.wellsPricing === true,
     createdAt: data.createdAt?.toDate?.().toISOString() ?? null,
     updatedAt: data.updatedAt?.toDate?.().toISOString() ?? null,
     createdBy: data.createdBy,

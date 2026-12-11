@@ -87,7 +87,11 @@ export function Donut({ parts }: { parts: [number, string][] }) {
 export function DaysDepthChart({ model }: { model: OverviewModel }) {
   const box = useRef<HTMLDivElement>(null); const [w, setW] = useState(0);
   useLayoutEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => setW(Math.round(el.clientWidth))); ro.observe(el); setW(Math.round(el.clientWidth)); return () => ro.disconnect(); }, []);
-  const reps = model.reports.filter((r) => r.day && r.md != null);
+  // Depth on a day = the deepest measured depth the well has reached up to that day (per leg), never less than before: a later
+  // report that shows a shallower number (bit depth while tripping, a typo) holds the previous maximum. Real report depths only.
+  const runMax = (list: Report[]) => { let hi = -Infinity; return list.filter((r) => r.day && r.md != null).sort((a, b) => (a.n ?? 0) - (b.n ?? 0) || String(a.day).localeCompare(String(b.day))).map((r) => { hi = Math.max(hi, r.md as number); return { ...r, md: hi }; }); };
+  const legPts = model.legs.map((leg) => ({ leg, own: runMax(leg.reports) }));
+  const reps = legPts.flatMap((x) => x.own).sort((a, b) => String(a.day).localeCompare(String(b.day)));
   const first = reps.length ? (reps[0].day as string) : null;
   const spud = model.spudDay && first && model.spudDay <= first ? model.spudDay : first;
   const dayNo = (iso: string) => Math.round((dayMs(iso) - dayMs(spud as string)) / 864e5);
@@ -103,7 +107,7 @@ export function DaysDepthChart({ model }: { model: OverviewModel }) {
   const dStep = [1, 2, 5, 10, 20, 50].find((s) => lastDay / s <= (narrow ? 7 : 14)) || 50;
   const dTicks: number[] = []; for (let d = 0; d <= lastDay; d += dStep) dTicks.push(d);
   const shoes = model.casing.filter((c) => c.setAt > 0 && c.setAt <= maxMd);
-  const end = reps[reps.length - 1];
+  const end = reps.reduce((a, r) => ((r.md as number) >= (a.md as number) ? r : a), reps[0]);
   return <div ref={box} className="wo-dd">
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Days since spud against measured depth, ${reps.length} daily reports, deepest ${fmt(Math.max(...reps.map((r) => r.md as number)))} m`}>
       {mTicks.map((m) => <g key={`m${m}`}><line x1={p.l} x2={W - p.r} y1={Y(m)} y2={Y(m)} className="wo-gridline" /><text x={p.l - 8} y={Y(m) + 4} textAnchor="end">{fmt(m)}</text></g>)}
@@ -111,13 +115,13 @@ export function DaysDepthChart({ model }: { model: OverviewModel }) {
       <text x={p.l} y={11} className="wo-ax">Days since spud →</text><text x={W - p.r} y={11} textAnchor="end" className="wo-ax">Measured depth (m) ↓</text>
       {shoes.map((c, i) => <g key={`c${i}`}><line x1={p.l} x2={W - p.r} y1={Y(c.setAt)} y2={Y(c.setAt)} stroke="#a78bfa" strokeWidth="1.2" strokeDasharray="5 4" opacity=".85" />
         {!narrow && <text x={W - p.r - 4} y={Y(c.setAt) - 4} textAnchor="end" style={{ fill: "#a78bfa" }}>{c.od ? `${fmt(c.od, 1)} mm ` : ""}casing @ {fmt(c.setAt)} m</text>}</g>)}
-      {model.legs.map((leg) => {
-        const own = leg.reports.filter((r) => r.day && r.md != null); if (!own.length) return null;
+      {legPts.map(({ leg, own }) => {
+        if (!own.length) return null;
         const pts = own.map((r) => `${X(dayNo(r.day as string))} ${Y(r.md as number)}`);
         return <g key={leg.index}>
           {leg.index === 0 && <path d={`M${X(0)} ${Y(0)} L${pts[0]}`} fill="none" stroke={leg.color} strokeWidth="2" strokeDasharray="3 4" />}
           <path d={`M${pts.join(" L")}`} fill="none" stroke={leg.color} strokeWidth="3" strokeLinejoin="round" />
-          {own.map((r) => <circle key={r.id} cx={X(dayNo(r.day as string))} cy={Y(r.md as number)} r="4" className="wo-dot" stroke={colorOfReport(r, model.legs)} strokeWidth="2.5"><title>{`Day ${dayNo(r.day as string)} · ${axisDay(r.day as string)} · ${fmt(r.md as number)} m MD`}</title></circle>)}
+          {own.map((r) => <circle key={r.id} cx={X(dayNo(r.day as string))} cy={Y(r.md as number)} r="4" className="wo-dot" stroke={colorOfReport(r, model.legs)} strokeWidth="2.5"><title>{`Day ${dayNo(r.day as string)} · ${axisDay(r.day as string)} · deepest so far ${fmt(r.md as number)} m MD`}</title></circle>)}
         </g>;
       })}
       <circle cx={X(0)} cy={Y(0)} r="4" fill="#f5b942" stroke="none"><title>Spud</title></circle>
