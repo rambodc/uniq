@@ -1,6 +1,6 @@
 # Wells (`wells`)
 
-Assigned staff and super admins. Routes under `/wells`, guarded by `RequireMiniApp app="wells"`. No prices or dollar figures anywhere: the box drops every price, cost, invoice and tax field before it writes, and the screens have no money helper (a functions test checks this).
+Assigned staff and super admins. Routes under `/wells`, guarded by `RequireMiniApp app="wells"` and then the photo check gate (`PhotoGate`, below). No prices or dollar figures anywhere: the box drops every price, cost, invoice and tax field before it writes, and the screens have no money helper (a functions test checks this).
 
 ## Screens
 
@@ -31,9 +31,24 @@ Tabs, in order: Overview, Reports, AER, Nearby, Products, Inventory, Safety, Not
 
 Full detail loads on first open: if `wellsApp/main/wells/{wellId}` does not exist, the page calls `requestWellDetail`, watches `wellsApp/main/requests/{wellId}`, and reloads when the box marks it done (about a minute). The box also preloads wells in bulk (`/workspace/inventory-bot/sync/wells/wells_bulk.mjs`: newest wells first, then a daily pass over active wells and wells whose source changed), so most recent wells open instantly. Each preloaded well doc carries `lastSyncedAt` and `sourceHash`.
 
+## Photo check
+
+Wells opens only after a photo check (generic per-mini-app feature: `MINI_APP_FEATURES.wells.photoCheck` in `functions/miniApps.js`; only Wells has it). `src/App.tsx` wraps the Wells routes in `<PhotoGate app="wells">` (`src/photocheck/PhotoGate.tsx`).
+
+- **Due or not:** `photoCheckStatus({ app, opening: true })`. Frequency is per person and per mini app, set by super admins in User Access: Every time, Every 15 min, Once a day (default; valid until the next midnight America/Edmonton), Never. "Every time" asks on every open, and the server pass lasts 30 minutes. "Every 15 min" is extended by a heartbeat (`touch`, every 4 minutes) while Wells stays open and expires 15 minutes after the last one. A Never person or a still-valid pass opens straight away (a `sessionStorage` hint lets the first frame render Wells; the server answer follows).
+- **First time:** a consent page; `photoCheckConsent` records `consentAt` and `consentVersion`.
+- **Capture:** the on-device MediaPipe Face Detector (`@mediapipe/tasks-vision`, `src/photocheck/faceCapture.ts`), lazy-loaded only when a check is due. The WASM is copied from `node_modules` to `public/mediapipe/wasm/` at build time (`vite.config.ts`, git-ignored); the model `public/mediapipe/blaze_face_short_range.tflite` is committed. No third-party CDN. An oval guide; the ring fills while exactly one face is centred, the right size and steady for 0.5 s, then the photo is taken. Hints: center, closer, farther, hold steady, no face, more than one face, camera covered. The shutter button is a manual backup (and the only way if the detector cannot load). Then the flash, the verify ticks, and the unlock animation into Wells.
+- **Location:** GPS when the browser allows it; otherwise the server logs the approximate area of the request IP (`x-forwarded-for`, looked up with the free anonymous tier of ipapi.is, 3 s timeout; nothing is stored when the lookup fails).
+- **No camera / camera blocked:** a block page with Try again. On a computer, "Use my phone": `photoCheckQrStart` makes a single-use code (24 random bytes, stored only as its SHA-256, 5 minutes, bound to the signed-in uid). The QR opens `/wells/phone-check/<code>` on the phone; the phone must be signed in as the same person (`photoCheckQrClaim`), takes the photo, and `photoCheckSubmit` marks the code done. The computer polls `getPhotoCheckQr` and unlocks by itself.
+- **Server enforcement:** `photoCheckSubmit` (and `setPhotoCheckFrequency`) are the only writers of the pass doc. `firestore.rules` `canOpenWells()` = `canReadWells()` plus `photoCheckPassed("wellsApp")` (pass doc exists and `never == true` or `validUntil > request.time`) on every `wellsApp` client read and on `users/{uid}/wellsRecent`. `requestWellDetail` uses `requireCheckedMiniApp` (`functions/photo-check-gate.js`), the same test. Skipping the UI gets nothing. Limits: the server cannot tell that the photo is a face (every check is logged with its photo); the pass is per person, so one check opens Wells on all of that person's devices.
+
+Photo check Firestore (all server-written, closed to browsers): `wellsApp/main/photoCheck/{uid}` (frequency, never, validUntil, consentAt, consentVersion, passedAt, lastLogId), `wellsApp/main/accessLog/{logId}` (one row per check; ids sort newest first), `wellsApp/main/photoQr/{sha256}`. Storage: `photoCheck/wells/{uid}/{logId}.jpg`, written only by the function, denied to browsers by `storage.rules`. Photos and log rows are deleted after 90 days by `photoCheckCleanup` (daily 03:40 Edmonton; also old QR codes), and by the bucket lifecycle rule in `storage.lifecycle.json` (applied best effort by `Production: Firebase Rules`). The access log pages are in User Access.
+
+Code: `src/photocheck/` (`PhotoGate.tsx`, `CameraStage.tsx`, `QrHandoff.tsx`, `PhoneCheck.tsx`, `faceCapture.ts`, `parts.tsx`, `photocheck.css`); `functions/photo-check.js` (pure helpers, tested in `functions/test/photo-check.test.js`), `functions/photo-check-functions.js` (callables and cleanup), `functions/photo-check-gate.js`.
+
 ## Firestore
 
-One top-level collection, `wellsApp`. Browsers read (rules: `canReadWells`) and never write. Readable paths only:
+One top-level collection, `wellsApp`. Browsers read (rules: `canOpenWells`, which needs a valid photo check) and never write. Readable paths only:
 
 - `wellsApp/main/meta/index` — `version`, `builtAt`, `lastDailyAt`, `count`, `pages`, `counts`, `bounds` [{first, last}] per page
 - `wellsApp/main/wells/{wellId}/aer/data` — the well's AER doc, written by the box's monthly `inventory-bot/sync/aer/well_aer.mjs` from BigQuery `aer.*` and `wells.*` only (no Inventory Bot data). Every well matched to AER gets one: `match` is `uwi`, `licence`, or `land` (the one licence on the well's legal land, same province, only when that is unambiguous); wells AER knows with no production or injection since 2022 carry `noProduction: true` and no `prod`. A well that loses its data gets `{hasData:false}`. Fields: `hasData`, `noProduction`, `prov`, `licence`, `match`, `uwis`, `m0` + `prod{oil,gas,water,hrs}` monthly arrays, `tot`, `lic`, `well`, `inj`, `legs` (per-UWI, with `series` when more than one UWI produces), `frac`, `casing`, `spud`, `hash`, `builtAt`. Run status is in `wellsApp/main/meta/aerWells` (not readable by the browser).
@@ -42,11 +57,11 @@ One top-level collection, `wellsApp`. Browsers read (rules: `canReadWells`) and 
 - Wells not migrated yet (no `layout`) still use the old subcollections `reports` (+ `reports/{id}/inventory`), `products`, `inventory`, `safety`, `notes`, `tracking`, `documents`; `data.ts` falls back to them automatically. An on-demand refresh (`requests`) writes the one-doc layout too (`detail.mjs` via `onedoc_write.mjs`, the same encoder as the bulk load): it checks the encoding round-trips losslessly, writes, reads it back, and only then removes that well's old subcollections.
 - `wellsApp/main/requests/{wellId}` — `status` pending | working | done | error, written by `requestWellDetail` and the box
 
-The old `wellsApp/main/olderWells/**` and `meta/olderWells` copy (it carried prices) is denied to browsers and no screen reads it.
+The old `wellsApp/main/olderWells/**` and `meta/olderWells` copy (it carried prices) is denied to browsers and no screen reads it. So are `photoCheck`, `accessLog` and `photoQr`.
 
 ## Callables
 
-- `requestWellDetail({ wellId })` — `requireMiniApp("wells")`; checks the well is in the list (via `meta/index.bounds`), then sets `requests/{wellId}` to pending unless a request is already pending/working or finished in the last 10 minutes.
+- `requestWellDetail({ wellId })` — `requireCheckedMiniApp("wells")` (mini app plus a valid photo check); checks the well is in the list (via `meta/index.bounds`), then sets `requests/{wellId}` to pending unless a request is already pending/working or finished in the last 10 minutes.
 
 ## Box side (not in this repo)
 

@@ -4,6 +4,7 @@ import { listUsers, messageOf, type UserRecord } from "../core/api";
 import { previewUsers } from "../auth/preview";
 import UserList from "./UserList";
 import UserFormPage from "./UserForm";
+import { AccessLogEntry, AccessLogList } from "./AccessLog";
 import Toasts, { type Toast, type ToastTone } from "./Toasts";
 import "./users.css";
 
@@ -39,6 +40,8 @@ export default function UsersApp() {
       <Route index element={<UserList {...shared} />} />
       <Route path="new" element={<UserFormPage {...shared} />} />
       <Route path=":uid/edit" element={<UserFormPage {...shared} />} />
+      <Route path="access-log" element={<AccessLogList />} />
+      <Route path="access-log/:app/:id" element={<AccessLogEntry />} />
       <Route path="*" element={<Navigate to="/users" replace />} />
     </Routes>
     <Toasts items={toasts} dismiss={dismiss} />

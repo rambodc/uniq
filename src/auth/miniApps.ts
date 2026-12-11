@@ -3,13 +3,13 @@
 import type { ComponentType } from "react";
 import { CircleUserRound, DatabaseZap, Hammer, Inbox, Orbit, PackageSearch, ShieldCheck, type LucideProps } from "lucide-react";
 import WellIcon from "./WellIcon";
-import { ASSIGNABLE_MINI_APP_IDS, MINI_APPS as REGISTRY, STAFF, SUPER_ADMIN, USER_TYPES } from "../../functions/miniApps.js";
+import { ASSIGNABLE_MINI_APP_IDS, MINI_APPS as REGISTRY, PHOTO_CHECK_APP_IDS, STAFF, SUPER_ADMIN, USER_TYPES } from "../../functions/miniApps.js";
 
 export type MiniApp = (typeof REGISTRY)[number];
 export type MiniAppId = MiniApp["id"];
 export type UserType = (typeof USER_TYPES)[number];
 export const MINI_APPS: readonly MiniApp[] = REGISTRY;
-export { ASSIGNABLE_MINI_APP_IDS, STAFF, SUPER_ADMIN, USER_TYPES };
+export { ASSIGNABLE_MINI_APP_IDS, PHOTO_CHECK_APP_IDS, STAFF, SUPER_ADMIN, USER_TYPES };
 
 /** One component per icon name used in the registry; the compiler rejects a registry icon that is missing here. */
 export type AppIconType = ComponentType<LucideProps> & { colorful?: boolean };

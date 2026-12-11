@@ -2,7 +2,7 @@ name: "Production: Firebase Rules"
 on:
   push:
     branches: [production]
-    paths: ["firestore.rules", "storage.rules", "storage.cors.json", "firestore.indexes.json", "tests/rules.test.mjs", "firebase.json", "package.json", "package-lock.json", ".github/workflows/firebase-rules-merge.yml"]
+    paths: ["firestore.rules", "storage.rules", "storage.cors.json", "storage.lifecycle.json", "firestore.indexes.json", "tests/rules.test.mjs", "firebase.json", "package.json", "package-lock.json", ".github/workflows/firebase-rules-merge.yml"]
   workflow_dispatch:
 concurrency: { group: rules-production, cancel-in-progress: false }
 jobs:
@@ -32,3 +32,22 @@ jobs:
           FIREBASE_CONFIG: '{"projectId":"uniqenergy-de71c","storageBucket":"uniqenergy-de71c.firebasestorage.app"}'
         run: firebase emulators:exec --only firestore,storage "node --test tests/rules.test.mjs && npm test --prefix functions"
       - run: firebase deploy --only firestore:rules,firestore:indexes,storage --project uniqenergy-de71c --non-interactive --force --message "CI rules deploy"
+      # Photo check photos (photoCheck/) are deleted by the bucket after 90 days. The daily photoCheckCleanup function does the same,
+      # so this step is best effort: it merges storage.lifecycle.json into the bucket's lifecycle and keeps any other rules.
+      - name: Photo check photos expire after 90 days (bucket lifecycle, best effort)
+        continue-on-error: true
+        run: |
+          bucket=gs://uniqenergy-de71c.firebasestorage.app
+          gcloud storage buckets describe "$bucket" --format="json(lifecycle_config)" > lifecycle-now.json
+          python3 - <<'PY'
+          import json
+          now = json.load(open("lifecycle-now.json")) or {}
+          rules = (now.get("lifecycle_config") or now.get("lifecycle") or {}).get("rule", [])
+          ours = json.load(open("storage.lifecycle.json"))["rule"]
+          prefixes = {tuple(r["condition"].get("matchesPrefix", [])) for r in ours}
+          keep = [r for r in rules if tuple((r.get("condition") or {}).get("matchesPrefix", [])) not in prefixes]
+          json.dump({"rule": keep + ours}, open("lifecycle-next.json", "w"))
+          print(f"Keeping {len(keep)} existing rule(s), setting {len(ours)} photo check rule(s).")
+          PY
+          gcloud storage buckets update "$bucket" --lifecycle-file=lifecycle-next.json
+          gcloud storage buckets describe "$bucket" --format="json(lifecycle_config)"

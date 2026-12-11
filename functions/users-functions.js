@@ -10,6 +10,7 @@ import { db, callable, resendApiKey, requireSuperAdmin, text } from "./core.js";
 import { fetchDeliveryStatus, sendInviteEmail, SIGN_IN_URL } from "./mailer.js";
 import { deliverInvite, deliveryUpdate, needsDeliveryCheck } from "./invite.js";
 import { fullName } from "./profile.js";
+import { photoCheckSettings } from "./photo-check-functions.js";
 import { assertActiveSuperAdminRemains, assertSelfChangeIsSafe, notYourself, userView, validateUserFields } from "./users.js";
 
 const users = () => db.collection("users");
@@ -81,7 +82,8 @@ export const listUsers = onCall(withEmail, async (request) => {
   const snapshot = await users().limit(500).get();
   const signedIn = await lastSignIns(snapshot.docs.map((doc) => doc.id));
   const fresh = await refreshDeliveries(snapshot.docs);
-  const list = snapshot.docs.map((doc) => ({ ...userView(doc.id, { ...doc.data(), invite: fresh.get(doc.id) ?? doc.data().invite }, signedIn.get(doc.id)), you: doc.id === actor.uid })).sort((a, b) => a.email.localeCompare(b.email));
+  const checks = await photoCheckSettings();
+  const list = snapshot.docs.map((doc) => ({ ...userView(doc.id, { ...doc.data(), invite: fresh.get(doc.id) ?? doc.data().invite }, signedIn.get(doc.id)), photoCheck: checks[doc.id] || {}, you: doc.id === actor.uid })).sort((a, b) => a.email.localeCompare(b.email));
   return { users: list };
 });
 

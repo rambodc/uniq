@@ -15,7 +15,8 @@ async function invoke<TRequest, TResponse>(name: string, data?: TRequest) {
 
 export function messageOf(error: unknown, fallback: string) {
   const code = typeof error === "object" && error && "code" in error ? String((error as { code: unknown }).code) : "";
-  const message = error instanceof Error ? error.message : "";
+  // firebase/functions 12 appends the HTTP status (" [400]") to callable error messages; people should not see it.
+  const message = error instanceof Error ? error.message.replace(/\s*\[\d{3}\]$/, "") : "";
   if (!message || code.endsWith("internal")) return fallback;
   return message;
 }
@@ -51,7 +52,7 @@ export async function getAccessWithRetry(delays: number[] = [800, 2000, 4000]): 
 export type InviteStatus = "sent" | "delivered" | "delayed" | "bounced" | "complained" | "failed";
 export type UserInvite = { status: InviteStatus; at: string | null; by: string; error: string | null; checkedAt: string | null };
 export type InviteResult = { sent: true; id: string } | { sent: false; reason: string };
-export type UserRecord = { uid: string; firstName: string; lastName: string; photo: string | null; email: string; type: UserType; miniApps: MiniAppId[]; disabled: boolean; createdAt: string | null; updatedAt: string | null; createdBy: string; invite: UserInvite | null; lastSignInAt: string | null; you: boolean };
+export type UserRecord = { uid: string; firstName: string; lastName: string; photo: string | null; email: string; type: UserType; miniApps: MiniAppId[]; photoCheck?: Partial<Record<MiniAppId, UserPhotoCheck>>; disabled: boolean; createdAt: string | null; updatedAt: string | null; createdBy: string; invite: UserInvite | null; lastSignInAt: string | null; you: boolean };
 export type UserInput = { firstName: string; lastName: string; email: string; type: UserType; miniApps: MiniAppId[] };
 export const listUsers = () => invoke<undefined, { users: UserRecord[] }>("listUsers");
 export const createUser = (data: UserInput) => invoke<typeof data, { uid: string; email: string; invite: InviteResult }>("createUser", data);
@@ -156,3 +157,20 @@ export const aerArchiveChat = (chatId: string, archived: boolean) => invoke("aer
 export const aerVoiceToken = () => invoke<undefined, { token: string; expiresAt: number | null }>("aerVoiceToken");
 export type AerVoiceItem = { role: "user" | "assistant"; text: string };
 export const aerVoiceNote = (data: { chatId?: string; items: AerVoiceItem[] }) => invoke<typeof data, { chatId: string | null }>("aerVoiceNote", data);
+
+// Photo check (src/photocheck/, functions/photo-check-functions.js).
+export type PhotoCheckFrequency = "always" | "15m" | "daily" | "never";
+export type PhotoCheckStatus = { due: boolean; consented: boolean; frequency: PhotoCheckFrequency; validUntil: string | null };
+export type PhotoCheckGeo = { lat: number; lon: number; accuracy: number } | null;
+export type UserPhotoCheck = { frequency: PhotoCheckFrequency; consentAt: string | null; lastCheckAt: string | null };
+export type DeviceInfo = { kind: string; browser: string; os: string; mobile: boolean };
+export type AccessLogRow = { id: string; app: MiniAppId; uid: string; name: string; email: string; at: string | null; expiresAt: string | null; thumb: string | null; locSource: "gps" | "ip"; geo: { lat: number; lon: number; accuracyM: number } | null; ipArea: { label: string; lat: number | null; lon: number | null } | null; ip: string; device: DeviceInfo | null; viaQr: boolean; frequency: PhotoCheckFrequency | null };
+export const photoCheckStatus = (data: { app: MiniAppId; opening?: boolean; touch?: boolean }) => invoke<typeof data, PhotoCheckStatus>("photoCheckStatus", data);
+export const photoCheckConsent = (app: MiniAppId) => invoke<{ app: MiniAppId }, { ok: true }>("photoCheckConsent", { app });
+export const photoCheckSubmit = (data: { app: MiniAppId; photo: string; thumb: string; geo: PhotoCheckGeo; qrToken?: string }) => invoke<typeof data, { ok: true; validUntil: string | null; place: string | null }>("photoCheckSubmit", data);
+export const photoCheckQrStart = (app: MiniAppId) => invoke<{ app: MiniAppId }, { token: string; expiresAt: string }>("photoCheckQrStart", { app });
+export const photoCheckQrClaim = (app: MiniAppId, token: string) => invoke<{ app: MiniAppId; token: string }, { computer: string; expiresAt: string | null }>("photoCheckQrClaim", { app, token });
+export const getPhotoCheckQr = (app: MiniAppId, token: string) => invoke<{ app: MiniAppId; token: string }, { status: "waiting" | "linked" | "done" | "expired" }>("getPhotoCheckQr", { app, token });
+export const setPhotoCheckFrequency = (data: { uid: string; app: MiniAppId; frequency: PhotoCheckFrequency }) => invoke<typeof data, { ok: true }>("setPhotoCheckFrequency", data);
+export const listAccessLog = () => invoke<undefined, { rows: AccessLogRow[] }>("listAccessLog");
+export const getAccessEntry = (app: MiniAppId, id: string) => invoke<{ app: MiniAppId; id: string }, { entry: AccessLogRow; photo: string | null; consentAt: string | null }>("getAccessEntry", { app, id });

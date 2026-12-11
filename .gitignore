@@ -51,3 +51,4 @@ uniqenergy-firestore-export-*.json
 uniqenergy-firestore-export-*.json.tmp
 .lighthouse-*.json
 public/aer-insights-preview.json
+public/mediapipe/wasm/

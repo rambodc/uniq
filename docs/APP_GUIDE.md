@@ -66,7 +66,7 @@ Warehouse tickets, rig inventory, and related tools. Document shapes and collect
 
 ### Wells — `/wells` — assigned staff and super admins
 
-Completed wells copied from the mud man app. Client read of `wellsApp` is allowed for people who can open this mini app. Browsers cannot write it.
+Completed wells copied from the mud man app. Client read of `wellsApp` is allowed for people who can open this mini app **and have a valid photo check pass** (`wellsApp/main/photoCheck/{uid}`, server-written; see `docs/mini-apps/wells.md`, Photo check). Browsers cannot write it. Photo check is a generic per-mini-app feature (`MINI_APP_FEATURES` in `functions/miniApps.js`): a mini app that turns it on gets the gate, the pass doc in its own collection, a rule check, and `requireCheckedMiniApp` for its callables. The face detector's WASM and model are self-hosted under `/mediapipe/`; the IP area lookup uses the free anonymous tier of ipapi.is.
 
 ### UniqGroup Logo — `/uniqgroup-logo` — assigned staff and super admins
 
@@ -131,7 +131,7 @@ Email goes out through Resend (`functions/mailer.js`). The secret is `RESEND_API
 
 ## Deploy
 
-Production deploys happen only from the `production` branch, through GitHub Actions: `Production: Firebase Hosting` (`firebase-hosting-merge.yml`), `Production: Firebase Functions` (`firebase-functions-merge.yml`), and `Production: Firebase Rules` (`firebase-rules-merge.yml`). Pull requests run `PR: Firebase Hosting`, `PR: Firebase Functions`, and `PR: Firebase Rules`. Do not deploy from a local shell.
+Production deploys happen only from the `production` branch, through GitHub Actions: `Production: Firebase Hosting` (`firebase-hosting-merge.yml`), `Production: Firebase Functions` (`firebase-functions-merge.yml`), and `Production: Firebase Rules` (`firebase-rules-merge.yml`; it also merges `storage.lifecycle.json` into the bucket lifecycle, best effort). Pull requests run `PR: Firebase Hosting`, `PR: Firebase Functions`, and `PR: Firebase Rules`. Do not deploy from a local shell.
 
 Builder pull requests are the exception that merges themselves. All of these are required: base branch `production`, this repo (not a fork), not a draft, the label `builder-auto-deploy`, and a pull-request body line that is exactly `Builder-Auto-Deploy: yes`. The diff against `production` must not be empty, and the head commit must not already be in a merged pull request. `.github/workflows/builder-auto-deploy.yml` runs when a PR checks workflow completes, and as a backup when a pull request is opened, labeled, synchronized, or marked ready. It polls the current head until the other checks finish, for up to 20 minutes. It does not merge while the Cursor agent for that pull request still has an active run. When `CURSOR_API_KEY` is available to Actions, the workflow asks Cursor. When it is not, the head commit must be at least two minutes old and unchanged on a re-check. If the guards pass it squash-merges with `GITHUB_TOKEN`, `--match-head-commit`, and `--delete-branch`, then `workflow_dispatch`s the three production workflows. A failed check leaves the pull request open and posts a short comment. Builder agents do not merge, do not push to `production`, and do not read or change secrets or IAM. They fix failing checks and then stop.
 

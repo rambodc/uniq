@@ -1,7 +1,8 @@
 // Wells mini app callables. The browser reads wellsApp directly (firestore.rules); the only thing it asks for is a
 // well's full detail, which the box copies from the mud man app's read-only mirror within about a minute.
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { db, callable, requireMiniApp } from "./core.js";
+import { db, callable } from "./core.js";
+import { requireCheckedMiniApp } from "./photo-check-gate.js";
 import { wellId as validWellId } from "./aer.js";
 import { findWellRow, needsRequest } from "./wells.js";
 
@@ -9,7 +10,7 @@ const wellsRoot = () => db.collection("wellsApp").doc("main");
 
 /** Queues wellsApp/main/requests/{wellId} for the box (status "pending"). Returns the current request status. */
 export const requestWellDetail = onCall(callable, async (request) => {
-  const access = await requireMiniApp(request, "wells");
+  const access = await requireCheckedMiniApp(request, "wells");
   const id = validWellId(request.data?.wellId);
   if (!(await findWellRow(id, db))) throw new HttpsError("not-found", "That well is not in the list.");
   const ref = wellsRoot().collection("requests").doc(id);
