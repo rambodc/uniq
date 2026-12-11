@@ -111,7 +111,7 @@ function Gate({ app, children }: { app: MiniAppId; children: ReactNode }) {
         {view === "loading" && <div className="pc-loading" role="status"><span className="pc-dots" aria-hidden="true"><i /><i /><i /></span><span className="pc-sr">Checking access…</span></div>}
         {view === "error" && <div className="pc-error pc-rise" role="alert"><p className="pc-lede">{failure}</p><button type="button" className="pc-btn is-primary" onClick={() => { setView("loading"); setAttempt((n) => n + 1); }}><RefreshCw size={18} aria-hidden="true" />Try again</button></div>}
         {view === "consent" && <Consent appName={mini.name} frequency={status?.frequency ?? "daily"} onAgree={() => void agree()} busy={busy} failure={failure} />}
-        {view === "camera" && <CameraStage app={app} appName={mini.name} phase={phase} setPhase={setPhase} onPassed={onPassed} onCameraProblem={onCameraProblem} />}
+        {view === "camera" && <CameraStage app={app} appName={mini.name} phase={phase} setPhase={setPhase} onPassed={onPassed} onCameraProblem={onCameraProblem} onUsePhone={isPhoneLike() ? undefined : () => setView("qr")} />}
         {view === "denied" && <Denied appName={mini.name} reason={problem === "nocamera" ? "nocamera" : "denied"} onRetry={() => { setPhase("preview"); setCameraKey((k) => k + 1); setView("camera"); }} onUsePhone={isPhoneLike() ? undefined : () => setView("qr")} />}
         {view === "qr" && <QrHandoff app={app} onDone={onQrDone} />}
       </div>

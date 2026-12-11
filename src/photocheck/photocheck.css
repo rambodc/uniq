@@ -303,3 +303,7 @@
 .pc-face.is-bad{color:var(--users-danger,#c43e3a)}.pc-face.is-new{color:var(--portal-muted)}
 .pc-logrow.is-blocked{box-shadow:inset 3px 0 0 #c43e3a}
 .pc-faceref-thumb.is-big{width:180px;height:240px}
+.pc-face.is-unsure{color:var(--users-warn,#d99a0a)}
+.pc-logrow.is-unsure{box-shadow:inset 3px 0 0 #e5a50e}
+.pc-phone-btn{justify-self:start}
+@media(max-width:899px){.pc-phone-btn{justify-self:stretch}}

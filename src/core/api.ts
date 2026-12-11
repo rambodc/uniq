@@ -163,7 +163,7 @@ export type PhotoCheckFrequency = "always" | "15m" | "daily" | "never";
 export type PhotoCheckStatus = { due: boolean; consented: boolean; frequency: PhotoCheckFrequency; validUntil: string | null };
 export type PhotoCheckGeo = { lat: number; lon: number; accuracy: number } | null;
 export type UserPhotoCheck = { frequency: PhotoCheckFrequency; consentAt: string | null; lastCheckAt: string | null; face?: { enrolledAt: string | null; thumb: string | null } | null; lastMismatchAt?: string | null };
-export type FaceResult = { result: "enrolled" | "match" | "mismatch"; distance: number | null; threshold: number | null };
+export type FaceResult = { result: "enrolled" | "match" | "unsure" | "mismatch"; distance: number | null; threshold: number | null; unsureMax?: number };
 export type DeviceInfo = { kind: string; browser: string; os: string; mobile: boolean };
 export type AccessLogRow = { id: string; app: MiniAppId; uid: string; name: string; email: string; at: string | null; expiresAt: string | null; thumb: string | null; locSource: "gps" | "ip"; geo: { lat: number; lon: number; accuracyM: number } | null; ipArea: { label: string; lat: number | null; lon: number | null } | null; ip: string; device: DeviceInfo | null; viaQr: boolean; frequency: PhotoCheckFrequency | null; face: FaceResult | null };
 export const photoCheckStatus = (data: { app: MiniAppId; opening?: boolean; touch?: boolean }) => invoke<typeof data, PhotoCheckStatus>("photoCheckStatus", data);
