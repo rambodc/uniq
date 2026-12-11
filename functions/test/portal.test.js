@@ -3,7 +3,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { URL } from "node:url";
 import { resolveAccess, requireMiniApp, requireSuperAdmin } from "../core.js";
-import { INQUIRY_TYPES, publicInquiry, validateInquiry, visibleInquiries } from "../contact.js";
+import { INQUIRY_TYPES, publicInquiry, validateInquiry } from "../contact.js";
+import { decodeContactCursor, encodeContactCursor, matchesNeedle } from "../contact-list.js";
+import { contactRecipients, resolveContactRecipients } from "../notify.js";
 import { EMAIL_FROM, EMAIL_REPLY_TO, RESEND_ENDPOINT, WEBSITE_INQUIRY_NOTIFY, buildInquiryEmail, buildInviteEmail, inquiryNotifyRecipients, sendInquiryNotification, sendInviteEmail } from "../mailer.js";
 import { ASSIGNABLE_MINI_APP_IDS, EVERYONE_MINI_APP_IDS, MINI_APPS, MINI_APP_IDS, STAFF, SUPER_ADMIN, USER_TYPES, miniAppsFor } from "../miniApps.js";
 import { validateAvatar } from "../profile.js";
@@ -97,8 +99,11 @@ test("inbox search and archive views keep legacy details", () => {
   const active = publicInquiry("one", { inquiryType: "operations", name: "Field", email: "field@example.com", company: "Rig Co", message: "Need fluid support", archived: false, legacy: { linkedinUrl: "https://linkedin.com/in/field", areaOfInterest: "Engineering", status: "new" } });
   const archived = publicInquiry("two", { inquiryType: "careers", name: "Jane", email: "jane@example.com", message: "Career", archived: true });
   assert.equal(active.legacy.areaOfInterest, "Engineering");
-  assert.equal(visibleInquiries([active, archived], { archived: false, query: "rig" }).length, 1);
-  assert.equal(visibleInquiries([active, archived], { archived: true, query: "" })[0].id, "two");
+  assert.equal([active, archived].filter((item) => matchesNeedle(item, "rig")).length >= 1, true);
+  assert.equal(matchesNeedle(active, ""), true);
+  const cursor = encodeContactCursor("2026-01-01T00:00:00.000Z", "two");
+  assert.deepEqual(decodeContactCursor(cursor), { createdAt: "2026-01-01T00:00:00.000Z", id: "two" });
+  assert.equal(decodeContactCursor(null), null);
 });
 
 test("user access rules keep one active super admin and never assign User Access", () => {
@@ -194,7 +199,7 @@ test("public website enquiries notify both inboxes and other mail stays unchange
 
   const index = read("../index.js");
   assert.equal([...index.matchAll(/sendInquiryNotification\(/g)].length, 1);
-  assert.match(index, /to: contactNotifyEmail\.value\(\)/);
+  assert.match(index, /resolveContactRecipients\(opted\.docs\.map\(\(doc\) => doc\.data\(\)\), contactNotifyEmail\.value\(\)\)/);
   for (const file of ["../inventory-functions.js", "../users-functions.js", "../voice-functions.js", "../profile-functions.js", "../invite.js"]) {
     assert.doesNotMatch(read(file), /hrad@uniquem\.ca|WEBSITE_INQUIRY_NOTIFY|sendInquiryNotification/);
   }
@@ -213,9 +218,24 @@ test("every callable except the public inquiry and getAccess is guarded, and rem
       assert.match(body, guard, `${name} in ${file}`);
     }
   }
-  assert.deepEqual(names.sort(), ["archiveContactInquiry", "createUser", "getAccess", "getBuilderArtifact", "getBuilderConversation", "getMyPhoto", "inventoryBotGrokSort", "inventoryBotLinkAppWell", "inventoryBotMimBoard", "inventoryBotMoveTicket", "inventoryBotOpenAppWell", "inventoryBotOpenMimWell", "inventoryBotOpenXpressWell", "inventoryBotRecomputeXref", "inventoryBotRequestWellRefresh", "inventoryBotSaveCorrection", "inventoryBotUndoCorrection", "inventoryBotXpressBoard", "listBuilderConversations", "listContactInquiries", "listUsers", "notifyBuilderAdmin", "removeMyPhoto", "renameBuilderConversation", "restoreContactInquiry", "sendBuilderMessage", "sendUserInvite", "setMyPhoto", "setUserDisabled", "startBuilderConversation", "submitContactInquiry", "updateUser", "watchBuilderRun"]);
+  assert.deepEqual(names.sort(), ["archiveContactInquiry", "createUser", "getAccess", "getBuilderArtifact", "getBuilderConversation", "getContactInquiry", "getMyPhoto", "inventoryBotGrokSort", "inventoryBotLinkAppWell", "inventoryBotMimBoard", "inventoryBotMoveTicket", "inventoryBotOpenAppWell", "inventoryBotOpenMimWell", "inventoryBotOpenXpressWell", "inventoryBotRecomputeXref", "inventoryBotRequestWellRefresh", "inventoryBotSaveCorrection", "inventoryBotUndoCorrection", "inventoryBotXpressBoard", "listBuilderConversations", "listContactInquiries", "listUsers", "notifyBuilderAdmin", "removeMyPhoto", "renameBuilderConversation", "restoreContactInquiry", "searchContactInquiries", "sendBuilderMessage", "sendUserInvite", "setMyPhoto", "setUserDisabled", "startBuilderConversation", "submitContactInquiry", "updateUser", "watchBuilderRun"]);
   const tree = readdirSync(new URL("..", import.meta.url));
   assert.equal(tree.includes("apps"), false);
   const bundle = names.join("\n") + read("../index.js");
   for (const gone of ["requestLoginCode", "verifyLoginCode", "fluidlab", "invoiceQb", "uex", "lsd", "openai", "nodemailer"]) assert.equal(bundle.toLowerCase().includes(gone.toLowerCase()), false, gone);
+});
+
+test("contact emails go to opted-in users who can open Contact Form, else the fallback", () => {
+  const base = { firstName: "A", lastName: "B", disabled: false };
+  const records = [
+    { ...base, email: "admin@x.ca", type: "super_admin", miniApps: [], notifications: { contactEmail: true } },
+    { ...base, email: "staff@x.ca", type: "staff", miniApps: ["contact"], notifications: { contactEmail: true } },
+    { ...base, email: "nocontact@x.ca", type: "staff", miniApps: ["wells"], notifications: { contactEmail: true } },
+    { ...base, email: "off@x.ca", type: "staff", miniApps: ["contact"], notifications: { contactEmail: false } },
+    { ...base, email: "gone@x.ca", type: "staff", miniApps: ["contact"], disabled: true, notifications: { contactEmail: true } },
+    { ...base, email: "old@x.ca", type: "staff", miniApps: ["contact"] },
+  ];
+  assert.deepEqual(contactRecipients(records), ["admin@x.ca", "staff@x.ca"]);
+  assert.equal(resolveContactRecipients([], "a@x.ca,b@x.ca"), "a@x.ca,b@x.ca");
+  assert.deepEqual(resolveContactRecipients(records, "a@x.ca"), ["admin@x.ca", "staff@x.ca"]);
 });

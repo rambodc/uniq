@@ -1,11 +1,11 @@
 import type { Map as MlMap } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Calendar, ChevronRight, Globe, ScanFace, MapPin, Monitor, RefreshCw, Search, ShieldCheck, Smartphone, Trash2, TriangleAlert, User } from "lucide-react";
+import { Globe, ScanFace, MapPin, ShieldCheck, Trash2, TriangleAlert, User } from "lucide-react";
 import { loadMaplibre } from "../core/maplibre";
 import { PageShell } from "../auth/Shell";
 import { ICONS, miniAppById, type MiniAppId } from "../auth/miniApps";
-import { getAccessEntry, listAccessLog, messageOf, type AccessLogRow } from "../core/api";
+import { getAccessEntry, messageOf, type AccessLogRow } from "../core/api";
 import { FREQUENCY_TEXT } from "../photocheck/parts";
 import "./users.css";
 import "../photocheck/photocheck.css";
@@ -15,65 +15,17 @@ const STREET = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Stree
 const TZ = "America/Edmonton";
 const fmt = (iso: string | null, opts: Intl.DateTimeFormatOptions) => (iso ? new Date(iso).toLocaleString("en-CA", { timeZone: TZ, ...opts }) : "");
 const when = (iso: string | null) => fmt(iso, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-const dayOf = (iso: string | null) => { const d = fmt(iso, { year: "numeric", month: "2-digit", day: "2-digit" }); const today = fmt(new Date().toISOString(), { year: "numeric", month: "2-digit", day: "2-digit" }); const y = fmt(new Date(Date.now() - 86_400_000).toISOString(), { year: "numeric", month: "2-digit", day: "2-digit" }); return d === today ? "Today" : d === y ? "Yesterday" : fmt(iso, { weekday: "long", month: "short", day: "numeric", year: "numeric" }); };
 const placeText = (e: AccessLogRow) => (e.locSource === "gps" && e.geo ? `${e.geo.lat.toFixed(4)}, ${e.geo.lon.toFixed(4)}` : e.ipArea?.label || "Unknown area");
-const deviceText = (e: AccessLogRow) => [e.device?.kind, e.device?.browser].filter(Boolean).join(" · ") || "Unknown device";
 
 function AppChip({ app }: { app: MiniAppId }) {
   const mini = miniAppById(app); const I = ICONS[mini.icon];
   return <span className="pc-appchip" style={{ "--accent": mini.accent } as CSSProperties}><I size={14} aria-hidden="true" />{mini.name}</span>;
 }
-const DeviceIcon = ({ e }: { e: AccessLogRow }) => (e.device?.mobile ? <Smartphone size={14} aria-hidden="true" /> : <Monitor size={14} aria-hidden="true" />);
 const Place = ({ e }: { e: AccessLogRow }) => <span className={`pc-place${e.locSource === "ip" ? " is-ip" : ""}`}>{e.locSource === "ip" ? <Globe size={14} aria-hidden="true" /> : <MapPin size={14} aria-hidden="true" />}{placeText(e)}{e.locSource === "ip" && <em>IP area</em>}</span>;
 const blocked = (e: AccessLogRow) => e.face?.result === "mismatch";
 const FACE_TEXT = { match: "Face matched", enrolled: "Reference enrolled", unsure: "Unsure match", mismatch: "Face doesn't match" } as const;
 const unsure = (e: AccessLogRow) => e.face?.result === "unsure";
 const FaceTag = ({ e }: { e: AccessLogRow }) => (e.face ? <span className={`pc-face${blocked(e) ? " is-bad" : unsure(e) ? " is-unsure" : e.face.result === "enrolled" ? " is-new" : ""}`}>{blocked(e) || unsure(e) ? <TriangleAlert size={14} aria-hidden="true" /> : <ScanFace size={14} aria-hidden="true" />}{FACE_TEXT[e.face.result]}</span> : null);
-const Thumb = ({ e }: { e: AccessLogRow }) => (e.thumb ? <img className="pc-thumb" src={e.thumb} alt="" loading="lazy" /> : <span className="pc-thumb" aria-hidden="true" />);
-
-/** `/users/access-log` (super admins): every photo check, newest first. Rows open their own page. */
-export function AccessLogList() {
-  const [rows, setRows] = useState<AccessLogRow[] | null>(null);
-  const [error, setError] = useState("");
-  const [filter, setFilter] = useState<string>("all");
-  const [query, setQuery] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    listAccessLog().then((result) => { if (active) { setRows(result.rows); setError(""); } }, (cause: unknown) => { if (active) setError(messageOf(cause, "The access log could not be loaded.")); });
-    return () => { active = false; };
-  }, [attempt]);
-  const apps = useMemo(() => Array.from(new Set((rows ?? []).map((r) => r.app))), [rows]);
-  const q = query.trim().toLowerCase();
-  const shown = (rows ?? []).filter((e) => (filter === "all" || (filter === "ip" ? e.locSource === "ip" : filter === "mismatch" ? blocked(e) : filter === "unsure" ? unsure(e) : e.app === filter)) && (!q || `${e.name} ${e.email} ${placeText(e)} ${deviceText(e)}`.toLowerCase().includes(q)));
-  const days = Array.from(new Set(shown.map((e) => dayOf(e.at))));
-  const filters: [string, string, number][] = [["all", "All", rows?.length ?? 0], ...apps.map((a) => [a, miniAppById(a).name, (rows ?? []).filter((r) => r.app === a).length] as [string, string, number]), ["unsure", "Unsure match", (rows ?? []).filter(unsure).length], ["mismatch", "Face mismatch", (rows ?? []).filter(blocked).length], ["ip", "IP area only", (rows ?? []).filter((r) => r.locSource === "ip").length]];
-  return <PageShell title="Access log" eyebrow="User Access · super admins" appId="users" back backTo="/users">
-    <p className="portal-lead users-lead">Every photo check: who opened which mini app, when and where. Checks whose face did not match are flagged and opened nothing; close-but-unsure faces are let in and flagged &ldquo;Unsure match&rdquo;. Photos are deleted automatically after 90 days.</p>
-    <div className="users-toolbar">
-      <label className="users-search"><Search size={18} aria-hidden="true" /><span className="users-sr">Search</span><input type="search" placeholder="Search name, place or device" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-    </div>
-    <div className="users-filters" role="group" aria-label="Filter log">
-      {filters.map(([id, label, n]) => <button key={id} type="button" aria-pressed={filter === id} className={filter === id ? "users-filter is-active" : "users-filter"} onClick={() => setFilter(id)}>{label}<span>{n}</span></button>)}
-    </div>
-    {error ? <div className="users-state is-error" role="alert"><TriangleAlert size={22} aria-hidden="true" /><p>{error}</p><button type="button" className="users-btn" onClick={() => setAttempt((n) => n + 1)}><RefreshCw size={16} aria-hidden="true" />Try again</button></div>
-      : rows == null ? <div className="users-state" role="status"><span className="users-spinner" aria-hidden="true" /><p>Loading the log…</p></div>
-      : shown.length === 0 ? <div className="users-state"><p>{rows.length ? "No checks match." : "No photo checks yet."}</p></div>
-      : days.map((day) => <section key={day} className="pc-day"><h2>{day}</h2>
-        <ul className="pc-log">{shown.filter((e) => dayOf(e.at) === day).map((e, i) => <li key={`${e.app}/${e.id}`} style={{ "--i": Math.min(i, 12) } as CSSProperties}>
-          <Link to={`/users/access-log/${e.app}/${encodeURIComponent(e.id)}`} className={`pc-logrow${blocked(e) ? " is-blocked" : unsure(e) ? " is-unsure" : ""}`}>
-            <Thumb e={e} />
-            <span className="pc-who"><strong>{e.name}</strong><small>{e.email}</small></span>
-            <span className="pc-when"><Calendar size={14} aria-hidden="true" />{when(e.at)}</span>
-            <Place e={e} />
-            <span className="pc-dev"><DeviceIcon e={e} />{deviceText(e)}</span>
-            <FaceTag e={e} />
-            <AppChip app={e.app} />
-            <ChevronRight size={18} className="pc-go" aria-hidden="true" />
-          </Link></li>)}</ul></section>)}
-    <p className="pc-retain"><Trash2 size={14} aria-hidden="true" />Photos and their log lines are removed automatically 90 days after they are taken.</p>
-  </PageShell>;
-}
 
 function EntryMap({ e }: { e: AccessLogRow }) {
   const box = useRef<HTMLDivElement>(null);

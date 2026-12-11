@@ -64,6 +64,8 @@ export function statusOf(state, now, { opening = false } = {}) {
   const valid = Number.isFinite(until) && until > now.getTime();
   return { due: !valid || (opening && frequency === "always"), consented, frequency, validUntil: valid ? new Date(until).toISOString() : null };
 }
+/** Super admins don't have to set up Face ID: until they have a reference face, photo check doesn't stop them (firestore.rules match). */
+export const faceExempt = (access, enrolled) => access?.type === "super_admin" && !enrolled;
 /** Same test as firestore.rules photoCheckPassed(): the pass doc exists and is Never or still valid. */
 export function passOpen(state, now) {
   if (!state) return false;

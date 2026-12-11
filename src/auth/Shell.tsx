@@ -1,10 +1,10 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
-import { useAuth } from "./AuthContext";
 import { AppIcon } from "./AppIcon";
 import { ICONS, miniAppById, type MiniAppId } from "./miniApps";
 import { ThemeToggle } from "./Theme";
+import BarAvatar from "./BarAvatar";
 
 /** Shared chrome for every mini app: the same top bar, logo, and Back button as Profile. */
 export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", watermark, hideHead, children }: {
@@ -18,7 +18,6 @@ export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", 
   hideHead?: boolean;
   children: ReactNode;
 }) {
-  const { profile } = useAuth();
   const app = appId ? miniAppById(appId) : null;
   const Icon = app ? ICONS[app.icon] : null;
   return <div className={watermark ? "portal-shell portal-shell-mark" : "portal-shell"} style={app ? { "--accent": app.accent } as CSSProperties : undefined}>
@@ -30,7 +29,7 @@ export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", 
       </Link>
       <div className="portal-bar-actions">
         <ThemeToggle />
-        {profile?.firstName && <span className="portal-firstname">{profile.firstName}</span>}
+        <BarAvatar />
       </div>
     </header>
     <main className="portal-main">

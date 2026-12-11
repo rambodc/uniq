@@ -25,11 +25,17 @@ service cloud.firestore {
         && (get(path).data.get("never", false) == true
           || (get(path).data.get("validUntil", null) is timestamp && get(path).data.validUntil > request.time));
     }
+    // Super admins don't have to set up Face ID: until they have a reference face (faceRef/{uid}), no pass is needed.
+    function faceExempt(collection) {
+      return wellsUser().type == "super_admin"
+        && !exists(/databases/$(database)/documents/$(collection)/main/faceRef/$(request.auth.uid));
+    }
     function canOpenWells() {
-      return canReadWells() && photoCheckPassed("wellsApp");
+      return canReadWells() && (photoCheckPassed("wellsApp") || faceExempt("wellsApp"));
     }
     // Wells: the list pages, each well's detail copy, the AER summaries, detail request status, and three meta docs (index, prices: current list prices only).
-    // The old olderWells copy (it carried prices), photoCheck, accessLog, photoQr and anything else under wellsApp stay closed (callables only).
+    // The old olderWells copy (it carried prices), photoCheck, accessLog, photoQr, faceRef, faceRequests and anything else under wellsApp stay closed (callables only).
+    // users/{uid}/logins (sign-in log) and users/{uid}.notifications are written and read only by callables (catch-all below).
     match /wellsApp/main/{group}/{docId} {
       allow read: if canOpenWells()
         && (group in ["index", "wells", "requests", "geo"] || (group == "meta" && docId in ["index", "prices"]));

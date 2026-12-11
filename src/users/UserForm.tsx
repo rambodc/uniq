@@ -1,9 +1,9 @@
-import { useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Check, RefreshCw, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
-import { ASSIGNABLE_MINI_APP_IDS, ICONS, PHOTO_CHECK_APP_IDS, USER_TYPE_LABELS, miniAppById, type MiniAppId, type UserType } from "../auth/miniApps";
+import { RefreshCw, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
+import { PHOTO_CHECK_APP_IDS, USER_TYPE_LABELS, type MiniAppId, type UserType } from "../auth/miniApps";
 import { createUser, messageOf, setPhotoCheckFrequency, updateUser, type PhotoCheckFrequency, type UserInput, type UserRecord } from "../core/api";
-import PhotoCheckSection from "./PhotoCheckSection";
+import AppAccessList from "./AppAccessList";
 import { PageShell } from "../auth/Shell";
 import Avatar from "../auth/Avatar";
 import ConfirmDialog from "../auth/ConfirmDialog";
@@ -56,9 +56,6 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
     setDraft(next);
     if (tried) setErrors(validateUser(next));
   }
-  function toggleApp(id: MiniAppId) {
-    change({ miniApps: draft.miniApps.includes(id) ? draft.miniApps.filter((item) => item !== id) : [...draft.miniApps, id] });
-  }
   async function save(event: FormEvent) {
     event.preventDefault();
     setTried(true);
@@ -75,11 +72,12 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
         for (const app of checksChanged) await setPhotoCheckFrequency({ uid: record.uid, app, frequency: checks[app] });
         toast("success", `Saved ${fullName(input)}.`);
       } else {
-        const { invite } = await createUser(input);
+        const { uid: created, invite } = await createUser(input);
+        for (const app of checksChanged) await setPhotoCheckFrequency({ uid: created, app, frequency: checks[app] });
         toast(invite.sent ? "success" : "error", invite.sent ? `Invite sent to ${input.email}.` : `${fullName(input)} was added, but the invite was not sent. ${invite.reason}`);
       }
       await reload();
-      navigate("/users");
+      navigate(record ? `/users/${encodeURIComponent(record.uid)}` : "/users");
     } catch (cause) {
       const message = messageOf(cause, record ? "That user could not be saved." : "That user could not be invited.");
       setFailure(message);
@@ -87,11 +85,12 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
       setBusy(false);
     }
   }
-  const cancel = () => { if (dirty && !busy) setLeaving(true); else navigate("/users"); };
+  const backTo = record ? `/users/${encodeURIComponent(record.uid)}` : "/users";
+  const cancel = () => { if (dirty && !busy) setLeaving(true); else navigate(backTo); };
   const describedBy = (key: keyof FieldErrors, hint?: boolean) => errors[key] || hint ? `user-${key}-msg` : undefined;
   const invite = record ? inviteBadge(record) : null;
 
-  return <PageShell title={isEdit ? "Edit user" : "Invite user"} eyebrow="User Access" appId="users" back backTo="/users">
+  return <PageShell title={isEdit ? "Edit user" : "Invite user"} eyebrow="User Access" appId="users" back backTo={record ? `/users/${encodeURIComponent(record.uid)}` : "/users"}>
     <form ref={form} className="users-form" noValidate onSubmit={save} aria-busy={busy}>
       {record && <div className="users-form-who">
         <Avatar src={record.photo} firstName={record.firstName} lastName={record.lastName} size={52} />
@@ -138,36 +137,16 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
             <span><strong>{USER_TYPE_LABELS[type]}</strong><small>{type === "staff" ? "Only the mini apps you pick, plus Profile." : "Every mini app, including User Access and Builder."}</small></span>
           </label>)}
         </fieldset>
-        {draft.type === "staff" ? <fieldset className="users-apps" disabled={you}>
-          <legend>Mini apps <span>{draft.miniApps.length} of {ASSIGNABLE_MINI_APP_IDS.length}</span></legend>
-          <div className="users-apps-tools">
-            <button type="button" className="users-link" onClick={() => change({ miniApps: [...ASSIGNABLE_MINI_APP_IDS] })}>Select all</button>
-            <button type="button" className="users-link" onClick={() => change({ miniApps: [] })}>Clear</button>
-          </div>
-          <div className="users-apps-grid">
-            {ASSIGNABLE_MINI_APP_IDS.map((id) => {
-              const app = miniAppById(id);
-              const Icon = ICONS[app.icon];
-              const on = draft.miniApps.includes(id);
-              return <label key={id} className={on ? "users-app is-on" : "users-app"} style={{ "--accent": app.accent } as CSSProperties}>
-                <input type="checkbox" checked={on} onChange={() => toggleApp(id)} />
-                <span className="users-app-icon" aria-hidden="true"><Icon size={18} /></span>
-                <span className="users-app-name">{app.name}</span>
-                <span className="users-app-tick" aria-hidden="true">{on && <Check size={16} />}</span>
-              </label>;
-            })}
-          </div>
-          {draft.miniApps.length === 0 && <p className="users-field-hint">No mini apps picked: they will only see Profile.</p>}
-        </fieldset> : <p className="users-field-hint">Super admins can open every mini app, including ones added later.</p>}
+        <AppAccessList key={draft.type} admin={draft.type === "super_admin"} value={{ apps: draft.miniApps, checks }} disabled={you || busy} photoCheck={record?.photoCheck} faceHref={record ? `/users/${encodeURIComponent(record.uid)}/face` : undefined}
+          onChange={(next) => { if (next.apps !== draft.miniApps) change({ miniApps: next.apps }); if (next.checks !== checks) setChecks(next.checks); }} />
+        {draft.type === "staff" && draft.miniApps.length === 0 && <p className="users-field-hint">No mini apps picked: they will only see Profile.</p>}
       </section>
-
-      {record && <PhotoCheckSection record={record} apps={(PHOTO_CHECK_APP_IDS as readonly MiniAppId[]).filter((id) => draft.type === "super_admin" || draft.miniApps.includes(id))} value={checks} onChange={(app, frequency) => setChecks((c) => ({ ...c, [app]: frequency }))} disabled={busy} />}
 
       <div className="users-form-bar">
         <button type="button" className="users-btn" onClick={cancel} disabled={busy}>Cancel</button>
         <button type="submit" className="users-btn is-primary" disabled={busy || (isEdit && !dirty)}>{busy ? (isEdit ? "Saving…" : "Sending invite…") : isEdit ? "Save changes" : "Send invite"}</button>
       </div>
     </form>
-    <ConfirmDialog open={leaving} icon="warn" tone="danger" title="Discard changes?" body="Your changes to this user have not been saved." confirmLabel="Discard" onConfirm={() => { setLeaving(false); navigate("/users"); }} onCancel={() => setLeaving(false)} />
+    <ConfirmDialog open={leaving} icon="warn" tone="danger" title="Discard changes?" body="Your changes to this user have not been saved." confirmLabel="Discard" onConfirm={() => { setLeaving(false); navigate(backTo); }} onCancel={() => setLeaving(false)} />
   </PageShell>;
 }
