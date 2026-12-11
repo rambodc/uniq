@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { Link, useParams } from "react-router-dom";
 import { Calendar, ChevronRight, Globe, ScanFace, MapPin, Monitor, RefreshCw, Search, ShieldCheck, Smartphone, Trash2, TriangleAlert, User } from "lucide-react";
 import { loadMaplibre } from "../core/maplibre";
-import "maplibre-gl/dist/maplibre-gl.css";
 import { PageShell } from "../auth/Shell";
 import { ICONS, miniAppById, type MiniAppId } from "../auth/miniApps";
 import { getAccessEntry, listAccessLog, messageOf, type AccessLogRow } from "../core/api";
@@ -82,7 +81,8 @@ function EntryMap({ e }: { e: AccessLogRow }) {
   useEffect(() => {
     if (!box.current || lat == null || lon == null) return;
     let cancelled = false, map: MlMap | null = null;
-    void loadMaplibre().then((maplibregl) => {
+    // The CSS must also be loaded on demand (never a static import): in the main stylesheet it would sit before the Wells map's own CSS and break the cluster marker positions.
+    void Promise.all([loadMaplibre(), import("maplibre-gl/dist/maplibre-gl.css")]).then(([maplibregl]) => {
       if (cancelled || !box.current) return;
       const dark = document.querySelector(".portal-root")?.getAttribute("data-theme") === "dark";
       const made = new maplibregl.Map({ container: box.current, center: [lon, lat], zoom: ip ? 8.6 : 15, attributionControl: false, interactive: false,
