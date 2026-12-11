@@ -1,5 +1,5 @@
 /* Wells Overview + 3D page. Portal tokens for panels and text (light and dark); vivid data colours on top. */
-.wx{--wo-empty:rgba(142,166,179,.35)}
+.wx{--wo-empty:rgba(142,166,179,.35);container:wv/inline-size}
 .wo-toprow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.15fr);gap:12px;margin:0 0 14px}
 .wo-fact{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:14px 14px 14px 16px;border:1px solid var(--portal-line);border-radius:16px;background:var(--portal-panel);overflow:hidden;min-height:132px}
 .wo-fact::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--c)}
@@ -106,8 +106,8 @@
 .wo-prog{display:grid;max-height:420px;overflow:auto}.wo-prog>div{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--portal-line);font-size:12.5px}
 .wo-prog i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:10.5px;font-weight:800;color:#06202a;background:var(--c)}.wo-prog small{color:var(--portal-muted)}
 .wo-side .wo-card h2{font-size:15px}
-@media (max-width:900px){.wo-open3d{grid-template-columns:1fr}}
-@media (max-width:760px){
+@container wv (max-width:900px){.wo-open3d{grid-template-columns:1fr}}
+@container wv (max-width:760px){
  .wo-toprow{grid-template-columns:1fr}.wo-maptile{min-height:170px;order:-1}
  .wo-grid{grid-template-columns:1fr}.wo-s4,.wo-s5,.wo-s7,.wo-s12{grid-column:1/-1}
  .wo-3d{height:300px}.wo-stats{grid-template-columns:repeat(2,1fr)}
