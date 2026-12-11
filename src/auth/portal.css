@@ -217,3 +217,43 @@ a.portal-bar-avatar:focus-visible{outline:2px solid var(--portal-teal);outline-o
 .mail-empty{display:grid;justify-items:center;gap:6px;padding:10px 0 20px;border:1px dashed var(--portal-line);border-radius:18px}
 .mail-empty .portal-empty{padding:14px 18px 4px;text-align:center}
 @media(max-width:800px){.mail-more-button{width:100%}}
+
+/* ---- Dashboard: layout adapts to how many mini apps the user has (mockup) ---- */
+.portal-shell-mark:has(.portal-tiles){display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+.portal-shell-mark:has(.portal-tiles) .portal-main{flex:1;display:flex;flex-direction:column;width:min(1100px,calc(100% - 32px));padding-bottom:32px}
+.portal-tiles{display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;--tile-w:106px;--icon:70px;--gap-x:18px;--gap-y:26px;gap:var(--gap-y) var(--gap-x)}
+.portal-tiles .portal-tile{width:var(--tile-w);max-width:var(--tile-w)}
+.portal-tiles .portal-app-icon.is-launcher{width:var(--icon);height:var(--icon);border-radius:calc(var(--icon) * .24)}
+.portal-tiles .portal-app-icon.is-launcher svg{width:calc(var(--icon) * .49);height:calc(var(--icon) * .49)}
+/* mobile: 1-3 apps sit around the visual centre, slightly larger */
+.portal-tiles[data-count="few"]{flex:1;align-content:center;padding-bottom:9vh;--icon:80px;--tile-w:118px;--gap-x:26px;--gap-y:30px}
+.portal-tiles[data-count="few"] .portal-tile-name{font-size:13px}
+.portal-tiles[data-count="few"][data-n="1"]{--icon:86px;--tile-w:130px}
+.portal-tiles[data-count="few"][data-n="3"]{--tile-w:106px;--gap-x:16px;--icon:78px}
+.portal-tiles[data-count="four"]{margin-top:6vh;--gap-x:34px;--gap-y:30px;max-width:calc(2 * var(--tile-w) + var(--gap-x));margin-inline:auto}
+.portal-tiles[data-count="many"]{margin-top:28px;max-width:calc(3 * var(--tile-w) + 2 * var(--gap-x));margin-inline:auto}
+@media(min-width:900px){
+  .portal-tiles{--tile-w:124px;--icon:80px;--gap-x:44px;--gap-y:36px;margin-top:16px}
+  .portal-tiles[data-count="few"]{padding-bottom:12vh;--icon:94px;--tile-w:140px;--gap-x:64px}
+  .portal-tiles[data-count="few"] .portal-tile-name{font-size:14px}
+  .portal-tiles[data-count="few"][data-n="1"]{--icon:100px;--tile-w:150px}
+  .portal-tiles[data-count="four"]{margin-top:9vh;--gap-x:72px;--gap-y:40px;max-width:calc(2 * var(--tile-w) + var(--gap-x))}
+  .portal-tiles[data-count="many"]{margin-top:6vh;--gap-x:72px;max-width:none}
+  .portal-tiles[data-count="many"][data-n="6"]{max-width:calc(3 * var(--tile-w) + 2 * var(--gap-x));margin-inline:auto}
+}
+/* entrance: each icon drops in, tips forward and settles with a soft bounce */
+.portal-tiles{perspective:1100px}
+.portal-tiles .portal-tile{transform-origin:50% 100%;animation:portal-tile-sit 560ms cubic-bezier(.22,.9,.32,1) backwards;animation-delay:calc(var(--i,0) * 55ms)}
+.portal-tiles .portal-tile .portal-tile-icon{animation:portal-tile-shadow 560ms ease-out backwards;animation-delay:calc(var(--i,0) * 55ms)}
+@keyframes portal-tile-sit{
+  0%{opacity:0;transform:translateY(-34px) rotateX(-58deg) scale(.9)}
+  55%{opacity:1;transform:translateY(5px) rotateX(7deg) scale(1.035)}
+  78%{transform:translateY(-3px) rotateX(-2.5deg) scale(.992)}
+  100%{opacity:1;transform:none}
+}
+@keyframes portal-tile-shadow{
+  0%{box-shadow:0 1px 0 color-mix(in srgb,#fff 48%,transparent) inset,0 30px 40px rgba(0,0,0,0)}
+  60%{box-shadow:0 1px 0 color-mix(in srgb,#fff 48%,transparent) inset,0 2px 5px color-mix(in srgb,var(--chip,var(--accent,var(--portal-teal))) 45%,transparent),0 1px 2px rgba(0,0,0,.2)}
+  100%{box-shadow:0 1px 0 color-mix(in srgb,#fff 48%,transparent) inset,0 6px 14px color-mix(in srgb,var(--chip,var(--accent,var(--portal-teal))) 38%,transparent),0 2px 4px rgba(0,0,0,.18)}
+}
+@media(prefers-reduced-motion:reduce){.portal-tiles .portal-tile,.portal-tiles .portal-tile .portal-tile-icon{animation:none}}
