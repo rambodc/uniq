@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Smartphone } from "lucide-react";
 import { messageOf, photoCheckSubmit } from "../core/api";
 import type { MiniAppId } from "../auth/miniApps";
 import { describeFace, loadFaceMatcher } from "./faceMatch";
@@ -9,9 +10,10 @@ const FLASH_MS = 620, VERIFY_MS = 1750;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Camera + location → photoCheckSubmit. Calls `onPassed` when the server has logged the check (the parent runs the unlock). */
-export default function CameraStage({ app, appName, qrToken, phase, setPhase, onPassed, onCameraProblem }: {
+export default function CameraStage({ app, appName, qrToken, phase, setPhase, onPassed, onCameraProblem, onUsePhone }: {
   app: MiniAppId; appName: string; qrToken?: string; phase: Phase; setPhase: (phase: Phase) => void;
   onPassed: (result: { validUntil: string | null }, from: Element | null) => void; onCameraProblem: (state: CameraState) => void;
+  /** Computers: switch to the QR phone handoff. */ onUsePhone?: () => void;
 }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const ovalRef = useRef<HTMLDivElement | null>(null);
@@ -51,6 +53,7 @@ export default function CameraStage({ app, appName, qrToken, phase, setPhase, on
       <p className="pc-lede">{failure.startsWith("Face doesn't match") ? `This photo was logged for the super admins and ${appName} stays locked. Try again yourself, or ask a super admin if your look has changed.` : phase === "preview" ? "Keep one face in the oval. When it is centred and steady, the photo is taken for you." : at(phase, "success") ? `Access logged. Opening ${appName}.` : "Saving your photo, location and the log entry."}</p>
       <LocNote status={geo.status} accuracy={geo.geo?.accuracy ?? null} />
       <StatusList camera={capture.camera} location={geo.status} logged={at(phase, "success")} />
+      {onUsePhone && <button type="button" className="pc-btn pc-phone-btn" onClick={onUsePhone}><Smartphone size={18} aria-hidden="true" />Use my phone instead</button>}
       <Fine>Face detection and matching run on your device; your face must match the one on file. Photos are deleted automatically after 90 days; only super admins can see the log.</Fine>
     </aside>
   </div>;

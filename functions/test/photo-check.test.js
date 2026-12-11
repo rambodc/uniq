@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PHOTO_CHECK_APP_IDS } from "../miniApps.js";
-import { CONSENT_VERSION, FACE_MATCH_MAX, clientIp, deviceOf, faceDistance, faceVerdict, validDescriptor, edmontonMidnightAfter, ipAreaFrom, logId, passFields, passOpen, passUntil, qrProblem, statusOf, touchedUntil, validGeo, validPhotos } from "../photo-check.js";
+import { CONSENT_VERSION, FACE_MATCH_MAX, FACE_UNSURE_MAX, clientIp, deviceOf, faceDistance, faceVerdict, validDescriptor, edmontonMidnightAfter, ipAreaFrom, logId, passFields, passOpen, passUntil, qrProblem, statusOf, touchedUntil, validGeo, validPhotos } from "../photo-check.js";
 
 const at = (iso) => new Date(iso);
 const ts = (iso) => ({ toMillis: () => Date.parse(iso) });
@@ -114,4 +114,18 @@ test("consent to an older version (before face match) is asked again", () => {
   assert.equal(statusOf({ consentAt: ts("2026-12-01T00:00:00Z") }, now).consented, false);
   assert.equal(statusOf({ consentAt: ts("2026-12-01T00:00:00Z"), consentVersion: 1 }, now).consented, false);
   assert.equal(statusOf({ consentAt: ts("2026-12-01T00:00:00Z"), consentVersion: CONSENT_VERSION }, now).consented, true);
+});
+
+test("face match zones: <= 0.45 match, up to 0.55 unsure (let in), above 0.55 mismatch", () => {
+  assert.equal(FACE_MATCH_MAX, 0.45);
+  assert.equal(FACE_UNSURE_MAX, 0.55);
+  const base = new Array(128).fill(0.05);
+  const at = (d) => { const v = [...base]; v[0] += d; return v; };
+  assert.equal(faceVerdict(base, at(0.45)).result, "match");
+  const unsure = faceVerdict(base, at(0.5));
+  assert.equal(unsure.result, "unsure");
+  assert.equal(unsure.distance, 0.5);
+  assert.equal(unsure.unsureMax, FACE_UNSURE_MAX);
+  assert.equal(faceVerdict(base, at(0.55)).result, "unsure");
+  assert.equal(faceVerdict(base, at(0.5501)).result, "mismatch");
 });

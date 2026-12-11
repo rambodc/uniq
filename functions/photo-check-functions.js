@@ -80,7 +80,7 @@ export const photoCheckSubmit = onCall(withPhoto, async (request) => {
   const photoPath = `photoCheck/${appId}/${access.uid}/${id}.jpg`;
   await bucket().file(photoPath).save(photo, { resumable: false, contentType: "image/jpeg", metadata: { cacheControl: "private, max-age=0" } });
   const expiresAt = Timestamp.fromMillis(now.getTime() + PHOTO_DAYS * 86_400_000);
-  // Face match: no reference yet = this check becomes it (create() fails if another check enrolled first; then compare to that one).
+  // Face match (unsure passes let the person in and are flagged; the reference is only ever written on enrollment): no reference yet = this check becomes it (create() fails if another check enrolled first; then compare to that one).
   let face = faceVerdict(refDoc.data()?.descriptor, descriptor);
   if (face.result === "enrolled") {
     try {
@@ -217,7 +217,7 @@ export async function photoCheckSettings() {
 
 const row = (doc) => {
   const d = doc.data();
-  return { id: doc.id, app: d.app, uid: d.uid, name: d.name, email: d.email, at: iso(d.at), expiresAt: iso(d.expiresAt), thumb: d.thumb || null, locSource: d.locSource, geo: d.geo || null, ipArea: d.ipArea || null, ip: d.ip || "", device: d.device || null, viaQr: d.viaQr === true, frequency: d.frequency || null, face: d.face ? { result: d.face.result, distance: d.face.distance ?? null, threshold: d.face.threshold ?? null } : null };
+  return { id: doc.id, app: d.app, uid: d.uid, name: d.name, email: d.email, at: iso(d.at), expiresAt: iso(d.expiresAt), thumb: d.thumb || null, locSource: d.locSource, geo: d.geo || null, ipArea: d.ipArea || null, ip: d.ip || "", device: d.device || null, viaQr: d.viaQr === true, frequency: d.frequency || null, face: d.face ? { result: d.face.result, distance: d.face.distance ?? null, threshold: d.face.threshold ?? null, ...(d.face.unsureMax ? { unsureMax: d.face.unsureMax } : {}) } : null };
 };
 
 /** Access log, newest first (up to 300 rows per mini app). */

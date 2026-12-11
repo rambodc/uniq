@@ -154,6 +154,8 @@ export const logId = (at, suffix) => `${String(9_999_999_999_999 - at.getTime())
 export const FACE_DIMS = 128;
 /** face-api.js suggests 0.6. We use 0.45: in our test set the same person was 0.23–0.39 apart and different people 0.47 or more. */
 export const FACE_MATCH_MAX = 0.45;
+/** "Close but not sure": above FACE_MATCH_MAX and up to this distance lets the person in, flagged as "unsure" in the access log. Above it is a blocked mismatch. */
+export const FACE_UNSURE_MAX = 0.55;
 export const FACE_MISMATCH_MESSAGE = "Face doesn't match the one on file. This attempt was logged.";
 
 export function validDescriptor(value) {
@@ -168,9 +170,10 @@ export function faceDistance(a, b) {
   for (let i = 0; i < FACE_DIMS; i++) sum += (a[i] - b[i]) ** 2;
   return Math.sqrt(sum);
 }
-/** enrolled = no reference yet, this check becomes it; match / mismatch against the stored reference. */
+/** enrolled = no reference yet, this check becomes it; match / unsure / mismatch against the stored reference. */
 export function faceVerdict(reference, descriptor) {
   if (!Array.isArray(reference) || reference.length !== FACE_DIMS) return { result: "enrolled", distance: null, threshold: FACE_MATCH_MAX };
   const distance = Math.round(faceDistance(reference, descriptor) * 1e4) / 1e4;
-  return { result: distance <= FACE_MATCH_MAX ? "match" : "mismatch", distance, threshold: FACE_MATCH_MAX };
+  const result = distance <= FACE_MATCH_MAX ? "match" : distance <= FACE_UNSURE_MAX ? "unsure" : "mismatch";
+  return { result, distance, threshold: FACE_MATCH_MAX, ...(result === "unsure" ? { unsureMax: FACE_UNSURE_MAX } : {}) };
 }
