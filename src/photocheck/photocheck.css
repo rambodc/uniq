@@ -289,3 +289,17 @@
 .pc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media(prefers-reduced-motion:reduce){.pc-reveal{transition:none}.pc-oval::before{animation:none}}
 .pc-map-none{display:grid;place-items:center;background:var(--portal-chip)}.pc-map-none .pc-map-tag{position:static}
+/* User Access: reference face */
+.pc-faceref{display:grid;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--portal-line)}
+.pc-faceref-row{display:flex;align-items:center;gap:12px}
+.pc-faceref-thumb{flex:none;width:64px;height:64px;border-radius:14px;object-fit:cover;background:var(--portal-chip);display:grid;place-items:center;color:var(--portal-muted)}
+.pc-faceref-text{display:grid;gap:2px;min-width:0}.pc-faceref-text strong{font-size:14px}.pc-faceref-text span{color:var(--portal-muted);font-size:13px}
+.pc-faceref-warn{display:inline-flex;align-items:center;gap:5px;color:var(--users-danger,#c43e3a)!important;font-weight:650}
+.pc-faceref-actions{display:flex;flex-wrap:wrap;gap:8px}
+.pc-faceref-confirm{display:grid;gap:8px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,#c43e3a 9%,transparent)}
+.pc-faceref-confirm p{margin:0;font-size:13px}
+/* Access log: face result */
+.pc-face{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;white-space:nowrap}
+.pc-face.is-bad{color:var(--users-danger,#c43e3a)}.pc-face.is-new{color:var(--portal-muted)}
+.pc-logrow.is-blocked{box-shadow:inset 3px 0 0 #c43e3a}
+.pc-faceref-thumb.is-big{width:180px;height:240px}

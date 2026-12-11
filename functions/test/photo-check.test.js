@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PHOTO_CHECK_APP_IDS } from "../miniApps.js";
-import { clientIp, deviceOf, edmontonMidnightAfter, ipAreaFrom, logId, passFields, passOpen, passUntil, qrProblem, statusOf, touchedUntil, validGeo, validPhotos } from "../photo-check.js";
+import { CONSENT_VERSION, FACE_MATCH_MAX, clientIp, deviceOf, faceDistance, faceVerdict, validDescriptor, edmontonMidnightAfter, ipAreaFrom, logId, passFields, passOpen, passUntil, qrProblem, statusOf, touchedUntil, validGeo, validPhotos } from "../photo-check.js";
 
 const at = (iso) => new Date(iso);
 const ts = (iso) => ({ toMillis: () => Date.parse(iso) });
@@ -82,4 +82,36 @@ test("passOpen matches the rules: Never, or validUntil in the future; no doc is 
   assert.equal(passOpen({ never: false, validUntil: ts("2026-12-10T20:05:00Z") }, now), true);
   assert.equal(passOpen({ never: false, validUntil: ts("2026-12-10T19:59:00Z") }, now), false);
   assert.equal(passOpen({ consentAt: ts("2026-12-01T00:00:00Z") }, now), false);
+});
+
+test("face match: first check enrolls, close descriptors match, far ones are refused", () => {
+  const base = Array.from({ length: 128 }, (_, i) => Math.sin(i) * 0.09);
+  const near = base.map((v, i) => v + (i % 2 ? 0.02 : -0.02));
+  const far = base.map((v, i) => v + (i % 2 ? 0.06 : -0.06));
+  assert.deepEqual(faceVerdict(undefined, base), { result: "enrolled", distance: null, threshold: FACE_MATCH_MAX });
+  assert.equal(faceVerdict(base, base).result, "match");
+  assert.ok(faceDistance(base, near) < FACE_MATCH_MAX);
+  assert.equal(faceVerdict(base, near).result, "match");
+  assert.ok(faceDistance(base, far) > FACE_MATCH_MAX);
+  const refused = faceVerdict(base, far);
+  assert.equal(refused.result, "mismatch");
+  assert.equal(typeof refused.distance, "number");
+  assert.equal(faceVerdict([1, 2], base).result, "enrolled");
+});
+
+test("face descriptors must be 128 finite numbers", () => {
+  const ok = Array.from({ length: 128 }, (_, i) => (i % 7) / 50 - 0.06);
+  assert.equal(validDescriptor(ok).length, 128);
+  assert.throws(() => validDescriptor(ok.slice(1)), /could not be read/);
+  assert.throws(() => validDescriptor([...ok.slice(1), Number.NaN]), /could not be read/);
+  assert.throws(() => validDescriptor([...ok.slice(1), "1"]), /could not be read/);
+  assert.throws(() => validDescriptor(new Array(128).fill(0)), /could not be read/);
+  assert.throws(() => validDescriptor(null), /could not be read/);
+});
+
+test("consent to an older version (before face match) is asked again", () => {
+  const now = at("2026-12-10T18:00:00Z");
+  assert.equal(statusOf({ consentAt: ts("2026-12-01T00:00:00Z") }, now).consented, false);
+  assert.equal(statusOf({ consentAt: ts("2026-12-01T00:00:00Z"), consentVersion: 1 }, now).consented, false);
+  assert.equal(statusOf({ consentAt: ts("2026-12-01T00:00:00Z"), consentVersion: CONSENT_VERSION }, now).consented, true);
 });

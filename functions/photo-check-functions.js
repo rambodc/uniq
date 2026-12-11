@@ -3,7 +3,9 @@
 //   {collection}/main/photoCheck/{uid}    frequency, never, validUntil (read by firestore.rules), consentAt, passedAt, lastLogId
 //   {collection}/main/accessLog/{logId}   one row per check: who, when, photo path, thumbnail, GPS or network area, device, expiresAt
 //   {collection}/main/photoQr/{sha256}    phone handoff tokens: single use, 5 minutes, bound to the signed-in uid
+//   {collection}/main/faceRef/{uid}       the reference face descriptor (first passed check), never sent to browsers
 // Photos: Storage photoCheck/{appId}/{uid}/{logId}.jpg. No browser reads or writes them; super admins get them through getAccessEntry.
+//         faceReference/{appId}/{uid}.jpg is the photo the reference came from; kept until a super admin resets it.
 // photoCheckCleanup deletes photos and log rows after 90 days, plus old QR tokens.
 import { createHash, randomBytes } from "node:crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
@@ -12,11 +14,13 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { db, callable, requireMiniApp, requireSuperAdmin, text } from "./core.js";
 import { PHOTO_CHECK_APP_IDS } from "./miniApps.js";
-import { CONSENT_VERSION, PHOTO_DAYS, QR_MINUTES, clientIp, collectionOf, deviceOf, frequencyOf, ipAreaFrom, logId, passFields, photoCheckApp, qrProblem, qrToken, statusOf, touchedUntil, validFrequency, validGeo, validPhotos } from "./photo-check.js";
+import { CONSENT_VERSION, FACE_MISMATCH_MESSAGE, faceVerdict, validDescriptor, PHOTO_DAYS, QR_MINUTES, clientIp, collectionOf, deviceOf, frequencyOf, ipAreaFrom, logId, passFields, photoCheckApp, qrProblem, qrToken, statusOf, touchedUntil, validFrequency, validGeo, validPhotos } from "./photo-check.js";
 
 const root = (appId) => db.collection(collectionOf(appId)).doc("main");
 const stateRef = (appId, uid) => root(appId).collection("photoCheck").doc(uid);
 const logRef = (appId, id) => root(appId).collection("accessLog").doc(id);
+const faceRef = (appId, uid) => root(appId).collection("faceRef").doc(uid);
+const facePhotoPath = (appId, uid) => `faceReference/${appId}/${uid}.jpg`;
 const qrRef = (appId, token) => root(appId).collection("photoQr").doc(createHash("sha256").update(token).digest("hex"));
 const bucket = () => getStorage().bucket();
 const iso = (value) => (value?.toDate ? value.toDate().toISOString() : null);
@@ -60,9 +64,11 @@ export const photoCheckSubmit = onCall(withPhoto, async (request) => {
   const appId = photoCheckApp(request.data?.app);
   const access = await requireMiniApp(request, appId);
   const { photo, thumbDataUrl } = validPhotos(request.data);
+  const descriptor = validDescriptor(request.data?.descriptor);
   const token = request.data?.qrToken == null ? null : qrToken(request.data.qrToken);
   const ref = stateRef(appId, access.uid);
-  const state = (await ref.get()).data() || null;
+  const [stateDoc, refDoc] = await Promise.all([ref.get(), faceRef(appId, access.uid).get()]);
+  const state = stateDoc.data() || null;
   if (!statusOf(state, new Date()).consented) throw new HttpsError("failed-precondition", "Agree to photo check first.");
   const now = new Date();
   if (token) { const problem = qrProblem((await qrRef(appId, token).get()).data(), access.uid, now); if (problem) throw new HttpsError("failed-precondition", problem); }
@@ -74,13 +80,29 @@ export const photoCheckSubmit = onCall(withPhoto, async (request) => {
   const photoPath = `photoCheck/${appId}/${access.uid}/${id}.jpg`;
   await bucket().file(photoPath).save(photo, { resumable: false, contentType: "image/jpeg", metadata: { cacheControl: "private, max-age=0" } });
   const expiresAt = Timestamp.fromMillis(now.getTime() + PHOTO_DAYS * 86_400_000);
+  // Face match: no reference yet = this check becomes it (create() fails if another check enrolled first; then compare to that one).
+  let face = faceVerdict(refDoc.data()?.descriptor, descriptor);
+  if (face.result === "enrolled") {
+    try {
+      await faceRef(appId, access.uid).create({ uid: access.uid, app: appId, descriptor, photoPath: facePhotoPath(appId, access.uid), thumb: thumbDataUrl, enrolledAt: Timestamp.fromDate(now), logId: id, viaQr: !!token });
+      await bucket().file(facePhotoPath(appId, access.uid)).save(photo, { resumable: false, contentType: "image/jpeg", metadata: { cacheControl: "private, max-age=0" } });
+    } catch (error) {
+      if (error?.code !== 6 && error?.code !== "already-exists") throw error;
+      face = faceVerdict((await faceRef(appId, access.uid).get()).data()?.descriptor, descriptor);
+    }
+  }
   const pass = passFields(frequencyOf(state), now);
   const batch = db.batch();
   batch.set(logRef(appId, id), {
     app: appId, uid: access.uid, email: access.email, name: `${access.profile.firstName} ${access.profile.lastName}`,
     at: Timestamp.fromDate(now), expiresAt, photoPath, thumb: thumbDataUrl,
-    locSource: geo ? "gps" : "ip", geo, ipArea: area, ip, device, viaQr: !!token, frequency: pass.frequency,
+    locSource: geo ? "gps" : "ip", geo, ipArea: area, ip, device, viaQr: !!token, frequency: pass.frequency, face,
   });
+  if (face.result === "mismatch") {
+    batch.set(ref, { lastMismatchAt: Timestamp.fromDate(now), lastMismatchLogId: id }, { merge: true });
+    await batch.commit();
+    throw new HttpsError("permission-denied", FACE_MISMATCH_MESSAGE, { reason: "face-mismatch" });
+  }
   batch.set(ref, { uid: access.uid, ...pass, validUntil: pass.validUntil ? Timestamp.fromDate(pass.validUntil) : null, passedAt: Timestamp.fromDate(now), lastLogId: id }, { merge: true });
   await batch.commit();
   if (token) {
@@ -92,7 +114,7 @@ export const photoCheckSubmit = onCall(withPhoto, async (request) => {
     });
     if (problem) throw new HttpsError("failed-precondition", problem);
   }
-  return { ok: true, validUntil: pass.validUntil ? pass.validUntil.toISOString() : null, place: geo ? null : area?.label || null };
+  return { ok: true, validUntil: pass.validUntil ? pass.validUntil.toISOString() : null, place: geo ? null : area?.label || null, face: face.result };
 });
 
 /** Computer without a camera: a single-use code for the same person's phone. */
@@ -152,14 +174,42 @@ export const setPhotoCheckFrequency = onCall(callable, async (request) => {
   return { ok: true };
 });
 
+/** User Access: forget a person's reference face; their next check enrolls a new one (and is due now, unless Never). */
+export const resetPhotoCheckFace = onCall(callable, async (request) => {
+  const actor = await requireSuperAdmin(request);
+  const appId = photoCheckApp(request.data?.app);
+  const uid = text(request.data?.uid, "user", 128);
+  if (!(await db.collection("users").doc(uid).get()).exists) throw new HttpsError("not-found", "That user no longer exists.");
+  await bucket().file(facePhotoPath(appId, uid)).delete({ ignoreNotFound: true });
+  await faceRef(appId, uid).delete();
+  const state = stateRef(appId, uid);
+  const current = (await state.get()).data();
+  await state.set({ uid, faceResetAt: FieldValue.serverTimestamp(), faceResetBy: actor.email, ...(current?.never === true ? {} : { validUntil: null }) }, { merge: true });
+  return { ok: true };
+});
+
+/** User Access: the photo a person's reference face came from (inline, no download link). Never the descriptor. */
+export const getPhotoCheckFace = onCall(withPhoto, async (request) => {
+  await requireSuperAdmin(request);
+  const appId = photoCheckApp(request.data?.app);
+  const uid = text(request.data?.uid, "user", 128);
+  const doc = (await faceRef(appId, uid).get()).data();
+  if (!doc) return { enrolledAt: null, photo: null, logId: null };
+  const file = bucket().file(doc.photoPath);
+  const [exists] = await file.exists();
+  return { enrolledAt: iso(doc.enrolledAt), photo: exists ? `data:image/jpeg;base64,${(await file.download())[0].toString("base64")}` : null, logId: doc.logId || null };
+});
+
 /** Photo check settings for every user, for the User Access list and form. */
 export async function photoCheckSettings() {
   const result = {};
   for (const appId of PHOTO_CHECK_APP_IDS) {
-    const snap = await root(appId).collection("photoCheck").get();
+    const [snap, faces] = await Promise.all([root(appId).collection("photoCheck").get(), root(appId).collection("faceRef").get()]);
+    const byUid = new Map(faces.docs.map((doc) => [doc.id, doc.data()]));
     for (const doc of snap.docs) {
       const d = doc.data();
-      (result[doc.id] ||= {})[appId] = { frequency: frequencyOf(d), consentAt: iso(d.consentAt), lastCheckAt: iso(d.passedAt) };
+      const f = byUid.get(doc.id);
+      (result[doc.id] ||= {})[appId] = { frequency: frequencyOf(d), consentAt: iso(d.consentAt), lastCheckAt: iso(d.passedAt), face: f ? { enrolledAt: iso(f.enrolledAt), thumb: f.thumb || null } : null, lastMismatchAt: iso(d.lastMismatchAt) };
     }
   }
   return result;
@@ -167,7 +217,7 @@ export async function photoCheckSettings() {
 
 const row = (doc) => {
   const d = doc.data();
-  return { id: doc.id, app: d.app, uid: d.uid, name: d.name, email: d.email, at: iso(d.at), expiresAt: iso(d.expiresAt), thumb: d.thumb || null, locSource: d.locSource, geo: d.geo || null, ipArea: d.ipArea || null, ip: d.ip || "", device: d.device || null, viaQr: d.viaQr === true, frequency: d.frequency || null };
+  return { id: doc.id, app: d.app, uid: d.uid, name: d.name, email: d.email, at: iso(d.at), expiresAt: iso(d.expiresAt), thumb: d.thumb || null, locSource: d.locSource, geo: d.geo || null, ipArea: d.ipArea || null, ip: d.ip || "", device: d.device || null, viaQr: d.viaQr === true, frequency: d.frequency || null, face: d.face ? { result: d.face.result, distance: d.face.distance ?? null, threshold: d.face.threshold ?? null } : null };
 };
 
 /** Access log, newest first (up to 300 rows per mini app). */

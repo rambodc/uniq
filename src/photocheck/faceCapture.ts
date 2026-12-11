@@ -12,7 +12,7 @@ export const HINT_TEXT: Record<Hint, string> = {
   none: "No face found", multi: "Only one person please", covered: "Camera covered", lock: "Face found · hold steady", manual: "Press the round button to take the photo",
 };
 export const WARN_HINTS: Hint[] = ["none", "multi", "covered"];
-export type Shot = { photo: string; thumb: string };
+export type Shot = { photo: string; thumb: string; canvas: HTMLCanvasElement };
 type Box = { x: number; y: number; w: number; h: number };
 
 let detectorPromise: Promise<FaceDetector> | null = null;
@@ -66,7 +66,7 @@ export function takeShot(video: HTMLVideoElement, face: Box | null): Shot {
   const small = document.createElement("canvas"); small.width = 160; small.height = 160;
   small.getContext("2d")!.drawImage(video, tx, ty, side, side, 0, 0, 160, 160);
   const strip = (url: string) => url.slice(url.indexOf(",") + 1);
-  return { photo: strip(big.toDataURL("image/jpeg", 0.82)), thumb: strip(small.toDataURL("image/jpeg", 0.72)) };
+  return { photo: strip(big.toDataURL("image/jpeg", 0.82)), thumb: strip(small.toDataURL("image/jpeg", 0.72)), canvas: big };
 }
 
 /** Starts the camera and the detector while `active`; calls `onShot` once when the ring completes (or the shutter is pressed). */

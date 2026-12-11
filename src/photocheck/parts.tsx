@@ -66,7 +66,7 @@ export function Consent({ appName, frequency, onAgree, busy, failure }: { appNam
       <h2>{appName} access is photographed, located and logged</h2>
       <p>Before you open {appName} for the first time, please read and agree. You will only see this once.</p></div>
     <ul className="pc-rows">
-      <Row icon={<Camera size={20} aria-hidden="true" />} tone="#17b8a8" title="Photo">A photo is taken with your camera when a check is due. If the camera is blocked, {appName} stays locked.</Row>
+      <Row icon={<Camera size={20} aria-hidden="true" />} tone="#17b8a8" title="Photo and face match">A photo is taken with your camera when a check is due. Your first photo becomes your reference face, and later photos must match it, checked on this device and our server. If the camera is blocked or the face does not match, {appName} stays locked.</Row>
       <Row icon={<MapPin size={20} aria-hidden="true" />} tone="#2899f5" title="Location">Your browser’s location is saved with it. If you block location, we log the approximate area of your network instead.</Row>
       <Row icon={<ScrollText size={20} aria-hidden="true" />} tone="#e5a50e" title="Log">Photos are kept for 90 days, then deleted. Only super admins can see the log.</Row>
     </ul>
