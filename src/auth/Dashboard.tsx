@@ -12,7 +12,7 @@ export default function Dashboard() {
   // Profile opens from the avatar in the top bar, so it has no tile here.
   const apps = MINI_APPS.filter((app) => app.id !== "profile" && can(app.id));
   return <Shell title={profile ? `${greeting(new Date().getHours())}, ${profile.firstName}` : "Dashboard"} eyebrow="Workspace" watermark>
-    <section className="portal-tiles" data-count={apps.length <= 3 ? "few" : apps.length === 4 ? "four" : "many"} data-n={apps.length} aria-label="Mini apps">
+    <section className="portal-tiles" data-count={apps.length <= 2 ? "few" : "grid"} data-n={apps.length} aria-label="Mini apps">
       {apps.map(({ id, route, name, icon, accent }, index) => {
         const Icon = ICONS[icon];
         return <Link key={id} className="portal-tile" style={{ "--accent": accent, "--i": index } as CSSProperties} to={route}>

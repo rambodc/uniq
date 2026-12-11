@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { RefreshCw, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
@@ -144,7 +145,7 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
 
       <div className="users-form-bar">
         <button type="button" className="users-btn" onClick={cancel} disabled={busy}>Cancel</button>
-        <button type="submit" className="users-btn is-primary" disabled={busy || (isEdit && !dirty)}>{busy ? (isEdit ? "Saving…" : "Sending invite…") : isEdit ? "Save changes" : "Send invite"}</button>
+        <button type="submit" className="users-btn is-primary" disabled={busy || (isEdit && !dirty)}>{busy ? <><Spinner size={15} />{isEdit ? "Saving…" : "Sending invite…"}</> : isEdit ? "Save changes" : "Send invite"}</button>
       </div>
     </form>
     <ConfirmDialog open={leaving} icon="warn" tone="danger" title="Discard changes?" body="Your changes to this user have not been saved." confirmLabel="Discard" onConfirm={() => { setLeaving(false); navigate(backTo); }} onCancel={() => setLeaving(false)} />

@@ -1,3 +1,4 @@
+import { SkelCard, SkelRows } from "../core/loaders";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 import { BadgeCheck, CircleDot, Files, FileText, Image, MapPin, PauseCircle, RefreshCw, Sparkles, Ticket } from "lucide-react";
@@ -110,7 +111,7 @@ export default function WellView() {
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>
       {current === "overview" && (well ? <OverviewBody id={id} well={well} model={model}><div className="wo-s12 wo-props"><Properties well={well} onRefresh={refresh} busy={busy} /></div></OverviewBody> : <DetailWaiting well={well} request={request} />)}
       {current === "reports" && <ReportsTab id={id} version={version} />}
-      {current === "aer" && (aerDoc ? <AerTab aer={aerDoc} /> : <p className="wx-note">{aer?.id === id ? "No AER production or injection data for this well." : "Loading AER data…"}</p>)}
+      {current === "aer" && (aerDoc ? <AerTab aer={aerDoc} /> : (aer?.id === id ? <p className="wx-note">No AER production or injection data for this well.</p> : <SkelCard label="Loading AER data…" cards={2} lines={4} />))}
       {current === "nearby" && <NearbyTab rows={rows || []} row={row} />}
       {current === "products" && <ProductsPane id={id} version={version} />}
       {current === "inventory" && <InventoryPane id={id} version={version} td={Number(well?.totalDepth) || row?.td || null} />}
@@ -124,7 +125,7 @@ export default function WellView() {
 
 function ProductsPane({ id, version }: { id: string; version: string }) {
   const data = useTabsData(id, version);
-  return data ? <ProductsTab data={data} /> : <p className="wx-note">Loading products…</p>;
+  return data ? <ProductsTab data={data} /> : <SkelCard label="Loading products…" cards={2} lines={4} />;
 }
 /** Current list prices for the Cost & pricing section; [] (and its "no pricing data yet" note) when the box has not copied them. */
 function usePrices(): Price[] | null {
@@ -135,10 +136,10 @@ function usePrices(): Price[] | null {
 function InventoryPane({ id, version, td }: { id: string; version: string; td: number | null }) {
   const data = useTabsData(id, version);
   const prices = usePrices();
-  return data ? <InventoryTab data={data} prices={prices} td={td} /> : <p className="wx-note">Loading inventory…</p>;
+  return data ? <InventoryTab data={data} prices={prices} td={td} /> : <SkelCard label="Loading inventory…" cards={2} lines={5} />;
 }
 function DetailWaiting({ well, request }: { well: Well | null | undefined; request: DetailRequest | null }) {
-  if (well === undefined) return <p className="wx-note">Loading well…</p>;
+  if (well === undefined) return <SkelCard label="Loading well…" cards={2} lines={4} />;
   if (request?.status === "error") return <section className="wx-card"><h2>Details not loaded</h2><p className="wx-note">The mud man app copy failed. Use Refresh this well to try again.</p></section>;
   return <section className="wx-card" aria-live="polite"><h2>Loading this well&apos;s full details</h2><p className="wx-note">This is the first time anyone opened this well, so its reports are being copied from the mud man app. It usually takes about a minute; this page updates by itself.</p></section>;
 }
@@ -171,7 +172,7 @@ function Properties({ well, onRefresh, busy }: { well: Well; onRefresh: () => vo
 
 function Safety({ id, version }: { id: string; version: string }) {
   const docs = useGroup(id, "safety", version);
-  if (!docs) return <p className="wx-note">Loading safety…</p>;
+  if (!docs) return <SkelCard label="Loading safety…" lines={5} />;
   const checks = asList<Record<string, unknown>>(docs.accidents?.byReport).map((row) => (row.accident || {}) as Record<string, boolean>);
   const tally = (key: string) => checks.filter((row) => row[key]).length;
   const forms = Object.values((docs.forms?.safety?.pdfs || {}) as Record<string, Record<string, string>>).sort((a, b) => String(b.yymmddhhmm || "").localeCompare(String(a.yymmddhhmm || "")));
@@ -186,7 +187,7 @@ function Safety({ id, version }: { id: string; version: string }) {
 
 function Notes({ id, version }: { id: string; version: string }) {
   const docs = useGroup(id, "notes", version);
-  if (!docs) return <p className="wx-note">Loading notes…</p>;
+  if (!docs) return <SkelCard label="Loading notes…" lines={5} />;
   const text = String(docs.wellNotes?.well_notes || "");
   const summary = (docs.summaryData?.well_notesAndSummaryData || {}) as Record<string, unknown>;
   const main = (summary.mainNotes || {}) as Record<string, unknown>;
@@ -199,7 +200,7 @@ function Notes({ id, version }: { id: string; version: string }) {
 
 function Volumes({ id, version }: { id: string; version: string }) {
   const docs = useGroup(id, "tracking", version);
-  if (!docs) return <p className="wx-note">Loading volume tracking…</p>;
+  if (!docs) return <SkelCard label="Loading volume tracking…" cards={2} lines={4} />;
   const volume = (docs.volumeTracking || {}) as Record<string, unknown>;
   if (!Object.keys(volume).length) return <p className="portal-empty">No volume tracking sheet for this well.</p>;
   const totals = (volume.totals || {}) as Record<string, unknown>;
@@ -237,7 +238,7 @@ function Documents({ id, version }: { id: string; version: string }) {
   // The chosen document type is kept in sessionStorage (cleared on log out), like the Wells list's spot.
   const [filter, setFilter] = useState<DocsType>(() => readWellsListState(uid)?.docsType || "all");
   const choose = (type: DocsType) => { setFilter(type); saveWellsListState(uid, { docsType: type }); };
-  if (!docs) return <p className="wx-note">Loading documents…</p>;
+  if (!docs) return <SkelRows label="Loading documents…" rows={6} />;
   const rows = Object.keys(docs).sort().flatMap((key) => asList<Record<string, string>>(docs[key].entries));
   const countOf = (type: DocsType) => (type === "all" ? rows.length : rows.filter((row) => row.source === type).length);
   const tabs = DOC_TYPES.filter((type) => type.id === "all" || countOf(type.id) > 0);

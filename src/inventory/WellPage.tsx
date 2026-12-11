@@ -1,3 +1,4 @@
+import { SkelRows, Spinner } from "../core/loaders";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { inventoryBotRequestWellRefresh, messageOf, type AppWellOption, type OpenXpressWell, type WellCandidate, type XpressCard, type XpressTicket } from "../core/api";
@@ -48,6 +49,7 @@ export default function WellPage() {
   const [changing, setChanging] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
+  const [linking, setLinking] = useState("");
   const [note, setNote] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState("");
@@ -126,7 +128,7 @@ export default function WellPage() {
       setQuery("");
       return;
     }
-    setBusy("link");
+    setBusy("link"); setLinking(well?.id ?? "remove");
     try {
       await linkWell(card.id, well?.id || "", well?.name || "");
       setChanging(false);
@@ -134,7 +136,7 @@ export default function WellPage() {
       await reload();
     } catch (cause) {
       setNote(messageOf(cause, "The app well link could not be saved."));
-    } finally { setBusy(""); }
+    } finally { setBusy(""); setLinking(""); }
   }
 
   const reports = useMemo(() => {
@@ -179,12 +181,12 @@ export default function WellPage() {
           </div>
           <div className="xb-acts">
             <button className="xb-btn" type="button" onClick={() => setChanging(true)} disabled={Boolean(busy)}>Change well</button>
-            <button className="xb-btn warn" type="button" onClick={() => void choose(null)} disabled={Boolean(busy)}>Remove</button>
+            <button className="xb-btn warn" type="button" onClick={() => void choose(null)} disabled={Boolean(busy)} aria-busy={linking === "remove"}>{linking === "remove" ? <><Spinner size={14} />Removing…</> : "Remove"}</button>
           </div>
         </div>}
         {card.link.appWellId && !changing && <div className="xb-asof">
           <span>{open?.note === "App data not copied yet" || (open && !open.unavailable && !open.appTickets.length && !open.appDataAsOf) ? "App data not copied yet" : `App data as of ${asOf(open?.appDataAsOf) || "—"}`}</span>
-          <button className="xb-btn" type="button" onClick={() => void requestRefresh()} disabled={Boolean(busy) || refreshing}>Refresh this well</button>
+          <button className="xb-btn" type="button" onClick={() => void requestRefresh()} disabled={Boolean(busy) || refreshing} aria-busy={busy === "refresh"}>{busy === "refresh" ? <><Spinner size={14} />Refreshing…</> : "Refresh this well"}</button>
         </div>}
         {open?.syncStatus === "stale" && <p className="xb-stale">The last app copy is stale.</p>}
         {refreshNote && <p className="xb-note">{refreshNote}</p>}
@@ -199,7 +201,7 @@ export default function WellPage() {
               <span>{well.rig || "—"}</span>
               <span>{well.operator || "—"}</span>
               <span>{suggestWhy(card, well)}</span>
-              <button className="xb-btn use" type="button" onClick={() => void choose(well)} disabled={Boolean(busy)}>Use this well</button>
+              <button className="xb-btn use" type="button" onClick={() => void choose(well)} disabled={Boolean(busy)} aria-busy={linking === well.id}>{linking === well.id ? <><Spinner size={14} />Saving…</> : "Use this well"}</button>
             </div>)}
             {(card.link.candidates || []).length === 0 && <p className="xb-empty">No suggested wells. Search the directory below.</p>}
           </div>
@@ -217,7 +219,7 @@ export default function WellPage() {
               <span>{well.rig || "—"}</span>
               <span>{well.operator || "—"}</span>
               <span>name, LSD, rig or operator contains “{query.trim()}”</span>
-              <button className="xb-btn use" type="button" onClick={() => void choose(well)} disabled={Boolean(busy)}>Use this well</button>
+              <button className="xb-btn use" type="button" onClick={() => void choose(well)} disabled={Boolean(busy)} aria-busy={linking === well.id}>{linking === well.id ? <><Spinner size={14} />Saving…</> : "Use this well"}</button>
             </div>)}
             {found.length === 0 && <p className="xb-empty">No app wells match that search.</p>}
           </div>}
@@ -226,7 +228,7 @@ export default function WellPage() {
         {card.link.appWellId && !changing && !note && <div className="xb-lbl">App reports for this well (last 30)</div>}
         {card.link.appWellId && !changing && !note && <div className="xb-rows">
           <div className="xb-rep head"><span>Report</span><span>Date</span><span>Tickets logged in this report</span></div>
-          {busy === "open" && <p className="xb-note">Reading this well…</p>}
+          {busy === "open" && <SkelRows label="Reading this well…" rows={4} />}
           {reports.map((report) => <div className="xb-rep" key={report.id}>
             <span className="xb-mono">{report.number ? `#${report.number}` : "—"}</span>
             <span>{pretty(report.date)}</span>

@@ -7,7 +7,7 @@ import { findRig, MoreMenu, useRigBoard } from "./rigData";
 function rowMenu(rigKey: string, row: XrefRow, preview: boolean, reload: () => Promise<void>, setNote: (value: string) => void) {
   const items: { label: string; to?: string; onClick?: () => void }[] = [];
   if (row.side === "app" || row.side === "xpress") items.push({ label: "Pair manually", to: `/inventory-bot/rig/${encodeURIComponent(rigKey)}/pair/${encodeURIComponent(row.id)}` });
-  if (row.side === "pair") items.push({ label: "Unpair", onClick: () => { void unpair(row, preview, reload, setNote); } });
+  if (row.side === "pair") items.push({ label: "Unpair", onClick: () => unpair(row, preview, reload, setNote) });
   if (row.side === "xpress" && row.ticketId) items.push({ label: "Move to rig", to: `/inventory-bot/move-ticket/${encodeURIComponent(row.ticketId)}` });
   return items;
 }
@@ -75,7 +75,7 @@ function Detail({ rigKey, row, preview, reload, setNote }: { rigKey: string; row
     {(row.fromWell || row.toWell) && <p className="xb-xfer-wells">{row.fromWell || "Another well"} → {row.toWell || "Another well"}</p>}
     {(row.suggestions || []).map((suggestion) => <div className="xb-suggest" key={`${suggestion.number}-${suggestion.date}`}>
       <span>Possible match: {suggestion.number} · {pretty(suggestion.date)} · {suggestion.compared ? `${suggestion.shared}/${suggestion.compared} products same` : "close date"}</span>
-      <MoreMenu label={`Pair with ${suggestion.number}`} items={[{ label: "Pair with this", onClick: () => { void pairWith(row, suggestion, preview, reload, setNote); } }]} />
+      <MoreMenu label={`Pair with ${suggestion.number}`} items={[{ label: "Pair with this", onClick: () => pairWith(row, suggestion, preview, reload, setNote) }]} />
     </div>)}
     <span className="xb-hide">{rigKey}</span>
   </div>;
@@ -122,7 +122,7 @@ export default function RigPage() {
   }
   const header = rig ? [
     { label: "Same rig as…", to: `/inventory-bot/rig/${encodeURIComponent(rig.key)}/merge` },
-    ...(rig.merged ? [{ label: "Unmerge", onClick: () => { void unmerge(); } }] : []),
+    ...(rig.merged ? [{ label: "Unmerge", onClick: () => unmerge() }] : []),
   ] : [];
 
   return <InventoryFrame title={rig?.name || "Rig"} eyebrow="" backTo="/inventory-bot/tickets">

@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useMemo, useState } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
 import type { UserRecord } from "../core/api";
@@ -29,7 +30,7 @@ export default function CompanyLog({ users, counts }: { users: UserRecord[]; cou
     {log.error && <div className="users-alert" role="alert">{log.error}</div>}
     {log.loading ? <div className="users-state" role="status"><span className="users-spinner" aria-hidden="true" /><p>Loading the access log…</p></div>
       : shown.length ? <ActivityList rows={shown} people={people} showPerson /> : <div className="users-state"><p>{rows.length ? "No loaded log lines match." : "No sign-ins or photo checks yet."}</p></div>}
-    {log.hasMore && <div className="mail-more"><button type="button" className="mail-more-button" disabled={log.loadingMore} onClick={() => void log.loadMore()}><ChevronDown size={18} aria-hidden="true" />{log.loadingMore ? "Loading…" : "Load 25 more"}</button></div>}
+    {log.hasMore && <div className="mail-more"><button type="button" className="mail-more-button" disabled={log.loadingMore} onClick={() => void log.loadMore()}>{log.loadingMore ? <Spinner size={16} /> : <ChevronDown size={18} aria-hidden="true" />}{log.loadingMore ? "Loading…" : "Load 25 more"}</button></div>}
     <p className="ua-note">Filters and search cover the {rows.length} lines loaded so far. Photo-check lines and photos are removed after 90 days. Sign-ins are logged from Dec 11, 2026.</p>
   </UsersFrame>;
 }

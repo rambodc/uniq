@@ -1,3 +1,4 @@
+import { SkelCard } from "../../core/loaders";
 import { lazy, Suspense, useMemo, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Box, ClipboardList, Droplets, Expand, Flag, Layers, LineChart, Package, ShieldCheck } from "lucide-react";
@@ -48,7 +49,7 @@ function Card({ title, icon: Icon, color, hint, span, children, id }: { title: s
 
 export default function OverviewBody({ id, well, model, children }: { id: string; well: Well; model: OverviewModel | null; children?: ReactNode }) {
   const view = useMemo(() => (model ? previewView(model) : null), [model]);
-  if (!model || !view) return <p className="wx-note">Loading the overview…</p>;
+  if (!model || !view) return <SkelCard label="Loading the overview…" cards={2} lines={4} />;
   const m = model; const legs = m.legs;
   const rig = [well.contractor_name, well.rig_name != null && well.rig_name !== "" ? `Rig ${well.rig_name}` : ""].filter(Boolean).join(" ") || "Rig not recorded";
   const onWell = duration(well.spud_date ? new Date(String(well.spud_date)).toISOString() : null, well.released_date ? new Date(String(well.released_date)).toISOString() : null);

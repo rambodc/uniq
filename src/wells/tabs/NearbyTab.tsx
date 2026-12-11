@@ -1,3 +1,4 @@
+import { Spinner } from "../../core/loaders";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Compass, MapPin, Navigation, PieChart, Ruler, Users } from "lucide-react";
@@ -94,5 +95,5 @@ function NearbyMap({ me, near, geo, radius, hover }: { me: { row: WellRow; lat: 
     return () => { dead = true; layer.current = null; map?.remove(); };
   }, [me, near, geo, radius]);
   useEffect(() => { const l = layer.current; if (!l) return; l.dots.forEach((d, id) => d.setStyle({ radius: id === hover ? 9 : 5, weight: id === hover ? 3 : 1.5, color: id === hover ? "#fff" : "#04121b" })); }, [hover]);
-  return <div className="wt-map"><div ref={box} className="wt-mapbox" role="img" aria-label={`Map of wells near ${me.row.name}`} />{!geo && <p className="wt-maploading">Loading legs…</p>}</div>;
+  return <div className="wt-map"><div ref={box} className="wt-mapbox" role="img" aria-label={`Map of wells near ${me.row.name}`} />{!geo && <p className="wt-maploading"><Spinner size={13} />Loading legs…</p>}</div>;
 }

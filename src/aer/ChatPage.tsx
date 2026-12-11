@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Archive, AudioLines, Check, Download, FileText, Loader2, RotateCcw, Send, Square } from "lucide-react";
@@ -177,7 +178,7 @@ function Composer({ chatId, wellId, initial = "", emailDefault, chips, limit, le
       <span className={length > limit ? "aer-count over" : "aer-count"}>{length.toLocaleString()} / {limit.toLocaleString()}{left != null ? ` · ${left} left today` : ""}</span>
       <span className="aer-send">
         <VoiceButton disabled={!!blocked} />
-        <button className="aer-primary" type="submit" disabled={!length || length > limit || sending || !!blocked} aria-busy={sending}><Send size={17} aria-hidden="true" /> {sending ? "Sending…" : "Send"}</button>
+        <button className="aer-primary" type="submit" disabled={!length || length > limit || sending || !!blocked} aria-busy={sending}>{sending ? <Spinner size={16} /> : <Send size={17} aria-hidden="true" />} {sending ? "Sending…" : "Send"}</button>
       </span>
     </div>
     {blocked && <p className="aer-count">{blocked}</p>}

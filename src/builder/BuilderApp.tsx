@@ -1,3 +1,4 @@
+import { Skel, Spinner } from "../core/loaders";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { doc, onSnapshot } from "firebase/firestore";
@@ -662,9 +663,9 @@ export default function BuilderApp() {
           <button className="bd-new" type="button" onClick={() => { setDrawer(false); setMenu(false); navigate("/builder"); }}>+ New build</button>
           <Link className="bd-dash" to="/dashboard" onClick={() => setDrawer(false)}>Dashboard</Link>
         </div>
-        {!items && !error && <div className="ws-empty">Loading builds…</div>}
+        {!items && !error && <div className="bd-skel-list" aria-busy="true" aria-label="Loading builds">{[0, 1, 2, 3, 4].map((i) => <div className="bd-skel-item" key={i}><Skel w={`${80 - (i % 3) * 14}%`} h={13} /><Skel w="40%" h={10} /></div>)}</div>}
         {items && <BuildList items={items} current={conversationId} />}
-        {items && hasMoreBuilds && <button type="button" className="bd-more-builds" disabled={loadingMoreBuilds} onClick={loadMoreBuilds}>{loadingMoreBuilds ? "Loading…" : "Load more"}</button>}
+        {items && hasMoreBuilds && <button type="button" className="bd-more-builds" disabled={loadingMoreBuilds} onClick={loadMoreBuilds}>{loadingMoreBuilds ? <><Spinner size={14} />Loading…</> : "Load more"}</button>}
       </aside>
       <section className="bd-main" aria-label="Build conversation">
         <header className="bd-head">
@@ -680,14 +681,14 @@ export default function BuilderApp() {
               {shown?.prUrl && <a href={shown.prUrl} target="_blank" rel="noopener noreferrer">Open pull request</a>}
               {shown?.agentUrl && <a href={shown.agentUrl} target="_blank" rel="noopener noreferrer">View in Cursor</a>}
               {shown?.branch && <button type="button" onClick={() => { void navigator.clipboard?.writeText(shown.branch || ""); setCopied(true); }}>Branch <span className="hint">{shown.branch}</span> <span className="copy">{copied ? "Copied" : "Copy"}</span></button>}
-              {help && (shown?.adminNotice ? <button type="button" disabled>Admin notified</button> : <button type="button" disabled={notifying} onClick={() => void notify()}>{notifying ? "Sending…" : "Notify admin"}</button>)}
+              {help && (shown?.adminNotice ? <button type="button" disabled>Admin notified</button> : <button type="button" disabled={notifying} onClick={() => void notify()}>{notifying ? <><Spinner size={14} />Sending…</> : "Notify admin"}</button>)}
               {shown && (renaming ? <form onSubmit={(event) => { event.preventDefault(); void saveName(); }}><input value={rename} aria-label="Build name" onChange={(event) => setRename(event.target.value)} /></form> : <button type="button" onClick={() => { setRenaming(true); setRename(shown.title); }}>Rename</button>)}
               <p className="bd-about">A green Builder pull request merges and deploys on its own. Anything else waits for you. Work stays in this repository.</p>
             </div>}
           </div>
         </header>
         {!conversationId && !view && <div className="bd-log"><div className="bd-col"><QuestionCard prompt="Which mini app should this live in?" options={STARTER} multi={false} answer="" onSubmit={(choice) => startWithChoice(choice)} /></div></div>}
-        {conversationId && !view && !error && <div className="bd-fill">Loading the build…</div>}
+        {conversationId && !view && !error && <div className="bd-log" aria-busy="true" aria-label="Loading the build"><div className="bd-col bd-skel-chat"><Skel w="55%" h={46} r={16} className="bd-skel-me" /><Skel w="78%" h={78} r={16} /><Skel w="48%" h={46} r={16} className="bd-skel-me" /><Skel w="70%" h={110} r={16} /></div></div>}
         {conversationId && !view && error && <div className="bd-fill">That build could not be loaded.</div>}
         {view && <div className="bd-log" ref={log}><ChatColumn conversation={view} extras={outgoing} now={now} busy={busy} refreshing={checking} onRefresh={conversationId ? refreshNow : undefined} onAnswer={(text) => send(text)} onContinue={() => send("Continue to preview")} onApprove={() => send("Approved, build it")} onPreviewFix={() => { setFixing(true); compose.current?.focus(); }} onOther={() => compose.current?.focus()} onRetry={(text, id) => send(text, id)} onFix={view.ship?.phase === "failed" ? () => send(`The deploy failed: ${view.ship?.detail || "it did not finish"}. Fix it and get the pull request green.`) : undefined} />
           {shown && startFailureNote(shown.error, shown.status, shown.agentUrl) && shown.ship?.phase !== "failed" && <div className="bd-col"><div className="bd-banner bad"><div><b>Failed</b><small>{startFailureNote(shown.error, shown.status, shown.agentUrl)}</small></div></div></div>}
@@ -700,7 +701,7 @@ export default function BuilderApp() {
             <input ref={picker} type="file" multiple hidden onChange={(event) => { addFiles([...(event.target.files || [])]); event.target.value = ""; }} />
             <button className="bd-clip" type="button" aria-label="Attach files" onClick={() => picker.current?.click()}><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M7.2 9.6 11.8 5a2.2 2.2 0 0 1 3.1 3.1l-6.2 6.2a3.2 3.2 0 0 1-4.5-4.5l6-6" /></svg></button>
             <textarea ref={compose} value={draft} rows={1} placeholder={placeholder} aria-label="Message" onChange={(event) => setDraft(event.target.value)} onPaste={(event) => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); addFiles(files); } }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); } }} />
-            <button className="bd-send" type="submit" disabled={!draft.trim() && !attached.length} aria-label="Send">↑</button>
+            <button className="bd-send" type="submit" disabled={!draft.trim() && !attached.length} aria-label="Send" aria-busy={outgoing.some((row) => row.pending === "sending")}>{outgoing.some((row) => row.pending === "sending") ? <Spinner size={16} /> : "↑"}</button>
           </form>
         </div>
       </section>

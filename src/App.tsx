@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import { BrandLoader } from "./core/loaders";
 import { Outlet, Route, Routes, useLocation } from "react-router-dom";
 import PublicSite from "./public/PublicSite";
 import { AuthProvider } from "./auth/AuthContext";
@@ -48,9 +49,9 @@ export default function App() {
     <Route element={<RequireMiniApp app="inventoryBot" />}><Route path="/inventory-bot/*" element={<InventoryApp />} /></Route>
     <Route element={<RequireMiniApp app="wells" />}><Route path="/wells/*" element={<PhotoGate app="wells"><WellsApp /></PhotoGate>} /></Route>
     <Route element={<RequireMiniApp app="aer" />}><Route path="/aer/*" element={<AerApp />} /></Route>
-    <Route element={<RequireMiniApp app="uniqGroupLogo" />}><Route path="/uniqgroup-logo" element={<Suspense fallback={null}><UniqGroupLogoApp /></Suspense>} /></Route>
+    <Route element={<RequireMiniApp app="uniqGroupLogo" />}><Route path="/uniqgroup-logo" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><UniqGroupLogoApp /></Suspense>} /></Route>
     <Route element={<RequireMiniApp app="users" />}><Route path="/users/*" element={<UsersApp />} /></Route>
-    <Route element={<RequireMiniApp app="builder" />}><Route path="/builder" element={<Suspense fallback={null}><BuilderApp /></Suspense>} /><Route path="/builder/:conversationId" element={<Suspense fallback={null}><BuilderApp /></Suspense>} /></Route>
+    <Route element={<RequireMiniApp app="builder" />}><Route path="/builder" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><BuilderApp /></Suspense>} /><Route path="/builder/:conversationId" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><BuilderApp /></Suspense>} /></Route>
     <Route element={<RequireMiniApp app="profile" />}><Route path="/profile" element={<ProfileApp />} /></Route>
     <Route element={<RequireMiniApp app="wells" />}><Route path="/profile/face-id/wells" element={<PhotoGate app="wells" enroll />} /></Route>
     </Route>

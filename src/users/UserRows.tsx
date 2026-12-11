@@ -1,3 +1,4 @@
+import { Skel } from "../core/loaders";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Search, UserPlus, X } from "lucide-react";
@@ -35,7 +36,7 @@ export default function UserRows({ users, disabled, counts, loading }: { users: 
       </label>
       {!disabled && <Link className="users-btn is-primary users-new" to="/users/new"><UserPlus size={18} aria-hidden="true" />Invite user</Link>}
     </div>
-    {loading && !users.length ? <div className="users-state" role="status"><span className="users-spinner" aria-hidden="true" /><p>Loading users…</p></div>
+    {loading && !users.length ? <ul className="ua-list" aria-busy="true" aria-label="Loading users">{[0, 1, 2, 3, 4, 5].map((i) => <li key={i}><div className="ua-row"><Skel w={48} h={48} circle /><span className="ua-row-id"><Skel w="40%" h={14} /><Skel w="60%" h={11} className="ld-gap" /></span><Skel w={74} h={22} r={11} /></div></li>)}</ul>
       : shown.length ? <>
         <p className="users-count" aria-live="polite">{query ? `${shown.length} of ${total}` : total} {disabled ? (total === 1 ? "disabled account" : "disabled accounts") : (total === 1 ? "user" : "users")}</p>
         <ul className="ua-list">{shown.map((u) => <UserRow key={u.uid} user={u} />)}</ul>

@@ -1,3 +1,4 @@
+import { BrandLoader } from "../core/loaders";
 import { useMemo, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import type { XpressCard, XpressTicket } from "../core/api";
@@ -59,7 +60,7 @@ export default function XpressBoard() {
       <span><i className="xb-dot r" /> Mismatch</span>
       <span><i className="xb-dot n" /> No app well linked yet</span>
     </div>
-    {!board && !error ? <p className="xb-note">Loading Xpress tickets…</p> : <div className="xb-grid">
+    {!board && !error ? <BrandLoader label="Loading Xpress tickets…" /> : <div className="xb-grid">
       {cards.map((card) => {
         const wellUrl = `${home}/well/${encodeURIComponent(card.id)}`;
         return <article className="xb-card" key={card.id}>

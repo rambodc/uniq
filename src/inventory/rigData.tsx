@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { inventoryBotXpressBoard, messageOf, type RigBoard, type RigCard, type XrefRow } from "../core/api";
@@ -57,8 +58,9 @@ export function findRow(board: RigBoard, rowId: string): { rig: RigCard | null; 
   return loose ? { rig: null, row: loose } : null;
 }
 
-export function MoreMenu({ label, items }: { label: string; items: { label: string; to?: string; onClick?: () => void }[] }) {
+export function MoreMenu({ label, items }: { label: string; items: { label: string; to?: string; onClick?: () => void | Promise<unknown> }[] }) {
   const [open, setOpen] = useState(false);
+  const [working, setWorking] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -77,11 +79,11 @@ export function MoreMenu({ label, items }: { label: string; items: { label: stri
   }, [open]);
   if (!items.length) return null;
   return <div className="xb-menu" ref={ref}>
-    <button className="xb-more" type="button" aria-label={label} aria-expanded={open} aria-haspopup="menu" onClick={(event) => { event.stopPropagation(); setOpen((value) => !value); }}>⋯</button>
+    <button className="xb-more" type="button" aria-label={label} aria-expanded={open} aria-haspopup="menu" aria-busy={working} disabled={working} onClick={(event) => { event.stopPropagation(); setOpen((value) => !value); }}>{working ? <Spinner size={14} /> : "⋯"}</button>
     {open && <div className="xb-menu-pop" role="menu">
       {items.map((item) => item.to
         ? <Link key={item.label} role="menuitem" to={item.to} onClick={(event) => { event.stopPropagation(); setOpen(false); }}>{item.label}</Link>
-        : <button key={item.label} type="button" role="menuitem" onClick={(event) => { event.stopPropagation(); setOpen(false); item.onClick?.(); }}>{item.label}</button>)}
+        : <button key={item.label} type="button" role="menuitem" onClick={(event) => { event.stopPropagation(); setOpen(false); const run = item.onClick?.(); if (run && typeof (run as Promise<unknown>).finally === "function") { setWorking(true); void (run as Promise<unknown>).finally(() => setWorking(false)); } }}>{item.label}</button>)}
     </div>}
   </div>;
 }

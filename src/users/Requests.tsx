@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, CircleCheck, Inbox, ScanFace } from "lucide-react";
@@ -37,7 +38,7 @@ export default function Requests({ counts, requests, toast }: { counts: TabCount
         <div className="ua-req-foot">
           <span className="ua-req-when">Asked {whenFull(r.at)}</span>
           {confirming === r.id
-            ? <span className="ua-req-confirm" role="group" aria-label="Confirm approval"><span>Reset {r.name.split(" ")[0]}&rsquo;s Face ID?</span><button type="button" className="users-btn is-small is-primary" disabled={busy} onClick={() => void approve(r)}>Yes, approve</button><button type="button" className="users-btn is-small" disabled={busy} onClick={() => setConfirming(null)}>Cancel</button></span>
+            ? <span className="ua-req-confirm" role="group" aria-label="Confirm approval"><span>Reset {r.name.split(" ")[0]}&rsquo;s Face ID?</span><button type="button" className="users-btn is-small is-primary" disabled={busy} onClick={() => void approve(r)}>{busy ? <><Spinner size={14} />Approving…</> : "Yes, approve"}</button><button type="button" className="users-btn is-small" disabled={busy} onClick={() => setConfirming(null)}>Cancel</button></span>
             : <button type="button" className="users-btn is-small is-primary" onClick={() => setConfirming(r.id)}><Check size={15} aria-hidden="true" />Approve</button>}
         </div>
       </li>;

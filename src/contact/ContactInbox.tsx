@@ -1,3 +1,4 @@
+import { Skel, Spinner } from "../core/loaders";
 import { useEffect, useState, type FormEvent } from "react";
 import { ChevronDown, Mail, Search, X } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -96,7 +97,10 @@ export default function ContactInbox() {
       </form>
     </div>
     {current.error && <div className="portal-status error" role="alert">{current.error}</div>}
-    {loading ? <p className="portal-empty">{query ? "Searching…" : "Loading messages…"}</p> : <>
+    {loading ? <ul className="mail-list" aria-busy="true" aria-label={query ? "Searching messages" : "Loading messages"}>{[0, 1, 2, 3, 4].map((i) => <li key={i}><div className="mail-row">
+        <Skel w={44} h={44} r={12} />
+        <span className="mail-row-body"><Skel w="45%" h={14} /><Skel w="65%" h={11} className="ld-gap" /><Skel w="90%" h={12} className="ld-gap" /></span>
+      </div></li>)}</ul> : <>
       <p className="mail-count" aria-live="polite">{countText}</p>
       {items.length === 0 ? <div className="mail-empty">
         <p className="portal-empty">{query ? `No ${folder} messages match “${query}”.` : "No messages found."}</p>
@@ -117,7 +121,7 @@ export default function ContactInbox() {
       {items.length > 0 && <div className="mail-more">
         {more
           ? <button type="button" className="mail-more-button" disabled={loadingMore} onClick={() => void loadMore()}>
-              <ChevronDown size={18} aria-hidden="true" />{loadingMore ? "Loading…" : `Load ${PAGE_SIZE} more`}
+              {loadingMore ? <Spinner size={16} /> : <ChevronDown size={18} aria-hidden="true" />}{loadingMore ? "Loading…" : `Load ${PAGE_SIZE} more`}
             </button>
           : items.length > PAGE_SIZE && <p className="mail-end">That’s all {items.length} {query ? "results" : "messages"}.</p>}
       </div>}

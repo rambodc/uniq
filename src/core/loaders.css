@@ -1,0 +1,40 @@
+/* Shared loaders: button spinner, skeleton blocks, branded loader. Colours come from the portal tokens, so light and dark both work. */
+.ld-spin{display:inline-block;flex:none;width:var(--s,16px);height:var(--s,16px);border:2px solid currentColor;border-right-color:transparent;border-radius:50%;opacity:.9;animation:ld-rot .7s linear infinite}
+@keyframes ld-rot{to{transform:rotate(360deg)}}
+button:disabled:has(.ld-spin){cursor:progress;opacity:.85}
+.ld-sk{display:block;flex:none;background:linear-gradient(90deg,color-mix(in srgb,var(--portal-text) 9%,var(--portal-panel-solid)) 25%,color-mix(in srgb,var(--portal-text) 3%,var(--portal-panel-solid)) 50%,color-mix(in srgb,var(--portal-text) 9%,var(--portal-panel-solid)) 75%);background-size:220% 100%;animation:ld-shimmer 1.3s linear infinite}
+@keyframes ld-shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
+
+/* Branded loader: no background by default. The globe is centred on the round body of the logo (logo-globe-centered.png), so the arc is concentric with it. */
+.ld-brand{--ld:150px;display:grid;justify-items:center;align-content:center;gap:10px;width:100%;min-height:300px;padding:24px;text-align:center;color:var(--portal-text)}
+.ld-brand.is-small{--ld:96px;min-height:190px}
+.ld-brand.is-page{min-height:100vh;min-height:100dvh}
+.ld-stage{position:relative;width:var(--ld);height:var(--ld);margin-bottom:calc(var(--ld) * .1)}
+.ld-stage::before{content:"";position:absolute;left:50%;top:50%;width:calc(var(--ld) * 1.2267);height:calc(var(--ld) * 1.2267);margin:calc(var(--ld) * -.6133) 0 0 calc(var(--ld) * -.6133);border-radius:50%;border:3px solid color-mix(in srgb,var(--portal-teal) 16%,transparent)}
+.ld-arc{position:absolute;inset:0;width:100%;height:100%;animation:ld-rot 1.6s linear infinite}
+.ld-arc circle{stroke:var(--portal-teal);stroke-dasharray:110 230}
+.ld-mark{position:absolute;left:50%;top:50%;width:calc(var(--ld) * 1.3);height:calc(var(--ld) * 1.3);max-width:none;margin:calc(var(--ld) * -.65) 0 0 calc(var(--ld) * -.65)}
+.ld-label{margin:6px 0 0;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.ld-sub{margin:0;color:var(--portal-muted);font-size:13px}
+
+@media(prefers-reduced-motion:reduce){
+  .ld-spin{animation-duration:2.4s}
+  .ld-sk,.ld-arc{animation:none}
+}
+
+/* Opening the workspace: the loader fills the page, the slow-connection Retry sits under it */
+.ld-center{padding:0;display:block}
+.ld-center>div{position:relative}
+.ld-slow{position:absolute;left:0;right:0;bottom:12vh;display:grid;justify-items:center;gap:12px;padding:0 16px;text-align:center}
+.ld-slow p{margin:0;color:var(--portal-muted);font-size:14px}
+button:has(>.ld-spin),a:has(>.ld-spin){display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.ld-gap{margin-top:6px}
+.ld-inline{display:inline-flex;align-items:center;gap:10px}
+
+.ld-skelcards{display:grid;gap:14px}
+.ld-skelcard{display:grid;gap:12px;padding:18px;border:1px solid var(--portal-line);border-radius:20px;background:var(--portal-panel)}
+.ld-skelrows{display:grid}
+.ld-skelrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--portal-line)}
+.ld-skelrow:first-child{border-top:0}
+.ld-skelrow>span{display:grid;gap:8px}
+.ld-inline-note{display:inline-flex;align-items:center;gap:8px;color:var(--portal-muted);font-size:13px}

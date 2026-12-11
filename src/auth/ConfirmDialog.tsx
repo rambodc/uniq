@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useEffect, useId, useRef } from "react";
 import { Archive, ArchiveRestore, Ban, Send, TriangleAlert } from "lucide-react";
 import "./confirm.css";
@@ -44,7 +45,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, busyLabel, tone
       <p id={bodyId}>{body}</p>
       <div className="users-dialog-actions">
         <button type="button" className="users-btn" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button type="button" className={tone === "danger" ? "users-btn is-danger" : "users-btn is-primary"} onClick={onConfirm} disabled={busy} aria-busy={busy}>{busy ? busyLabel || "Working…" : confirmLabel}</button>
+        <button type="button" className={tone === "danger" ? "users-btn is-danger" : "users-btn is-primary"} onClick={onConfirm} disabled={busy} aria-busy={busy}>{busy ? <><Spinner size={15} />{busyLabel || "Working…"}</> : confirmLabel}</button>
       </div>
     </div>}
   </dialog>;

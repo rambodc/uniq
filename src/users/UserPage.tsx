@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
 import { Ban, Check, ChevronDown, ChevronRight, CircleUser, Clock, KeyRound, Pencil, RotateCcw, ScanFace, ScrollText, Send, ShieldCheck, TriangleAlert } from "lucide-react";
@@ -68,7 +69,7 @@ export default function UserPage({ users, loading, reload, requests, toast }: Pr
         <Link className="users-btn is-small" to={`${base}/edit`}><Pencil size={15} aria-hidden="true" />Edit</Link>
         {!user.disabled && <button type="button" className="users-btn is-small" disabled={busy} onClick={() => setFlip("invite")}><Send size={15} aria-hidden="true" />{user.invite ? "Resend invite" : "Send invite"}</button>}
         {!user.you && (user.disabled
-          ? <button type="button" className="users-btn is-small" disabled={busy} onClick={enable}><RotateCcw size={15} aria-hidden="true" />Enable</button>
+          ? <button type="button" className="users-btn is-small" disabled={busy} onClick={enable}>{busy ? <Spinner size={15} /> : <RotateCcw size={15} aria-hidden="true" />}Enable</button>
           : <button type="button" className="users-btn is-small is-danger-text" disabled={busy} onClick={() => setFlip("disable")}><Ban size={15} aria-hidden="true" />Disable</button>)}
       </div>
     </section>
@@ -85,7 +86,7 @@ export default function UserPage({ users, loading, reload, requests, toast }: Pr
       {log.error && <div className="users-alert" role="alert">{log.error}</div>}
       {log.loading ? <div className="users-state" role="status"><span className="users-spinner" aria-hidden="true" /><p>Loading…</p></div>
         : log.rows.length ? <ActivityList rows={log.rows} people={people} showPerson={false} /> : <div className="users-state"><p>No sign-ins or photo checks yet.</p></div>}
-      {log.hasMore && <div className="mail-more"><button type="button" className="mail-more-button" disabled={log.loadingMore} onClick={() => void log.loadMore()}><ChevronDown size={18} aria-hidden="true" />{log.loadingMore ? "Loading…" : "Load 25 more"}</button></div>}
+      {log.hasMore && <div className="mail-more"><button type="button" className="mail-more-button" disabled={log.loadingMore} onClick={() => void log.loadMore()}>{log.loadingMore ? <Spinner size={16} /> : <ChevronDown size={18} aria-hidden="true" />}{log.loadingMore ? "Loading…" : "Load 25 more"}</button></div>}
     </section>}
     <ConfirmDialog open={flip === "disable"} tone="danger" title={`Disable ${name}?`} body={`${user.email} won't be able to sign in or open any mini app until you enable the account again. Nothing is deleted.`} confirmLabel="Disable user" busy={busy} onConfirm={disable} onCancel={() => setFlip(null)} />
     <ConfirmDialog open={flip === "invite"} title={user.invite ? "Resend invite?" : "Send invite?"} body={`${user.email} will get an email with a link to set a password and sign in to uniqenergy.com.`} confirmLabel={user.invite ? "Resend invite" : "Send invite"} busyLabel="Sending…" busy={busy} onConfirm={sendInvite} onCancel={() => setFlip(null)} />
@@ -148,7 +149,7 @@ function Access({ user, toast, base, reload }: { user: UserRecord; toast: Props[
     <h2><span className="ua-h-icon" style={{ "--tab": "#12caa7" } as CSSProperties}><ShieldCheck size={15} aria-hidden="true" /></span>Mini apps</h2>
     {user.you && !admin && <p className="users-field-hint">Ask another super admin to change your own access.</p>}
     <AppAccessList admin={admin} value={value} onChange={setValue} photoCheck={user.photoCheck} faceHref={`${base}/face`} disabled={busy || (user.you && !admin)} />
-    {dirty && <div className="users-form-bar"><button type="button" className="users-btn" disabled={busy} onClick={() => setValue(initial())}>Undo</button><button type="button" className="users-btn is-primary" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save changes"}</button></div>}
+    {dirty && <div className="users-form-bar"><button type="button" className="users-btn" disabled={busy} onClick={() => setValue(initial())}>Undo</button><button type="button" className="users-btn is-primary" disabled={busy} onClick={() => void save()}>{busy ? <><Spinner size={15} />Saving…</> : "Save changes"}</button></div>}
   </section>;
 }
 
@@ -163,7 +164,7 @@ function FaceId({ user, request, requests, toast }: { user: UserRecord; request?
   }
   return <div className="ua-stack">
     {request && <div className="ua-req-banner" role="status"><TriangleAlert size={18} aria-hidden="true" /><div><strong>{user.firstName} asked for a Face ID reset</strong><span>{request.reason ? `“${request.reason}” · ` : ""}{whenFull(request.at)}</span></div>
-      {confirm ? <span className="ua-req-confirm"><span>Reset the reference face?</span><button type="button" className="users-btn is-small is-primary" disabled={busy} onClick={() => void approve(request)}>Yes, approve</button><button type="button" className="users-btn is-small" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button></span>
+      {confirm ? <span className="ua-req-confirm"><span>Reset the reference face?</span><button type="button" className="users-btn is-small is-primary" disabled={busy} onClick={() => void approve(request)}>{busy ? <><Spinner size={14} />Approving…</> : "Yes, approve"}</button><button type="button" className="users-btn is-small" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button></span>
         : <button type="button" className="users-btn is-small is-primary" onClick={() => setConfirm(true)}><Check size={15} aria-hidden="true" />Approve</button>}
     </div>}
     <section className="ua-card" aria-label="Face ID"><h2><span className="ua-h-icon" style={{ "--tab": "#9b6bff" } as CSSProperties}><ScanFace size={15} aria-hidden="true" /></span>Face ID</h2>

@@ -11,7 +11,9 @@ import { PageShell } from "../auth/Shell";
 import { AppIcon } from "../auth/AppIcon";
 import { ICONS, MINI_APPS, PHOTO_CHECK_APP_IDS, USER_TYPE_LABELS } from "../auth/miniApps";
 import Avatar from "../auth/Avatar";
-import { prepareAvatar } from "./avatar";
+import { makeAvatar, openPhoto, type Crop, type Working } from "./avatar";
+import PhotoCropper from "./PhotoCropper";
+import { Skel, Spinner } from "../core/loaders";
 import { checkPasswordChange, passwordErrorMessage } from "./password";
 import "./profile.css";
 
@@ -46,6 +48,8 @@ export default function ProfileApp() {
   const [photoNotice, setPhotoNotice] = useState("");
   const [photoError, setPhotoError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState<"" | "open" | "save" | "remove">("");
+  const [draft, setDraft] = useState<Working | null>(null);
   const [pwOpen, setPwOpen] = useState(false);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -81,20 +85,27 @@ export default function ProfileApp() {
   async function choose(file: File | undefined) {
     if (input.current) input.current.value = "";
     if (!file) return;
-    setBusy(true); setPhotoError(""); setPhotoNotice("");
+    setPhotoBusy("open"); setPhotoError(""); setPhotoNotice("");
+    try { setDraft(await openPhoto(file)); }
+    catch (cause) { setPhotoError(messageOf(cause, "The photo could not be opened.")); } finally { setPhotoBusy(""); }
+  }
+  async function savePhoto(crop: Crop) {
+    if (!draft) return;
+    setPhotoBusy("save"); setPhotoError(""); setPhotoNotice("");
     try {
-      const prepared = await prepareAvatar(file);
+      const prepared = await makeAvatar(draft, crop);
       await setMyPhoto(prepared);
       setFull(`data:image/jpeg;base64,${prepared.photo}`);
       await refreshAccess();
+      setDraft(null);
       setPhotoNotice("Your photo was updated.");
-    } catch (cause) { setPhotoError(messageOf(cause, "The photo could not be saved.")); } finally { setBusy(false); }
+    } catch (cause) { setPhotoError(messageOf(cause, "The photo could not be saved.")); } finally { setPhotoBusy(""); }
   }
   async function remove() {
-    setBusy(true); setPhotoError(""); setPhotoNotice("");
+    setPhotoBusy("remove"); setPhotoError(""); setPhotoNotice("");
     try { await removeMyPhoto(); setFull(null); await refreshAccess(); setPhotoNotice("Your photo was removed."); }
     catch (cause) { setPhotoError(messageOf(cause, "The photo could not be removed.")); }
-    finally { setBusy(false); }
+    finally { setPhotoBusy(""); }
   }
   async function changePassword(event: FormEvent) {
     event.preventDefault();
@@ -142,20 +153,25 @@ export default function ProfileApp() {
       <div className="pp-content">
         {tab === "account" && <section className="pp-card">
           <SectionHead icon={CircleUserRound} accent="#15b8a6" title="Account" text="Your photo and the details on your account." />
-          <div className="pp-block pp-photo">
-            <Avatar src={full ?? profile.photo} firstName={profile.firstName} lastName={profile.lastName} size={88} />
+          {draft ? <div className="pp-block pp-cropblock"><PhotoCropper work={draft} saving={photoBusy === "save"} onSave={(crop) => void savePhoto(crop)} onCancel={() => { setDraft(null); setPhotoError(""); }} />
+            {photoError && <div className="portal-status error" role="alert">{photoError}</div>}</div>
+          : <div className="pp-block pp-photo">
+            <span className={photoBusy === "remove" ? "pp-avatar-wrap is-busy" : "pp-avatar-wrap"}>
+              <Avatar src={full ?? profile.photo} firstName={profile.firstName} lastName={profile.lastName} size={88} />
+              {photoBusy === "remove" && <span className="pp-avatar-spin"><Spinner size={24} /></span>}
+            </span>
             <div className="pp-photo-copy">
               <h3>Profile photo</h3>
-              <p>JPEG, PNG or WebP, up to 5 MB. It is cropped to a square. Only you can change it.</p>
-              <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void choose(event.target.files?.[0])} />
+              <p>JPEG, PNG, WebP or HEIC, up to 40 MB. Big phone photos are fine: they are shrunk on your device, and you crop them to a circle next. Only you can change it.</p>
+              <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden onChange={(event) => void choose(event.target.files?.[0])} />
               <div className="portal-row">
-                <button type="button" disabled={busy} onClick={() => input.current?.click()}><Camera size={16} aria-hidden="true" /> {profile.photo ? "Replace photo" : "Upload photo"}</button>
-                {profile.photo && <button type="button" disabled={busy} onClick={() => void remove()}>Remove</button>}
+                <button type="button" disabled={!!photoBusy} aria-busy={photoBusy === "open"} onClick={() => input.current?.click()}>{photoBusy === "open" ? <Spinner size={16} /> : <Camera size={16} aria-hidden="true" />} {photoBusy === "open" ? "Preparing photo…" : profile.photo ? "Replace photo" : "Upload photo"}</button>
+                {profile.photo && <button type="button" disabled={!!photoBusy} aria-busy={photoBusy === "remove"} onClick={() => void remove()}>{photoBusy === "remove" ? <><Spinner size={16} /> Removing…</> : "Remove"}</button>}
               </div>
               {photoNotice && <div className="portal-status success" role="status">{photoNotice}</div>}
               {photoError && <div className="portal-status error" role="alert">{photoError}</div>}
             </div>
-          </div>
+          </div>}
           <div className="pp-block">
             <h3>Your details</h3>
             <p className="pp-muted">A super admin sets your name and email.</p>
@@ -186,12 +202,13 @@ export default function ProfileApp() {
               <label>Confirm new password<input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="new-password" /></label>
               {passwordNotice && <div className="portal-status success" role="status">{passwordNotice}</div>}
               {passwordError && <div className="portal-status error" role="alert">{passwordError}</div>}
-              <button className="button-primary" type="submit" disabled={busy}>Change password</button>
+              <button className="button-primary" type="submit" disabled={busy}>{busy ? <><Spinner />Changing…</> : "Change password"}</button>
             </form>}
           </div>
           <div className="pp-block">
             <h3>Your recent sign-ins</h3>
-            <p className="pp-muted">{settings ? `${settings.loginCount} ${settings.loginCount === 1 ? "sign-in" : "sign-ins"} since Dec 11, 2026. If one isn't you, change your password.` : "Loading…"}</p>
+            <p className="pp-muted">{settings ? `${settings.loginCount} ${settings.loginCount === 1 ? "sign-in" : "sign-ins"} since Dec 11, 2026. If one isn't you, change your password.` : <Skel w="70%" h={14} />}</p>
+            {!settings && !settingsError && <ul className="pp-signins" aria-busy="true" aria-label="Loading sign-ins">{[0, 1, 2].map((i) => <li key={i}><Skel w={36} h={36} r={10} /><span><Skel w="60%" h={13} /><Skel w="40%" h={11} className="ld-gap" /></span><Skel w={74} h={12} /></li>)}</ul>}
             {settingsError && <div className="portal-status error" role="alert">{settingsError}</div>}
             {settings && (settings.signIns.length ? <ul className="pp-signins">{settings.signIns.map((row) => <li key={row.id}>
               <span className="pp-mini-icon" style={{ "--accent": "#3b82f6" } as CSSProperties}>{row.device?.mobile ? <Smartphone size={18} aria-hidden="true" /> : <Monitor size={18} aria-hidden="true" />}</span>
@@ -215,10 +232,10 @@ export default function ProfileApp() {
         {tab === "notifications" && <section className="pp-card">
           <SectionHead icon={Bell} accent="#f0a020" title="Notifications" text="Choose which emails you get." />
           {settingsError && <div className="portal-status error" role="alert">{settingsError}</div>}
-          {!settings ? <p className="pp-muted">Loading…</p> : settings.notifications.contactAvailable ? <div className="pp-block pp-line">
+          {!settings ? <div className="pp-block pp-line" aria-busy="true"><Skel w={36} h={36} r={10} /><span className="pp-disclosure-text"><Skel w="55%" h={14} /><Skel w="80%" h={11} className="ld-gap" /></span><Skel w={46} h={26} r={13} /></div> : settings.notifications.contactAvailable ? <div className="pp-block pp-line">
             <span className="pp-mini-icon" style={{ "--accent": "#2899f5" } as CSSProperties}><Bell size={18} aria-hidden="true" /></span>
             <span className="pp-disclosure-text"><strong>New Contact Form message</strong><small>An email to {profile.email} when someone sends a message on uniqenergy.com.</small></span>
-            <button type="button" role="switch" aria-checked={settings.notifications.contactEmail} aria-label="New Contact Form message email" disabled={notifyBusy} className={settings.notifications.contactEmail ? "pp-switch on" : "pp-switch"} onClick={() => void toggleContactEmail()}><span /></button>
+            <span className="ld-inline">{notifyBusy && <Spinner size={16} />}<button type="button" role="switch" aria-checked={settings.notifications.contactEmail} aria-label="New Contact Form message email" disabled={notifyBusy} className={settings.notifications.contactEmail ? "pp-switch on" : "pp-switch"} onClick={() => void toggleContactEmail()}><span /></button></span>
           </div> : <p className="pp-muted">None of your mini apps send emails yet. When you get Contact Form, its email setting shows here.</p>}
         </section>}
 

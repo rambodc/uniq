@@ -1,3 +1,4 @@
+import { Skel, Spinner } from "../core/loaders";
 import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { archiveContactInquiry, getContactInquiry, messageOf, restoreContactInquiry, type Inquiry } from "../core/api";
@@ -67,7 +68,11 @@ export default function ContactDetail() {
   return <PageShell title={inquiry?.name || "Message"} eyebrow="Contact Form" appId="contact" back backTo={backTo}>
     {error && <div className="portal-status error" role="alert">{error}</div>}
     {notice && <div className="portal-status success">{notice}</div>}
-    {items == null ? <p className="portal-empty">Loading message…</p> : !inquiry ? <p className="portal-empty">This message is no longer in the inbox.</p> : <article className="portal-panel mail-detail">
+    {items == null ? <article className="portal-panel mail-detail" aria-busy="true" aria-label="Loading message">
+      <div className="mail-detail-top"><Skel w={120} h={20} r={10} /><Skel w={110} h={12} /></div>
+      <div style={{ display: "grid", gap: 14, margin: "18px 0" }}>{[0, 1, 2, 3].map((i) => <Skel key={i} w={`${70 - i * 8}%`} h={14} />)}</div>
+      <div style={{ display: "grid", gap: 10 }}>{[92, 100, 85, 60].map((w, i) => <Skel key={i} w={`${w}%`} h={13} />)}</div>
+    </article> : !inquiry ? <p className="portal-empty">This message is no longer in the inbox.</p> : <article className="portal-panel mail-detail">
       <div className="mail-detail-top">
         <span className="mail-badge">{inquiryLabel(inquiry.inquiryType)}{inquiry.productName ? ` · ${inquiry.productName}` : ""}</span>
         <time dateTime={inquiry.createdAt ?? undefined}>{formatInquiryDate(inquiry.createdAt, true)}</time>
@@ -84,7 +89,7 @@ export default function ContactDetail() {
         {legacy.map((field) => <div key={field.key}><dt>{field.label}</dt><dd><FieldValue value={field.value} /></dd></div>)}
       </dl>}
       <div className="mail-actions">
-        <button type="button" className="portal-text-button" disabled={busy} onClick={() => void toggleArchive()}>{archived ? "Restore" : "Archive"}</button>
+        <button type="button" className="portal-text-button" disabled={busy} onClick={() => void toggleArchive()}>{busy ? <><Spinner size={14} />{archived ? "Restoring…" : "Archiving…"}</> : archived ? "Restore" : "Archive"}</button>
       </div>
     </article>}
   </PageShell>;

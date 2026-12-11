@@ -27,3 +27,5 @@ No Cloud Function. The route is lazy-loaded from `src/App.tsx`.
 ## Connections
 
 Brand files under `public/brand/` are the same family the portal bar uses (`/brand/uniqenergy-mark-64.png`). Do not redraw or recolour those files unless the request asks. The tile is registered in `functions/miniApps.js` (`Orbit` icon). Nothing else reads this scene.
+
+- **Loading:** until the 3D scene reports ready the page shows the shared branded loader (`BrandLoader` from `src/core/loaders.tsx`) in the middle of the black page; the route itself loads lazily behind the full-page loader.

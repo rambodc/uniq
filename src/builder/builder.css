@@ -199,3 +199,8 @@
   .bd-work-step { background: none; -webkit-text-fill-color: currentColor; color: var(--accent); }
   .bd-done { transform: none; }
 }
+.bd-skel-list{display:grid;gap:4px;padding:4px 10px}
+.bd-skel-item{display:grid;gap:8px;padding:10px 8px}
+.bd-skel-chat{display:grid;gap:14px;padding-top:24px}
+.bd-skel-chat .bd-skel-me{justify-self:end}
+.bd-more-builds:has(.ld-spin){display:inline-flex;align-items:center;justify-content:center;gap:8px}

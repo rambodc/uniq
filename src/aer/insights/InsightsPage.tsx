@@ -1,3 +1,4 @@
+import { SkelCard } from "../../core/loaders";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ChangeEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PageShell } from "../../auth/Shell";
@@ -147,7 +148,7 @@ export default function InsightsPage() {
       {/* Built from our own escaped strings (render.ts); links are handled by the router below. */}
       <div onClick={onClick} role="presentation" dangerouslySetInnerHTML={{ __html: top }} />
       {tab === "ask" ? <AskTab /> : failed ? <p className="aeri-state" role="alert">The AER summaries could not be loaded. Refresh the page to try again.</p>
-        : !D ? <p className="aeri-state">Loading AER insights…</p>
+        : !D ? <SkelCard label="Loading AER insights…" cards={3} lines={4} />
           : <div ref={body} onClick={onClick} onChange={onChange} onSubmit={onSubmit} role="presentation" dangerouslySetInnerHTML={{ __html: html }} />}
     </div>
   </PageShell>;
