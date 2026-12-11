@@ -17,6 +17,7 @@ import { loadGeo, mapPosition, STATUS_COLORS, STATUS_LABELS, statusKey, toLngLat
 import { agoLabel, clearRecent, touchRecent, useRecentWells, type RecentItem } from "../recent/recent";
 import { captureMapThumb, pushTempOrigin } from "../../portal/useRestorableView";
 import { fromSearch, initialState, sameFilters, saveState, toSearch, type HomeState, type MapSeg } from "./state";
+import { BrandLoader, InlineLoading } from "../../core/loaders";
 import "./wellsHome.css";
 
 const TILES = {
@@ -736,7 +737,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       <div className="wh-zoom wh-glass"><button type="button" aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Plus size={18} /></button><button type="button" aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Minus size={18} /></button></div>
       <button type="button" className="wh-fab wh-glass" aria-label="Show all wells" title="Show all wells" onClick={() => fitAll(placed, searching ? 12.5 : 9, 700)}><Crosshair size={18} /></button>
     </div>
-    {showLegs && (view?.z ?? 0) < LEGS_MIN_ZOOM && !selected && <div className="wh-hint wh-glass">Zoom in to see wellbore legs</div>}
+    {!rows && !error && <div className="wh-brandload"><BrandLoader label="Loading wells…" sub="Getting every well, its legs and the map" /></div>}
     {calloutRow && callPos && <MapCallout map={mapRef} pos={callPos} row={calloutRow} legs={calloutLegs} geoLoaded={!!geo} onOpenTab={(tab) => openWell(calloutRow.id, tab)} onClose={() => setCallout("")} onFit={fitLegs} />}
   </section>;
 
@@ -821,7 +822,7 @@ function WellCard({ row, pos, legs, geoLoaded, pad, compact, onBack, onPick, onF
     </div>
     {legs.length > 0 ? <div className="wh-legs"><div className="wh-h"><span>{legs.length} wellbore leg{legs.length === 1 ? "" : "s"}</span><button type="button" onClick={onFit}>Fit legs</button></div>
       <ul>{legs.map((l) => <li key={l.i}><i style={{ background: legColor(l.i) }} /><b>Leg {l.i + 1}</b><span>{l.md ? `TD ${l.md.toLocaleString("en-CA")} m` : ""}</span></li>)}</ul></div>
-      : <p className="wh-muted">{geoLoaded ? "No wellbore legs recorded for this well yet." : "Loading wellbore legs…"}</p>}
+      : <p className="wh-muted">{geoLoaded ? "No wellbore legs recorded for this well yet." : <InlineLoading>Loading wellbore legs…</InlineLoading>}</p>}
     {pad.length > 0 && <div className="wh-pad"><div className="wh-h"><span>Also on this pad · {pad.length}</span></div>
       <ul>{pad.slice(0, 6).map((p) => <li key={p.row.id}><button type="button" className="wh-res" onClick={() => onPick(p.row.id)}><i className="wh-dot" style={{ color: STATUS_COLORS[p.s] }} /><span className="wh-res-main"><strong>{p.row.name}</strong><small>{p.row.operator} · {p.row.lsd}</small></span>{p.row.rig ? <span className="wh-rig">Rig {p.row.rig}</span> : <span />}</button></li>)}</ul></div>}
   </div>;
@@ -885,7 +886,7 @@ function MapCallout({ map, pos, row, legs, geoLoaded, onOpenTab, onClose, onFit 
         const addLine = (pts: [number, number][]) => { for (let i = 1; i < pts.length; i++) segs.push({ a: m.project(pts[i - 1]), b: m.project(pts[i]) }); };
         for (const l of legsRef.current) addLine(l.pts.map((pt) => toLngLat(lat, lon, pt)));
         for (const f of m.queryRenderedFeatures({ layers: ["legs"] })) { const g = f.geometry; if (g.type === "LineString") addLine(g.coordinates as [number, number][]); else if (g.type === "MultiLineString") for (const line of g.coordinates) addLine(line as [number, number][]); }
-        const obstacles: Box[] = [".wh-tl > *", ".wh-tr > *", ".wh-hint", ".wh-fback", ".wh-opt"].flatMap((sel) => { const e = c.parentElement?.querySelector(sel); if (!e) return []; const r = e.getBoundingClientRect(); const o = c.getBoundingClientRect(); return [{ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }]; });
+        const obstacles: Box[] = [".wh-tl > *", ".wh-tr > *", ".wh-fback", ".wh-opt"].flatMap((sel) => { const e = c.parentElement?.querySelector(sel); if (!e) return []; const r = e.getBoundingClientRect(); const o = c.getBoundingClientRect(); return [{ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }]; });
         const pinTop = 46, pinHalf = 15, gap = 12, edge = 8;
         let best: CallSide = "top", bestScore = Infinity; let bx = 0, by = 0;
         CALL_SIDES.forEach((sd, rank) => {

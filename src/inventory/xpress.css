@@ -275,11 +275,6 @@
 .ix-left-row p{margin:0;color:#fcd9a0;font-size:12.5px}
 .ix-left-row > span{color:var(--mut);font-size:12px;text-align:right}
 @media(max-width:980px){.ix-cards,.ix-stats,.ix-split,.ix-left-row{grid-template-columns:1fr}.ix-wrow{grid-template-columns:22px 1fr}.ix-wrow.head{display:none}.ix-asof{flex-direction:column;align-items:flex-start}}
-.xb-load{min-height:340px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
-.xb-spin{width:36px;height:36px;border-radius:50%;border:3px solid #22345a;border-top-color:var(--teal);animation:xb-spin .8s linear infinite}
-.xb-load p{margin:0;color:var(--mut);font-size:14px;font-weight:600}
-@keyframes xb-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.xb-spin{animation:none}}
 .pu-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px}
 .pu-card{border:1px solid #243656;border-radius:16px;background:#121c31;padding:12px 14px}
 .pu-card span{display:block;color:var(--mut);font-size:12px;font-weight:700}
@@ -366,7 +361,6 @@
 .xb.mi{--card:#121c31;--card-line:#243656;--row-line:#1a2a46;--neg:#fca5a5;--neg-bg:#2a1418;--neg-line:#7f1d1d;--c3-bg:linear-gradient(150deg,#123c45 0%,#10223a 70%);--c3-line:#19c3b155;--c3-sub:#bfeee8;--tot:#bff3ec;--pack-bg:#16243f;--pack-fg:#9fb3d3}
 .portal-root[data-theme="light"] .xb.mi{--bg:#fff;--panel:#fff;--panel2:#f7fbfa;--line:rgba(6,32,43,.12);--text:#06202b;--mut:#4d6672;--teal:#0c9a78;--card:#fff;--card-line:rgba(6,32,43,.12);--row-line:rgba(6,32,43,.1);--neg:#b42318;--neg-bg:#fde9e7;--neg-line:#e7b7b2;--c3-bg:linear-gradient(150deg,#e7f7f2 0%,#fff 70%);--c3-line:#0c9a7866;--c3-sub:#0c9a78;--tot:#0c9a78;--pack-bg:#e7f7f2;--pack-fg:#3d5a64;background:#fff;border:1px solid var(--line);box-shadow:0 16px 40px rgba(6,32,43,.08)}
 .portal-root[data-theme="light"] .xb.mi .ix-chip.on{background:#d7f6ec;border-color:#0c9a7866;color:#06202b}
-.portal-root[data-theme="light"] .xb.mi .xb-spin{border-color:#d7e5e1;border-top-color:var(--teal)}
 .mi-wh{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:-4px 0 16px;color:var(--mut);font-size:13px}
 .mi-wh b{color:var(--text);font-weight:750}
 .mi-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}

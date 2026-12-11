@@ -1,3 +1,4 @@
+import { BrandLoader, Spinner } from "../core/loaders";
 import { useState, type ReactNode } from "react";
 import { PageShell } from "../auth/Shell";
 import { canOpenTicketPdf, openTicketPdf } from "./ticketPdf";
@@ -34,12 +35,9 @@ export function Rig() {
   </svg>;
 }
 
-/** Centered in the panel, under the tabs. The page header stays usable. */
+/** Centered in the panel, under the tabs, with no backdrop. The page header stays usable. */
 export function PageLoader({ children }: { children: string }) {
-  return <div className="xb-load" role="status" aria-live="polite">
-    <div className="xb-spin" aria-hidden="true" />
-    <p>{children}</p>
-  </div>;
+  return <BrandLoader label={children} />;
 }
 
 export function InventoryFrame({ title, eyebrow = "Inventory Bot", backTo = "/dashboard", pulledAt, source, className, children }: { title: string; eyebrow?: string; backTo?: string; pulledAt?: string; source?: "xpress" | "mim"; className?: string; children: ReactNode }) {
@@ -53,16 +51,18 @@ export function InventoryFrame({ title, eyebrow = "Inventory Bot", backTo = "/da
 
 export function TicketPdf({ ticket, label, plain, mark }: { ticket: { number: string; hasPdf?: boolean; pdfPath?: string }; label?: string; plain?: boolean; mark?: boolean }) {
   const [note, setNote] = useState("");
+  const [opening, setOpening] = useState(false);
   const text = label || ticket.number;
   if (!canOpenTicketPdf(ticket)) return label ? null : <span className={plain ? "xb-mono" : undefined}>{ticket.number}</span>;
   return <>
-    <button className={`xb-pdf${plain ? " plain" : ""}${mark ? " ret" : ""}`} type="button" aria-label={`Open PDF for ${ticket.number}`} onClick={(event) => {
+    <button className={`xb-pdf${plain ? " plain" : ""}${mark ? " ret" : ""}`} type="button" aria-label={`Open PDF for ${ticket.number}`} aria-busy={opening} disabled={opening} onClick={(event) => {
       event.preventDefault();
       event.stopPropagation();
       setNote("");
-      void openTicketPdf(ticket.pdfPath || "").catch((error: unknown) => setNote(error instanceof Error ? error.message : "The PDF could not be opened."));
+      setOpening(true);
+      void openTicketPdf(ticket.pdfPath || "").catch((error: unknown) => setNote(error instanceof Error ? error.message : "The PDF could not be opened.")).finally(() => setOpening(false));
     }}>
-      <PdfIcon /><span>{text}</span>
+      {opening ? <Spinner size={12} /> : <PdfIcon />}<span>{opening ? "Opening…" : text}</span>
     </button>
     {note && <span className="xb-pdf-note" role="alert">{note}</span>}
   </>;

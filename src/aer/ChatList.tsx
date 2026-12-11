@@ -1,3 +1,4 @@
+import { Skel } from "../core/loaders";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Archive, ArchiveRestore, ArrowRight, DatabaseZap, Fuel, MessageSquarePlus } from "lucide-react";
@@ -48,7 +49,7 @@ export default function ChatList() {
     <div className="portal-toolbar"><form onSubmit={(event) => event.preventDefault()}><input type="search" placeholder="Search your chats" aria-label="Search your chats" value={query} onChange={(event) => setQuery(event.target.value)} /></form></div>
     {actionError && <p className="portal-empty" role="alert">{actionError}</p>}
     {error && <p className="portal-empty" role="alert">Your chats could not be loaded. Refresh the page to try again.</p>}
-    {!chats && !error && <p className="mail-count">Loading chats…</p>}
+    {!chats && !error && <ul className="mail-list" aria-busy="true" aria-label="Loading chats">{[0, 1, 2, 3, 4].map((i) => <li key={i}><div className="mail-row"><Skel w={44} h={44} r={12} /><span className="mail-row-body"><Skel w="50%" h={14} /><Skel w="30%" h={11} className="ld-gap" /></span></div></li>)}</ul>}
     {chats && <>
       <p className="mail-count">{shown.length === 1 ? "1 chat" : `${shown.length} chats`}{archived ? " archived" : ""} · <button type="button" className="aer-toggle" onClick={() => setArchived((v) => !v)}>{archived ? "Show current chats" : "Show archived"}</button></p>
       {shown.length === 0 ? <p className="portal-empty">{archived ? "No archived chats." : needle ? "No chats match." : "No chats yet. Start one with New chat."}</p> : <ul className="mail-list">

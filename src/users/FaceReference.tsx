@@ -1,3 +1,4 @@
+import { Skel, Spinner } from "../core/loaders";
 import { useState } from "react";
 import { CalendarClock, Repeat, RotateCcw, ScanFace, ShieldOff, Timer, TriangleAlert } from "lucide-react";
 import type { MiniAppId } from "../auth/miniApps";
@@ -18,12 +19,13 @@ export function FaceReference({ uid, app, info }: { uid: string; app: MiniAppId;
   const [big, setBig] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [note, setNote] = useState("");
   const view = async () => {
-    setBusy(true); setNote("");
+    setBusy(true); setViewing(true); setNote("");
     try { const result = await getPhotoCheckFace({ uid, app }); setBig(result.photo); if (!result.photo) setNote("The reference photo file is missing. Reset it so the next check enrolls again."); }
     catch (error) { setNote(messageOf(error, "The reference photo could not be loaded.")); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setViewing(false); }
   };
   const reset = async () => {
     setBusy(true); setNote("");
@@ -33,7 +35,7 @@ export function FaceReference({ uid, app, info }: { uid: string; app: MiniAppId;
   };
   return <div className="pc-faceref">
     <div className="pc-faceref-row">
-      {face?.thumb ? <img className={`pc-faceref-thumb${big ? " is-big" : ""}`} src={big || face.thumb} alt="Reference face" /> : <span className="pc-faceref-thumb is-empty" aria-hidden="true"><ScanFace size={22} /></span>}
+      {viewing ? <Skel w={92} h={92} r={14} className="pc-faceref-thumb" /> : face?.thumb ? <img className={`pc-faceref-thumb${big ? " is-big" : ""}`} src={big || face.thumb} alt="Reference face" /> : <span className="pc-faceref-thumb is-empty" aria-hidden="true"><ScanFace size={22} /></span>}
       <div className="pc-faceref-text">
         <strong>Reference face</strong>
         <span>{face ? `Enrolled ${when(face.enrolledAt) ?? ""}; later checks must match it.` : "None yet. Their next photo check becomes the reference."}</span>
@@ -41,12 +43,12 @@ export function FaceReference({ uid, app, info }: { uid: string; app: MiniAppId;
       </div>
     </div>
     {face && !confirming && <div className="pc-faceref-actions">
-      {!big && face.thumb && <button type="button" className="users-btn is-small" disabled={busy} onClick={() => void view()}>View full photo</button>}
+      {!big && face.thumb && <button type="button" className="users-btn is-small" disabled={busy} onClick={() => void view()}>{viewing ? <><Spinner size={14} />Opening photo…</> : "View full photo"}</button>}
       <button type="button" className="users-btn is-small" disabled={busy} onClick={() => setConfirming(true)}><RotateCcw size={15} aria-hidden="true" />Reset reference face</button>
     </div>}
     {confirming && <div className="pc-faceref-confirm" role="group" aria-label="Confirm reset">
       <p>Reset the reference face? Their next photo check is asked right away and becomes the new reference.</p>
-      <div className="pc-faceref-actions"><button type="button" className="users-btn is-small is-danger" disabled={busy} onClick={() => void reset()}>Reset</button><button type="button" className="users-btn is-small" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button></div>
+      <div className="pc-faceref-actions"><button type="button" className="users-btn is-small is-danger" disabled={busy} onClick={() => void reset()}>{busy ? <><Spinner size={14} />Resetting…</> : "Reset"}</button><button type="button" className="users-btn is-small" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button></div>
     </div>}
     {note && <p className="users-field-hint" role="status">{note}</p>}
   </div>;

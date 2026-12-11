@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { CENTRE_LOGO_URL, GROUP_LOGOS } from "./groupScene";
+import { BrandLoader } from "../core/loaders";
 import "./uniqgroup.css";
 
 /** Orbit phase (seconds) for the still frame shown when motion is reduced: every logo is clear of the mark. */
@@ -41,6 +42,7 @@ export default function UniqGroupLogoApp() {
   return <div className="ug-page" ref={stage}>
     {webgl ? <canvas ref={canvas} className={ready ? "ug-canvas is-ready" : "ug-canvas"} aria-label="The UniqEnergy globe with UniqEnergy, Uniquem, Kemko and Alchem in orbit. Drag to turn the view; click a company logo to open its website." role="img" />
       : <img className="ug-still" src={CENTRE_LOGO_URL} alt="UniqEnergy" />}
+    {webgl && !ready && <div className="ug-loading"><BrandLoader label="Preparing the Uniq Group…" /></div>}
     <Link className="ug-back" to="/dashboard" aria-label="Back to the dashboard"><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></Link>
     <nav className="ug-sites" aria-label="Uniq Group companies">
       {LISTED.map((logo) => <a key={logo.id} href={logo.site} target="_blank" rel="noopener noreferrer">{logo.name}</a>)}

@@ -1,3 +1,4 @@
+import { SkelCard } from "../core/loaders";
 import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { dayLabel, loadGroup, loadReport, loadWell, type DocMap } from "./data";
@@ -32,7 +33,7 @@ export default function ReportPage() {
   const report = ready ? ready.report : undefined;
   const title = report ? `Report #${String(report.reportNumber ?? "")}${report.reportDay ? ` · ${dayLabel(report.reportDay)}` : ""}` : "Report";
   return <WellsPage title={title} eyebrow={well ? `Wells · ${String(well.name || "")}` : "Wells"} backTo={`/wells/${encodeURIComponent(id)}/reports`}>
-    {report === undefined ? <p className="wx-note">Loading report…</p> : !report || !ready ? <h2>That report is not in the copy.</h2> : <Body id={id} well={well} report={report} reportId={reportKey} inventory={ready.inventory} all={ready.all} />}
+    {report === undefined ? <SkelCard label="Loading report…" cards={3} lines={4} /> : !report || !ready ? <h2>That report is not in the copy.</h2> : <Body id={id} well={well} report={report} reportId={reportKey} inventory={ready.inventory} all={ready.all} />}
   </WellsPage>;
 }
 

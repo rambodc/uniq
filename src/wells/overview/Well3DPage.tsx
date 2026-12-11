@@ -1,3 +1,4 @@
+import { BrandLoader } from "../../core/loaders";
 import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useParams } from "react-router-dom";
 import { loadIndex, loadWell, type WellRow } from "../data";
@@ -45,7 +46,7 @@ export default function Well3DPage() {
   };
   return <WellsPage title={name} eyebrow="Wells · Well · 3D view" backTo={back}>
     <p className="wx-sub">{meta}</p>
-    {!model || !view ? <p className="wx-note">Loading the 3D view…</p> : <div className="wo-open3d">
+    {!model || !view ? <BrandLoader label="Loading the 3D view…" /> : <div className="wo-open3d">
       <div className="wo-stage-wrap">
         <div className="wo-chips" role="toolbar" aria-label="3D view options">
           <span className="wo-chipgrp"><button type="button" className={colorBy === "legs" ? "on" : ""} onClick={() => setColorBy("legs")}>Sections</button><button type="button" className={colorBy === "mud" ? "on" : ""} onClick={() => setColorBy("mud")} disabled={!dens.length}>Mud weight</button></span>
@@ -55,7 +56,7 @@ export default function Well3DPage() {
         {model.legs.length > 1 && <div className="wo-chips wo-legchips" role="group" aria-label="Show or hide legs">{model.legs.map((l) => <button key={l.index} type="button" aria-pressed={!hidden.includes(l.index)} className={`wo-legchip${hidden.includes(l.index) ? "" : " on"}`} style={{ "--c": l.color } as CSSProperties} onClick={() => toggle(l.index)}><i />{l.label}</button>)}
           <button type="button" aria-pressed={allVisible} className={`wo-legchip${allVisible ? " on" : ""}`} onClick={toggleAll}>All</button></div>}
         <div className="wo-stage">
-          <Suspense fallback={<p className="wx-note">Loading 3D…</p>}><Well3D model={model} mode="full" view={view} cmd={cmd} /></Suspense>
+          <Suspense fallback={<BrandLoader label="Loading 3D…" />}><Well3D model={model} mode="full" view={view} cmd={cmd} /></Suspense>
           <div className="wo-zoom"><button type="button" aria-label="Zoom in" onClick={() => setCmd({ id: cmd.id + 1, kind: "in" })}>+</button><button type="button" aria-label="Zoom out" onClick={() => setCmd({ id: cmd.id + 1, kind: "out" })}>−</button><button type="button" aria-label="Reset view" onClick={() => setCmd({ id: cmd.id + 1, kind: "reset" })}>⟲</button></div>
           {colorBy === "mud" && dens.length > 0 && <div className="wo-mwleg"><b>Mud weight by depth</b><div className="wo-grad" style={{ background: `linear-gradient(90deg,${mudColor(lo, lo, hi)},${mudColor(lo + (hi - lo) / 3, lo, hi)},${mudColor(lo + (2 * (hi - lo)) / 3, lo, hi)},${mudColor(hi, lo, hi)})` }} /><div className="wo-ends"><span>{fmt(lo)} kg/m³</span><span>{fmt(hi)} kg/m³</span></div></div>}
           {exag > 1 && model.lateralTvd && <p className="wo-exagnote">Depth stretched {exag}× below {fmt(model.lateralTvd[0] - 5)} m TVD</p>}

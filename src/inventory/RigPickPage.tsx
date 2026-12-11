@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { inventoryBotSaveCorrection, messageOf } from "../core/api";
@@ -21,6 +22,7 @@ export default function RigPickPage({ mode }: { mode: "merge" | "move" | "pair" 
     : pairHit?.rig && pairHit.row.side === "xpress"
       ? [...pairHit.rig.needs.filter((row) => row.side === "app"), ...pairHit.rig.pending]
       : [];
+  const [working, setWorking] = useState("");
   const title = mode === "merge" ? "Same rig as…" : mode === "pair" ? "Pair manually" : "Move to rig";
 
   function toggle(key: string) {
@@ -28,24 +30,29 @@ export default function RigPickPage({ mode }: { mode: "merge" | "move" | "pair" 
   }
 
   async function saveMerge() {
-    if (!source) return;
+    if (!source || working) return;
     if (preview) { navigate(back); return; }
+    setWorking("merge");
     try {
       for (const key of picked) await inventoryBotSaveCorrection({ type: "alias", rig: key, into: source.key });
       navigate(back);
     } catch (cause) {
       setNote(messageOf(cause, "The rigs could not be merged."));
+      setWorking("");
     }
   }
 
   async function saveMove(key: string) {
     const number = board?.loose.find((row) => row.ticketId === ticketId)?.number || board?.rigs.flatMap((rig) => rig.needs).find((row) => row.ticketId === ticketId)?.number || "";
     if (preview) { navigate(`/inventory-bot/rig/${encodeURIComponent(key)}`); return; }
+    if (working) return;
+    setWorking(key);
     try {
       await inventoryBotSaveCorrection({ type: "rig", xpress: number, rig: key });
       navigate(`/inventory-bot/rig/${encodeURIComponent(key)}`);
     } catch (cause) {
       setNote(messageOf(cause, "The ticket could not be moved."));
+      setWorking("");
     }
   }
 
@@ -54,11 +61,14 @@ export default function RigPickPage({ mode }: { mode: "merge" | "move" | "pair" 
     const xpress = pairHit?.row.side === "xpress" ? pairHit.row.number : other.number;
     const dest = pairHit?.rig?.key || "";
     if (preview) { navigate(back); return; }
+    if (working) return;
+    setWorking(other.number);
     try {
       await inventoryBotSaveCorrection({ type: "pair", wellId: app.wellId, reportId: app.reportId, index: app.index, xpress });
       navigate(dest ? `/inventory-bot/rig/${encodeURIComponent(dest)}` : back);
     } catch (cause) {
       setNote(messageOf(cause, "The tickets could not be paired."));
+      setWorking("");
     }
   }
 
@@ -74,7 +84,7 @@ export default function RigPickPage({ mode }: { mode: "merge" | "move" | "pair" 
           <span>{rig.operator || "—"}</span>
         </div>)}
       </div>
-      <div className="xb-acts"><button className="xb-btn use" type="button" disabled={!picked.length} onClick={() => void saveMerge()}>Merge these rigs</button></div>
+      <div className="xb-acts"><button className="xb-btn use" type="button" disabled={!picked.length || Boolean(working)} aria-busy={working === "merge"} onClick={() => void saveMerge()}>{working === "merge" ? <><Spinner size={14} />Merging…</> : "Merge these rigs"}</button></div>
     </section>}
     {board && mode === "move" && <section className="xb-section">
       <div className="xb-shead"><h2>Choose the rig</h2><p>The ticket moves onto that rig. The app data stays as it is.</p></div>
@@ -82,7 +92,7 @@ export default function RigPickPage({ mode }: { mode: "merge" | "move" | "pair" 
         {rigChoices.map((rig) => <div className="xb-line" key={rig.key}>
           <span>{rig.name}</span>
           <span>{rig.operator || "—"}</span>
-          <button className="xb-btn use" type="button" onClick={() => void saveMove(rig.key)}>Move here</button>
+          <button className="xb-btn use" type="button" disabled={Boolean(working)} aria-busy={working === rig.key} onClick={() => void saveMove(rig.key)}>{working === rig.key ? <><Spinner size={14} />Moving…</> : "Move here"}</button>
         </div>)}
       </div>
     </section>}
@@ -93,7 +103,7 @@ export default function RigPickPage({ mode }: { mode: "merge" | "move" | "pair" 
           <span>{pretty(row.date)}</span>
           <span className="xb-mono">{row.number}</span>
           <span className="xb-xref-sum">{row.summary}</span>
-          <button className="xb-btn use" type="button" onClick={() => void savePair(row)}>Pair</button>
+          <button className="xb-btn use" type="button" disabled={Boolean(working)} aria-busy={working === row.number} onClick={() => void savePair(row)}>{working === row.number ? <><Spinner size={14} />Pairing…</> : "Pair"}</button>
         </div>)}
         {!pairChoices.length && <p className="xb-note">Nothing on this rig is waiting to be paired.</p>}
       </div>

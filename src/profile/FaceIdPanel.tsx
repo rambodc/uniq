@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Clock, RotateCcw, ScanFace, Send } from "lucide-react";
@@ -50,7 +51,7 @@ export default function FaceIdPanel({ app }: { app: MiniAppId }) {
       {info.enrolled && !pending && !asking && <button type="button" className="pp-action" onClick={() => setAsking(true)}><RotateCcw size={16} aria-hidden="true" /> Request reset</button>}
       {info.enrolled && !pending && asking && <div className="pp-form">
         <label>Why does it need a reset? (optional)<textarea value={reason} maxLength={300} rows={2} onChange={(event) => setReason(event.target.value)} placeholder="For example: new glasses, the photo was dark" /></label>
-        <div className="portal-row"><button type="button" className="button-primary" disabled={busy} onClick={() => void ask()}><Send size={16} aria-hidden="true" /> {busy ? "Sending…" : "Send request"}</button><button type="button" disabled={busy} onClick={() => setAsking(false)}>Cancel</button></div>
+        <div className="portal-row"><button type="button" className="button-primary" disabled={busy} onClick={() => void ask()}>{busy ? <Spinner size={16} /> : <Send size={16} aria-hidden="true" />} {busy ? "Sending…" : "Send request"}</button><button type="button" disabled={busy} onClick={() => setAsking(false)}>Cancel</button></div>
         <p className="pp-muted">You can&rsquo;t reset your own Face ID. A super admin approves it.</p>
       </div>}
       {info.request?.status === "approved" && info.enrolled === false && <p className="pp-muted">Your last reset was approved {withYear(info.request.decidedAt)}{info.request.decidedBy ? ` by ${info.request.decidedBy}` : ""}.</p>}

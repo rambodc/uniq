@@ -1,3 +1,4 @@
+import { Spinner } from "../core/loaders";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { messageOf, type XpressCard, type XpressTicket } from "../core/api";
@@ -20,7 +21,7 @@ export default function MovePage() {
   const { board, reload, preview, moveTicket, home, source } = useBoard();
   const ticket = board?.unassigned.find((row) => row.id === id) || board?.cards.flatMap((card) => card.tickets).find((row) => row.id === id) || null;
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const needle = query.trim().toLowerCase();
   const cards = useMemo(() => (board?.cards || []).filter((card) => !needle || `${card.name} ${card.operator} ${card.lsd} ${card.rig}`.toLowerCase().includes(needle)), [board, needle]);
@@ -32,14 +33,14 @@ export default function MovePage() {
       navigate(home);
       return;
     }
-    setBusy(true);
+    setBusy(card.id);
     try {
       await moveTicket(ticket.id, card.id);
       await reload();
       navigate(home);
     } catch (cause) {
       setNote(messageOf(cause, "The ticket could not be moved."));
-      setBusy(false);
+      setBusy("");
     }
   }
 
@@ -89,7 +90,7 @@ function ChargeRows({ ticket }: { ticket: XpressTicket }) {
   return <>{ticket.charges.map((charge, index) => <tr key={`${charge.service}-${index}`}><td>{charge.service}</td><td className="xb-note">{[charge.qty || "", charge.billingMethod].filter(Boolean).join(" ")}</td><td className="num">{new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" }).format(charge.total || 0)}</td></tr>)}</>;
 }
 
-function CardList({ cards, busy, onMove }: { cards: XpressCard[]; busy: boolean; onMove: (card: XpressCard) => void }) {
+function CardList({ cards, busy, onMove }: { cards: XpressCard[]; busy: string; onMove: (card: XpressCard) => void }) {
   return <div className="xb-rows">
     <div className="xb-mrow head"><span>Well card</span><span>LSD</span><span>Rig</span><span>On card</span><span /></div>
     {cards.map((card) => <div className="xb-mrow" key={card.id}>
@@ -97,7 +98,7 @@ function CardList({ cards, busy, onMove }: { cards: XpressCard[]; busy: boolean;
       <span className="xb-mono">{card.lsd || "—"}</span>
       <span>{card.rig || "—"}</span>
       <span>{card.ticketCount} {card.ticketCount === 1 ? "ticket" : "tickets"}</span>
-      <button className="xb-btn use" type="button" onClick={() => onMove(card)} disabled={busy}>Move here</button>
+      <button className="xb-btn use" type="button" onClick={() => onMove(card)} disabled={Boolean(busy)} aria-busy={busy === card.id}>{busy === card.id ? <><Spinner size={14} />Moving…</> : "Move here"}</button>
     </div>)}
     {cards.length === 0 && <p className="xb-empty">No well cards match.</p>}
   </div>;

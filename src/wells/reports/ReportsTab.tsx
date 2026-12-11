@@ -1,3 +1,4 @@
+import { SkelRows } from "../../core/loaders";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Search } from "lucide-react";
@@ -20,7 +21,7 @@ export default function ReportsTab({ id, version }: { id: string; version: strin
   const [section, setSection] = useState("");
   const [oldest, setOldest] = useState(false);
   const rows = useMemo(() => (data?.key === key ? data.rows : null), [data, key]);
-  if (!rows) return <p className="wx-note">Loading reports…</p>;
+  if (!rows) return <SkelRows label="Loading reports…" rows={6} />;
   if (!rows.length) return <section className="wx-card"><h2>Daily reports</h2><p className="wx-note">No daily reports in the copy yet.</p></section>;
 
   const sections = [...new Set(rows.map((r) => r.section).filter(Boolean))];

@@ -1,3 +1,4 @@
+import { BrandLoader } from "../core/loaders";
 import { lazy, Suspense, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import ReportPage from "./ReportPage";
@@ -15,7 +16,7 @@ export default function WellsApp() {
   const [kept, setKept] = useState(atHome);
   if (atHome && !kept) setKept(true);
   return <>
-    {kept && <div className="wh-keep" hidden={!atHome}><Suspense fallback={<p className="wx-note wh-loading">Loading the map…</p>}><WellsHome active={atHome} /></Suspense></div>}
+    {kept && <div className="wh-keep" hidden={!atHome}><Suspense fallback={<BrandLoader page label="Loading the map…" />}><WellsHome active={atHome} /></Suspense></div>}
     {!atHome && <Routes>
       <Route path=":wellId/reports/:reportId" element={<ReportPage />} />
       <Route path=":wellId" element={<Navigate to="overview" replace />} />

@@ -7,6 +7,7 @@ import { safeNext } from "./next";
 import { NOT_AUTHORIZED, RESET_CONTINUE_URL, RESET_SENT, accessErrorMessage, resetOutcome, signInErrorMessage } from "./signInMessages";
 import { useAuth } from "./AuthContext";
 import LoadingScreen from "./LoadingScreen";
+import { Spinner } from "../core/loaders";
 import { ThemeToggle } from "./Theme";
 
 export default function SignIn() {
@@ -56,7 +57,7 @@ export default function SignIn() {
         {error && <div className="portal-status error" role="alert">{error}</div>}
         <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" /></label>
         <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password" /></label>
-        <button className="button-primary" disabled={busy} type="submit">{busy ? "Signing in…" : "Sign in"}</button>
+        <button className="button-primary" disabled={busy} type="submit">{busy ? <><Spinner />Signing in…</> : "Sign in"}</button>
         <button type="button" className="portal-text-button" onClick={() => switchTo("reset")}>Forgot password?</button>
       </form>
       : <form className="portal-card" onSubmit={reset}>
@@ -67,7 +68,7 @@ export default function SignIn() {
         {error && <div className="portal-status error" role="alert">{error}</div>}
         {sent && <div className="portal-status success" role="status">{RESET_SENT}</div>}
         <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" /></label>
-        <button className="button-primary" disabled={busy} type="submit">{busy ? "Sending…" : sent ? "Send again" : "Send reset link"}</button>
+        <button className="button-primary" disabled={busy} type="submit">{busy ? <><Spinner />Sending…</> : sent ? "Send again" : "Send reset link"}</button>
         <button type="button" className="portal-text-button" onClick={() => switchTo("signin")}>Back to sign in</button>
       </form>}
   </main>;
