@@ -6,9 +6,20 @@
     { "collectionGroup": "tickets", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "warehouseCode", "order": "ASCENDING" }, { "fieldPath": "postedAt", "order": "DESCENDING" }] },
     { "collectionGroup": "tickets", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "rig", "order": "ASCENDING" }, { "fieldPath": "postedAt", "order": "DESCENDING" }] },
     { "collectionGroup": "tickets", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "lsdNorm", "order": "ASCENDING" }, { "fieldPath": "postedAt", "order": "DESCENDING" }] },
-    { "collectionGroup": "stock", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "warehouseCode", "order": "ASCENDING" }, { "fieldPath": "date", "order": "DESCENDING" }] }
+    { "collectionGroup": "stock", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "warehouseCode", "order": "ASCENDING" }, { "fieldPath": "date", "order": "DESCENDING" }] },
+    { "collectionGroup": "contactInquiries", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "archived", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }] },
+    { "collectionGroup": "accessLog", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "uid", "order": "ASCENDING" }, { "fieldPath": "at", "order": "DESCENDING" }] }
   ],
   "fieldOverrides": [
+    {
+      "collectionGroup": "logins",
+      "fieldPath": "at",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
     {
       "collectionGroup": "aer",
       "fieldPath": "hasData",

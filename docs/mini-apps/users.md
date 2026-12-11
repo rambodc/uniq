@@ -4,19 +4,18 @@ Super admins only. Route `/users`. Staff never see the tile, and the callables u
 
 ## Screens
 
-Routes live under `/users/*` (nested `Routes` in `src/users/UsersApp.tsx`, which loads the list once and shares it):
+Routes live under `/users/*` (nested `Routes` in `src/users/UsersApp.tsx`, which loads the user list and the Face ID requests once and shares them). Every page has top tabs (`src/users/UsersTabs.tsx`): Users, Disabled accounts, Access log, Requests (with counts).
 
-- `/users` — the list (`src/users/UserList.tsx`). Search (name, email, type, mini app names), filter chips with counts (All, Super admins, Staff, Disabled, Invite issues), and an "Invite user" button. Compact cards: the round photo or person icon (`src/auth/Avatar.tsx`) sits top-left beside the name and email; the next line is the type ("Staff" with up to two mini app chips and "+N more", "Super admin" with "All mini apps", or "Profile only"); then badges for You, Disabled, invite status, and last sign-in. Card actions: Edit, Send/Resend invite (not on disabled accounts), Disable/Enable (not on yourself). A banner appears when invites bounced, were marked spam, or failed. Loading skeletons, empty and no-match states, and a retry on load errors.
-- `/users/new` and `/users/:uid/edit` — the form (`src/users/UserForm.tsx`) on its own page with a Back link to the list. Sections: Name (first, last), Sign-in (email), Access (Staff or Super admin as large choices; staff pick mini apps as tiles with Select all / Clear). Fields are checked in the browser with the server's rules and errors show beside the field. On phones Save and Cancel stay in a sticky bar at the bottom. Cancel with unsaved changes asks to discard. An edit link opened directly waits for the list, and an unknown uid shows "not found". Unknown sub-paths go back to `/users`.
-- The form has a **Photo check** section for each mini app that uses it (only Wells now; `src/users/PhotoCheckSection.tsx`), shown for people with that app and for super admins: Every time / Every 15 min / Once a day (default) / Never, with the consent date and last check. Saving calls `setPhotoCheckFrequency({ uid, app, frequency })`, which also recomputes the person's pass. `listUsers` returns each person's `photoCheck` settings.
-- `/users/access-log` — the access log (`src/users/AccessLog.tsx`): every photo check, newest first, grouped by day, with search and filters (mini app, network area only). `/users/access-log/:app/:id` — one entry on its own page: the photo, time with the year (America/Edmonton), a map of the GPS point with its accuracy (or the network area when there was no GPS), device and browser, whether it came from a phone code, and the consent date. `listAccessLog` and `getAccessEntry` are super admin only; the photo comes back inline from `getAccessEntry` (the Storage file is never readable from a browser).
-- Send invite and Disable open an in-app confirmation (`src/users/ConfirmDialog.tsx`, a `<dialog>`; Escape cancels, a bottom sheet on phones). Disable uses the danger style. Enable runs straight away. The page never uses `window.confirm` or `alert`.
-- Results show as toasts (`src/users/Toasts.tsx`): success, or the failure reason (for example an invite that was not sent).
+- `/users` — active people (`src/users/UserRows.tsx`). Each row is only the round photo (or the person silhouette, `src/auth/Avatar.tsx`), name, email and type; the whole row opens the person's page. Search covers name, email, type and mini app names. "Invite user" opens `/users/new`.
+- `/users/disabled` — disabled accounts, same rows. Disabled people never show on the main list.
+- `/users/access-log` — the company access log (`src/users/CompanyLog.tsx`, `ActivityList.tsx`): every sign-in and photo check, newest first, grouped by day (dates with the year, America/Edmonton), 25 at a time with Load more (`listActivityLog`). Filter chips (Everything, Sign-ins, Photo checks, Face issues) and search act on the lines loaded so far. Photo-check lines open `/users/access-log/:app/:id` (`AccessLog.tsx` `AccessLogEntry`: photo, map, device, consent date; `getAccessEntry`).
+- `/users/requests` — Face ID reset requests (`src/users/Requests.tsx`, `listFaceRequests`). Approve asks inline, then `approveFaceRequest` resets the reference face (same as Reset) and records who approved and when. Earlier requests are listed below.
+- `/users/:uid` with tabs Overview, Access (`/access`), Face ID (`/face`), Access log (`/log`) — one person (`src/users/UserPage.tsx`, loaded with `getUser`). Overview: last login, total logins (counted from Dec 11, 2026), last device, created date, type, mini apps, photo check, recent activity. Access: the compact mini app list (`AppAccessList.tsx`): colour icon, name and a switch per assignable mini app; switching an app on opens its options right under the row. Only real options from `MINI_APP_FEATURES` show (today: Wells "How often should photo check run?" Every time / Every 15 min / Once a day (default) / Never); other apps say "No extra options". Save calls `updateUser` and `setPhotoCheckFrequency`. Face ID: a pending request banner with Approve, and the reference face per mini app with View full photo and Reset (`FaceReference.tsx`). Access log: that person's lines, 25 at a time. Header actions: Edit, Send/Resend invite, Disable/Enable (not on yourself).
+- `/users/new` and `/users/:uid/edit` — the form (`src/users/UserForm.tsx`): Name, Sign-in (email), Access (Staff or Super admin, then the same `AppAccessList`). New users get any non-default photo check frequency right after `createUser`. Cancel with unsaved changes asks to discard.
+- Send invite and Disable open the in-app confirmation (`src/auth/ConfirmDialog.tsx`; a click outside or Escape cancels, a bottom sheet on phones). Approve and Reset confirm inline. No `window.confirm` or `alert`. Results show as toasts (`src/users/Toasts.tsx`).
 - Super admins store an empty `miniApps` array because they receive every app. You cannot disable yourself. At least one active super admin must remain.
 
-Pure helpers (search, filters, chips, invite badge, validation) are in `src/users/userHelpers.ts`, tested in `src/users/users.test.tsx`. Styles are in `src/users/users.css` and use the portal theme tokens.
-
-A super admin can change their own name here. Another super admin must change their email, type, or mini apps.
+Pure helpers (search, invite badge, validation) are in `src/users/userHelpers.ts` and date helpers in `src/users/activity.ts`, tested in `src/users/users.test.tsx`. Styles are in `src/users/users.css`.
 
 ## Firestore
 
@@ -30,7 +29,12 @@ A super admin can change their own name here. Another super admin must change th
 - `invite` — `null`, or `{ status, at, by, resendId, error, checkedAt }`. `status` is `sent`, `delivered`, `delayed`, `bounced`, `complained`, or `failed`.
 - `createdAt`, `createdBy`, `updatedAt`, `updatedBy`
 
-`userView` also returns Firebase Auth `lastSignInAt`. Passwords are never stored or returned. Create sets a random password and `emailVerified: true`, then emails a one-time Firebase reset link to `https://uniqenergy.com/signin`.
+- `loginCount`, `lastLoginAt` — written by `recordSignIn` (below)
+- `notifications.contactEmail` — the person's own "New Contact Form message" email choice (Profile → Notifications)
+
+`users/{uid}/logins/{logId}` — one row per fresh sign-in (`at`, `uid`, `email`, `name`, `device`, `ip`, `ipArea`), written by `recordSignIn` (called once by the sign-in page after access is confirmed; repeats within a minute count once). Read by `getMySettings` (own last 10) and `listActivityLog` (collection group `logins`, ordered by `at`; index in `firestore.indexes.json`). Closed to browsers.
+
+`userView` also returns Firebase Auth `lastSignInAt`, `loginCount` and `lastLoginAt`. Passwords are never stored or returned. Create sets a random password and `emailVerified: true`, then emails a one-time Firebase reset link to `https://uniqenergy.com/signin`.
 
 ## Storage
 
@@ -38,8 +42,9 @@ None of its own. Thumbnails on the list come from `users/{uid}.photo.thumb`. Pho
 
 ## Code
 
-- Frontend: `src/users/UsersApp.tsx` (routes, shared list, toasts), `UserList.tsx`, `UserForm.tsx`, `ConfirmDialog.tsx`, `Toasts.tsx`, `userHelpers.ts`, `users.css`. Callables in `src/core/api.ts`: `listUsers`, `createUser`, `updateUser`, `setUserDisabled`, `sendUserInvite`, and for photo check `setPhotoCheckFrequency`, `listAccessLog`, `getAccessEntry` (`functions/photo-check-functions.js`). Also `PhotoCheckSection.tsx`, `AccessLog.tsx`.
-- Functions: `functions/users-functions.js` (those five callables) and `functions/users.js` (validation). Invites: `functions/invite.js`, `functions/mailer.js` (`sendInviteEmail`). `listUsers` and `createUser` and `sendUserInvite` use the Resend secret.
+- Frontend: `src/users/UsersApp.tsx` (routes, shared list and requests, toasts), `UsersTabs.tsx`, `UserRows.tsx`, `UserPage.tsx`, `UserForm.tsx`, `AppAccessList.tsx`, `FaceReference.tsx`, `CompanyLog.tsx`, `ActivityList.tsx`, `useActivityLog.ts`, `activity.ts`, `Requests.tsx`, `AccessLog.tsx`, `Toasts.tsx`, `userHelpers.ts`, `users.css`.
+- Callables (`src/core/api.ts`): `listUsers`, `getUser`, `createUser`, `updateUser`, `setUserDisabled`, `sendUserInvite` (`functions/users-functions.js`, `functions/account-functions.js`); `listActivityLog` (`functions/account-functions.js`); `setPhotoCheckFrequency`, `getAccessEntry`, `getPhotoCheckFace`, `resetPhotoCheckFace`, `listFaceRequests`, `approveFaceRequest` (`functions/photo-check-functions.js`). All `requireSuperAdmin`.
+- Functions helpers: `functions/users.js` (validation, `userView`), `functions/activity.js` (device from headers, cursors, merging sign-ins and photo checks). Invites: `functions/invite.js`, `functions/mailer.js` (`sendInviteEmail`).
 
 ## Connections
 

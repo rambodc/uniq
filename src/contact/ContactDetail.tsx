@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { archiveContactInquiry, listContactInquiries, messageOf, restoreContactInquiry, type Inquiry } from "../core/api";
+import { archiveContactInquiry, getContactInquiry, messageOf, restoreContactInquiry, type Inquiry } from "../core/api";
 import { previewActive, previewInquiries } from "../auth/preview";
 import { PageShell } from "../auth/Shell";
-import { armInboxScrollRestore, formatInquiryDate, inboxPath, inquiryLabel, legacyFields } from "./inbox";
+import { armInboxScrollRestore, clearInboxCache, formatInquiryDate, inboxPath, inquiryLabel, legacyFields } from "./inbox";
 
 function FieldValue({ value }: { value: string }) {
   if (/^https?:\/\//i.test(value)) return <a href={value} rel="noreferrer">{value}</a>;
@@ -30,20 +30,18 @@ export default function ContactDetail() {
   useEffect(() => {
     if (previewInquiries()) return;
     let active = true;
-    Promise.all([
-      listContactInquiries({ archived: false }),
-      listContactInquiries({ archived: true }),
-    ]).then(([open, closed]) => {
+    getContactInquiry(inquiryId).then((result) => {
       if (!active) return;
-      setItems([...open.inquiries, ...closed.inquiries]);
+      setItems([result.inquiry]);
       setError("");
     }, (cause: unknown) => {
       if (!active) return;
-      setError(messageOf(cause, "The message could not be loaded. Try again."));
+      const missing = String((cause as { code?: string })?.code ?? "").endsWith("not-found");
+      if (!missing) setError(messageOf(cause, "The message could not be loaded. Try again."));
       setItems([]);
     });
     return () => { active = false; };
-  }, []);
+  }, [inquiryId]);
 
   async function toggleArchive() {
     if (!inquiry) return;
@@ -56,6 +54,7 @@ export default function ContactDetail() {
         if (next) await archiveContactInquiry(inquiry.id);
         else await restoreContactInquiry(inquiry.id);
       }
+      clearInboxCache();
       setOverride({ id: inquiry.id, archived: next });
       setNotice(next ? "Message archived." : "Message restored.");
     } catch (cause: unknown) {

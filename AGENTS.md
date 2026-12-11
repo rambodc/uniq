@@ -37,11 +37,11 @@ Do not make a screenshot, a mockup, or a visual preview a required step. Only ma
 
 Order and ids are `functions/miniApps.js`. One line each; the page has the screens, data, and files.
 
-- **Profile** (`profile`, everyone, `/profile`) — name, email, photo, and password. [docs/mini-apps/profile.md](docs/mini-apps/profile.md)
-- **Contact Form** (`contact`, assigned, `/contact-inbox`) — public-site messages. [docs/mini-apps/contact.md](docs/mini-apps/contact.md)
+- **Profile** (`profile`, everyone, `/profile`, `/profile/face-id/wells`) — settings tabs: account and photo, security (password, sign-ins), appearance, notifications, Face ID, devices. [docs/mini-apps/profile.md](docs/mini-apps/profile.md)
+- **Contact Form** (`contact`, assigned, `/contact-inbox`, `/contact-inbox/:inquiryId`) — public-site messages, server-paged 5 at a time. [docs/mini-apps/contact.md](docs/mini-apps/contact.md)
 - **Inventory Bot** (`inventoryBot`, assigned, `/inventory-bot`) — warehouse tickets, rig inventory, and the morning checks. [docs/mini-apps/inventoryBot.md](docs/mini-apps/inventoryBot.md)
 - **Wells** (`wells`, assigned, `/wells`) — every mud man app well, its reports, and AER data. [docs/mini-apps/wells.md](docs/mini-apps/wells.md)
 - **AER** (`aer`, assigned, `/aer?tab=…`, `/aer/new`, `/aer/:chatId`) — AER Insights tabs (weekly summaries of new licences, map, drilling, operators, formations, leads from `aer/_insights/summaries/*`) plus per-person chats (the Ask AI tab) (typed or voice) about public AER/Petrinex data and, for Wells users, our app's well data, answered by the Grok API from BigQuery with CSV/Excel files, Grok-designed PDF/PNG documents (rendered in the sandboxed `render/` codebase, `aerRender`) and OpenStreetMap maps. Voice chat lives here (not on the dashboard). [docs/mini-apps/aer.md](docs/mini-apps/aer.md)
 - **UniqGroup Logo** (`uniqGroupLogo`, assigned, `/uniqgroup-logo`) — the Uniq Group in 3D. [docs/mini-apps/uniqGroupLogo.md](docs/mini-apps/uniqGroupLogo.md)
-- **User Access** (`users`, super admins, `/users`, `/users/new`, `/users/:uid/edit`) — invites and which mini apps each person can open. [docs/mini-apps/users.md](docs/mini-apps/users.md)
+- **User Access** (`users`, super admins, `/users`, `/users/disabled`, `/users/access-log`, `/users/requests`, `/users/new`, `/users/:uid/:tab?`, `/users/:uid/edit`) — invites, which mini apps each person can open, the access log and Face ID requests. [docs/mini-apps/users.md](docs/mini-apps/users.md)
 - **Builder** (`builder`, super admins, `/builder`) — a cloud agent opens a pull request. Also owns the super-admin "Report" screenshot button on every portal page (`src/report/`). [docs/mini-apps/builder.md](docs/mini-apps/builder.md)

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../core/firebase";
-import { getAccess } from "../core/api";
+import { getAccess, recordSignIn } from "../core/api";
 import { safeNext } from "./next";
 import { NOT_AUTHORIZED, RESET_CONTINUE_URL, RESET_SENT, accessErrorMessage, resetOutcome, signInErrorMessage } from "./signInMessages";
 import { useAuth } from "./AuthContext";
@@ -31,6 +31,8 @@ export default function SignIn() {
       if (!result.user.emailVerified) { await auth.signOut(); throw new Error(NOT_AUTHORIZED); }
       const access = await getAccess().catch(async (cause: unknown) => { await auth.signOut(); throw new Error(accessErrorMessage(cause)); });
       if (!access.type) { await auth.signOut(); throw new Error(NOT_AUTHORIZED); }
+      // One line in the person's sign-in log (Profile → Security, User Access → Access log). Never blocks signing in.
+      void recordSignIn().catch(() => undefined);
     } catch (cause) { setError(signInErrorMessage(cause)); } finally { setBusy(false); }
   }
   async function reset(event: FormEvent) {

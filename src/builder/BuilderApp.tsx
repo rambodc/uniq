@@ -7,7 +7,7 @@ import { MINI_APPS } from "../../functions/miniApps.js";
 import { LIVE_SITE, LIVE_TEXT, clipLine, elapsedLabel, latestAdminHelp, liveHref, openIdeas, openPreview, openQuestion, openSummary, parsePreview, parseQuestion, parseStoredFiles, publicLive, questionViews, withoutAdminHelp, withoutStoredFiles, workingStep } from "../../functions/builderHelp.js";
 import { auth, db, storage } from "../core/firebase";
 import { messageOf } from "../core/api";
-import { useAuth } from "../auth/AuthContext";
+import BarAvatar from "../auth/BarAvatar";
 import { ThemeToggle } from "../auth/Theme";
 import { AssistantMessage } from "./RichMessage";
 import { takePendingReport } from "../report/report";
@@ -33,7 +33,6 @@ function useResume(reload: () => unknown) {
 }
 
 function BuilderBar() {
-  const { profile } = useAuth();
   return (
     <header className="portal-bar bd-bar">
       <Link to="/dashboard" className="portal-brand">
@@ -42,7 +41,7 @@ function BuilderBar() {
       </Link>
       <div className="portal-bar-actions">
         <ThemeToggle />
-        {profile?.firstName && <span className="portal-firstname">{profile.firstName}</span>}
+        <BarAvatar />
       </div>
     </header>
   );

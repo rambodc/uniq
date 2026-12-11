@@ -2,27 +2,11 @@
 import { MINI_APPS, type MiniAppId } from "../auth/miniApps";
 import type { UserInput, UserRecord } from "../core/api";
 
-export type UserFilter = "all" | "super_admin" | "staff" | "disabled" | "attention";
-export const FILTERS: { id: UserFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "super_admin", label: "Super admins" },
-  { id: "staff", label: "Staff" },
-  { id: "disabled", label: "Disabled" },
-  { id: "attention", label: "Invite issues" },
-];
 export const INVITE_PROBLEMS = new Set(["bounced", "complained", "failed"]);
 export const EMPTY_USER: UserInput = { firstName: "", lastName: "", email: "", type: "staff", miniApps: [] };
 
 export const appName = (id: MiniAppId) => MINI_APPS.find((app) => app.id === id)?.name || id;
 export const fullName = (user: Pick<UserRecord, "firstName" | "lastName">) => `${user.firstName} ${user.lastName}`.trim();
-export const needsAttention = (user: UserRecord) => !!user.invite && INVITE_PROBLEMS.has(user.invite.status);
-
-export function matchesFilter(user: UserRecord, filter: UserFilter) {
-  if (filter === "all") return true;
-  if (filter === "disabled") return user.disabled;
-  if (filter === "attention") return needsAttention(user);
-  return user.type === filter;
-}
 
 /** Search matches every word against the name, email, type and mini app names. */
 export function matchesSearch(user: UserRecord, query: string) {
@@ -30,20 +14,6 @@ export function matchesSearch(user: UserRecord, query: string) {
   if (!words.length) return true;
   const haystack = [user.firstName, user.lastName, user.email, user.type === "super_admin" ? "super admin" : "staff", ...user.miniApps.map(appName)].join(" ").toLowerCase();
   return words.every((word) => haystack.includes(word));
-}
-
-export function visibleUsers(users: UserRecord[], query: string, filter: UserFilter) {
-  return users.filter((user) => matchesFilter(user, filter) && matchesSearch(user, query));
-}
-
-export function filterCounts(users: UserRecord[]) {
-  return Object.fromEntries(FILTERS.map(({ id }) => [id, users.filter((user) => matchesFilter(user, id)).length])) as Record<UserFilter, number>;
-}
-
-/** The chips on a card: at most `max` mini app names, then how many more. */
-export function appChips(ids: readonly MiniAppId[], max = 2) {
-  const names = ids.map(appName);
-  return { shown: names.slice(0, max), more: Math.max(0, names.length - max), all: names };
 }
 
 export type InviteTone = "ok" | "warn" | "danger" | "neutral";

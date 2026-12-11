@@ -23,8 +23,12 @@ export function messageOf(error: unknown, fallback: string) {
 
 export type InquiryLegacy = Record<string, unknown>;
 export type Inquiry = { id: string; inquiryType: string; productName?: string; name: string; email?: string; company?: string; phone?: string; message: string; createdAt: string | null; archived: boolean; legacy?: InquiryLegacy };
-export type InquiryList = { inquiries: Inquiry[]; total: number; nextCursor: null };
-export const listContactInquiries = (data: { archived: boolean; query?: string }) => invoke<typeof data, InquiryList>("listContactInquiries", data);
+export type InquiryList = { inquiries: Inquiry[]; total: number; nextCursor: string | null };
+/** 5 newest messages in a folder; pass nextCursor back for the next 5. */
+export const listContactInquiries = (data: { archived: boolean; cursor?: string | null }) => invoke<typeof data, InquiryList>("listContactInquiries", data);
+/** Up to 5 matches for `query` in a folder, newest first; nextCursor continues the scan. */
+export const searchContactInquiries = (data: { archived: boolean; query: string; cursor?: string | null }) => invoke<typeof data, InquiryList>("searchContactInquiries", data);
+export const getContactInquiry = (inquiryId: string) => invoke<{ inquiryId: string }, { inquiry: Inquiry }>("getContactInquiry", { inquiryId });
 export const archiveContactInquiry = (inquiryId: string) => invoke("archiveContactInquiry", { inquiryId });
 export const restoreContactInquiry = (inquiryId: string) => invoke("restoreContactInquiry", { inquiryId });
 
@@ -52,7 +56,7 @@ export async function getAccessWithRetry(delays: number[] = [800, 2000, 4000]): 
 export type InviteStatus = "sent" | "delivered" | "delayed" | "bounced" | "complained" | "failed";
 export type UserInvite = { status: InviteStatus; at: string | null; by: string; error: string | null; checkedAt: string | null };
 export type InviteResult = { sent: true; id: string } | { sent: false; reason: string };
-export type UserRecord = { uid: string; firstName: string; lastName: string; photo: string | null; email: string; type: UserType; miniApps: MiniAppId[]; photoCheck?: Partial<Record<MiniAppId, UserPhotoCheck>>; disabled: boolean; createdAt: string | null; updatedAt: string | null; createdBy: string; invite: UserInvite | null; lastSignInAt: string | null; you: boolean };
+export type UserRecord = { uid: string; firstName: string; lastName: string; photo: string | null; email: string; type: UserType; miniApps: MiniAppId[]; photoCheck?: Partial<Record<MiniAppId, UserPhotoCheck>>; disabled: boolean; createdAt: string | null; updatedAt: string | null; createdBy: string; invite: UserInvite | null; lastSignInAt: string | null; loginCount?: number; lastLoginAt?: string | null; you: boolean };
 export type UserInput = { firstName: string; lastName: string; email: string; type: UserType; miniApps: MiniAppId[] };
 export const listUsers = () => invoke<undefined, { users: UserRecord[] }>("listUsers");
 export const createUser = (data: UserInput) => invoke<typeof data, { uid: string; email: string; invite: InviteResult }>("createUser", data);
@@ -160,7 +164,7 @@ export const aerVoiceNote = (data: { chatId?: string; items: AerVoiceItem[] }) =
 
 // Photo check (src/photocheck/, functions/photo-check-functions.js).
 export type PhotoCheckFrequency = "always" | "15m" | "daily" | "never";
-export type PhotoCheckStatus = { due: boolean; consented: boolean; frequency: PhotoCheckFrequency; validUntil: string | null };
+export type PhotoCheckStatus = { due: boolean; consented: boolean; frequency: PhotoCheckFrequency; validUntil: string | null; exempt?: boolean; enrolled?: boolean };
 export type PhotoCheckGeo = { lat: number; lon: number; accuracy: number } | null;
 export type UserPhotoCheck = { frequency: PhotoCheckFrequency; consentAt: string | null; lastCheckAt: string | null; face?: { enrolledAt: string | null; thumb: string | null } | null; lastMismatchAt?: string | null };
 export type FaceResult = { result: "enrolled" | "match" | "unsure" | "mismatch"; distance: number | null; threshold: number | null; unsureMax?: number };
@@ -173,7 +177,24 @@ export const photoCheckQrStart = (app: MiniAppId) => invoke<{ app: MiniAppId }, 
 export const photoCheckQrClaim = (app: MiniAppId, token: string) => invoke<{ app: MiniAppId; token: string }, { computer: string; expiresAt: string | null }>("photoCheckQrClaim", { app, token });
 export const getPhotoCheckQr = (app: MiniAppId, token: string) => invoke<{ app: MiniAppId; token: string }, { status: "waiting" | "linked" | "done" | "expired" }>("getPhotoCheckQr", { app, token });
 export const setPhotoCheckFrequency = (data: { uid: string; app: MiniAppId; frequency: PhotoCheckFrequency }) => invoke<typeof data, { ok: true }>("setPhotoCheckFrequency", data);
-export const listAccessLog = () => invoke<undefined, { rows: AccessLogRow[] }>("listAccessLog");
 export const resetPhotoCheckFace = (data: { uid: string; app: MiniAppId }) => invoke<typeof data, { ok: true }>("resetPhotoCheckFace", data);
 export const getPhotoCheckFace = (data: { uid: string; app: MiniAppId }) => invoke<typeof data, { enrolledAt: string | null; photo: string | null; logId: string | null }>("getPhotoCheckFace", data);
 export const getAccessEntry = (app: MiniAppId, id: string) => invoke<{ app: MiniAppId; id: string }, { entry: AccessLogRow; photo: string | null; consentAt: string | null }>("getAccessEntry", { app, id });
+
+// Face ID for the signed-in person (Profile → Face ID) and reset requests (User Access → Requests).
+export type FaceRequestState = { status: "pending" | "approved"; at: string | null; reason: string; decidedAt: string | null; decidedBy: string | null };
+export type MyFaceId = { enrolled: boolean; enrolledAt: string | null; thumb: string | null; frequency: PhotoCheckFrequency; consented: boolean; validUntil: string | null; required: boolean; request: FaceRequestState | null };
+export type FaceRequestRow = FaceRequestState & { id: string; app: MiniAppId; uid: string; name: string; email: string; photo: string | null };
+export const getMyFaceId = (app: MiniAppId) => invoke<{ app: MiniAppId }, MyFaceId>("getMyFaceId", { app });
+export const requestFaceReset = (data: { app: MiniAppId; reason: string }) => invoke<typeof data, { ok: true }>("requestFaceReset", data);
+export const listFaceRequests = () => invoke<undefined, { requests: FaceRequestRow[] }>("listFaceRequests");
+export const approveFaceRequest = (data: { app: MiniAppId; uid: string }) => invoke<typeof data, { ok: true }>("approveFaceRequest", data);
+
+// Sign-ins, own settings and the company access log (functions/account-functions.js).
+export type ActivityRow = { id: string; kind: "signin" | "photocheck"; uid: string; name: string; email: string; at: string | null; device: DeviceInfo | null; area: string; locSource: "gps" | "ip"; app: MiniAppId | null; face: FaceResult | null; thumb: string | null };
+export type MySettings = { notifications: { contactEmail: boolean; contactAvailable: boolean }; loginCount: number; lastLoginAt: string | null; signIns: ActivityRow[] };
+export const recordSignIn = () => invoke<undefined, { ok: true; counted: boolean }>("recordSignIn");
+export const getMySettings = () => invoke<undefined, MySettings>("getMySettings");
+export const setMyNotifications = (data: { contactEmail: boolean }) => invoke<typeof data, { ok: true; contactEmail: boolean }>("setMyNotifications", data);
+export const getUser = (uid: string) => invoke<{ uid: string }, { user: UserRecord }>("getUser", { uid });
+export const listActivityLog = (data: { cursor?: string | null; uid?: string }) => invoke<typeof data, { rows: ActivityRow[]; nextCursor: string | null }>("listActivityLog", data);

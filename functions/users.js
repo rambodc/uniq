@@ -64,5 +64,7 @@ export function userView(uid, data, lastSignInAt) {
     createdBy: data.createdBy,
     invite: inviteView(data.invite),
     lastSignInAt: lastSignInAt ?? null,
+    loginCount: Number(data.loginCount) || 0,
+    lastLoginAt: data.lastLoginAt?.toDate?.().toISOString() ?? null,
   };
 }

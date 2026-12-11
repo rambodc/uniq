@@ -85,3 +85,11 @@ export function legacyFields(legacy?: InquiryLegacy) {
     return [{ key, label: LEGACY_LABELS[key] ?? key, value: text }];
   });
 }
+
+/** The pages already loaded for a folder/search, kept while the person opens a message and comes Back (cleared on archive/restore). */
+export type InboxPage = { items: Inquiry[]; cursor: string | null };
+const loaded = new Map<string, InboxPage>();
+export const inboxKey = (archived: boolean, query: string) => `${archived ? "archived" : "active"}|${query}`;
+export const cachedInbox = (key: string) => loaded.get(key) ?? null;
+export const cacheInbox = (key: string, page: InboxPage) => { loaded.set(key, page); };
+export const clearInboxCache = () => loaded.clear();

@@ -129,3 +129,16 @@ test("face match zones: <= 0.45 match, up to 0.55 unsure (let in), above 0.55 mi
   assert.equal(faceVerdict(base, at(0.55)).result, "unsure");
   assert.equal(faceVerdict(base, at(0.5501)).result, "mismatch");
 });
+
+test("super admins without a reference face are exempt; staff and enrolled super admins are not", async () => {
+  const { faceExempt } = await import("../photo-check.js");
+  assert.equal(faceExempt({ type: "super_admin" }, false), true);
+  assert.equal(faceExempt({ type: "super_admin" }, true), false);
+  assert.equal(faceExempt({ type: "staff" }, false), false);
+  const activity = await import("../activity.js");
+  const merged = activity.mergeByAt([[{ at: "2026-12-03" }, { at: "2026-12-01" }], [{ at: "2026-12-02" }]], 2);
+  assert.deepEqual(merged.map((r) => r.at), ["2026-12-03", "2026-12-02"]);
+  const c = activity.activityCursorOf({ at: "2026-12-02T00:00:00.000Z", kind: "signin", id: "x", uid: "u" });
+  assert.equal(activity.decodeCursor(c).at, "2026-12-02T00:00:00.000Z");
+  assert.equal(activity.deviceOfHeaders({ "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1" }).kind, "iPhone");
+});

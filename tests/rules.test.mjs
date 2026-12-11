@@ -255,9 +255,9 @@ test("Wells Recently viewed: each Wells user reads and writes only their own lis
   await assertFails(getDoc(doc(ann, "users/ann")));
 });
 
-test("Photo check: Wells data opens only with a valid pass (or Never); the pass, log and QR codes stay server-only", async () => {
+test("Photo check: Wells data opens only with a valid pass (or Never, or a super admin without Face ID); the pass, log and QR codes stay server-only", async () => {
   const record = { email: "dee@uniqenergy.com", firstName: "Dee", lastName: "Fox", type: "staff", miniApps: ["wells"], disabled: false };
-  const people = ["none", "expired", "valid", "never", "boss", "bossnone"];
+  const people = ["none", "expired", "valid", "never", "boss", "bossnone", "bossface"];
   await environment.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     for (const id of people) await setDoc(doc(db, `users/${id}`), { ...record, email: `${id}@uniqenergy.com`, type: id.startsWith("boss") ? "super_admin" : "staff" });
@@ -271,14 +271,18 @@ test("Photo check: Wells data opens only with a valid pass (or Never); the pass,
     await setDoc(doc(db, "wellsApp/main/wells/w1"), { name: "W1" });
     await setDoc(doc(db, "wellsApp/main/accessLog/1"), { uid: "valid" });
     await setDoc(doc(db, "wellsApp/main/photoQr/abc"), { uid: "valid" });
+    // A super admin who set up Face ID is checked like everyone else.
+    await setDoc(doc(db, "wellsApp/main/faceRef/bossface"), { uid: "bossface" });
+    await setDoc(doc(db, "wellsApp/main/faceRequests/valid"), { uid: "valid", status: "pending" });
+    await setDoc(doc(db, "users/valid/logins/1"), { uid: "valid" });
   });
   const as = (id) => environment.authenticatedContext(id, { email: `${id}@uniqenergy.com`, email_verified: true }).firestore();
-  for (const id of ["valid", "never", "boss"]) {
+  for (const id of ["valid", "never", "boss", "bossnone"]) {
     await assertSucceeds(getDoc(doc(as(id), "wellsApp/main/index/000")));
     await assertSucceeds(getDoc(doc(as(id), "wellsApp/main/wells/w1")));
     await assertSucceeds(getDocs(collection(as(id), "wellsApp/main/geo")));
   }
-  for (const id of ["none", "expired", "bossnone"]) {
+  for (const id of ["none", "expired", "bossface"]) {
     await assertFails(getDoc(doc(as(id), "wellsApp/main/index/000")));
     await assertFails(getDocs(collection(as(id), "wellsApp/main/index")));
     await assertFails(getDoc(doc(as(id), "wellsApp/main/wells/w1")));
@@ -289,8 +293,14 @@ test("Photo check: Wells data opens only with a valid pass (or Never); the pass,
     await assertFails(getDoc(doc(as(id), `wellsApp/main/photoCheck/${id}`)));
     await assertFails(getDoc(doc(as(id), "wellsApp/main/accessLog/1")));
     await assertFails(getDoc(doc(as(id), "wellsApp/main/photoQr/abc")));
+    await assertFails(getDoc(doc(as(id), "wellsApp/main/faceRequests/valid")));
+    await assertFails(getDoc(doc(as(id), "wellsApp/main/faceRef/bossface")));
+    await assertFails(getDoc(doc(as(id), "users/valid/logins/1")));
+    await assertFails(setDoc(doc(as(id), `users/${id}/logins/x`), { uid: id }));
+    await assertFails(setDoc(doc(as(id), `wellsApp/main/faceRequests/${id}`), { status: "pending" }));
     await assertFails(setDoc(doc(as(id), `wellsApp/main/photoCheck/${id}`), { never: true }));
   }
+  await assertFails(setDoc(doc(as("bossnone"), "wellsApp/main/photoCheck/bossnone"), { never: true }));
   const bucket = environment.authenticatedContext("boss", { email: "boss@uniqenergy.com", email_verified: true }).storage("gs://uniqenergy-de71c.firebasestorage.app");
   await assertFails(getBytes(ref(bucket, "photoCheck/wells/valid/1.jpg")));
   await assertFails(uploadBytes(ref(bucket, "photoCheck/wells/boss/1.jpg"), new Uint8Array([0xff, 0xd8, 0xff])));

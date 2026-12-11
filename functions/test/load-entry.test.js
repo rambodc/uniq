@@ -15,6 +15,6 @@ test("the functions entry loads, so a bad export fails before deploy", async () 
   assert.equal(typeof loaded.inventoryBotGrokSort, "function");
   assert.equal(typeof loaded.submitContactInquiry, "function");
   assert.equal(loaded.voiceChatToken, undefined);
-  for (const name of ["photoCheckStatus", "photoCheckConsent", "photoCheckSubmit", "photoCheckQrStart", "photoCheckQrClaim", "getPhotoCheckQr", "setPhotoCheckFrequency", "listAccessLog", "getAccessEntry", "photoCheckCleanup"]) assert.equal(typeof loaded[name], "function", name);
+  for (const name of ["photoCheckStatus", "photoCheckConsent", "photoCheckSubmit", "photoCheckQrStart", "photoCheckQrClaim", "getPhotoCheckQr", "setPhotoCheckFrequency", "listActivityLog", "getAccessEntry", "photoCheckCleanup", "getMyFaceId", "requestFaceReset", "listFaceRequests", "approveFaceRequest", "recordSignIn", "getMySettings", "setMyNotifications", "getUser", "searchContactInquiries", "getContactInquiry"]) assert.equal(typeof loaded[name], "function", name);
   for (const name of ["aerVoiceToken", "aerVoiceNote", "aerWellIndexSync", "aerFilesCleanup", "aerAnswerJob"]) assert.equal(typeof loaded[name], "function", name);
 });

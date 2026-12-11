@@ -48,8 +48,3 @@ export function publicInquiry(id, data) {
   if (data.legacy && typeof data.legacy === "object" && !Array.isArray(data.legacy)) inquiry.legacy = plain(data.legacy);
   return inquiry;
 }
-
-export function visibleInquiries(inquiries, { archived, query }) {
-  const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
-  return inquiries.filter((item) => (item.archived === true) === archived && (!needle || [item.inquiryType, item.productName, item.name, item.email, item.company, item.phone, item.message].some((value) => String(value || "").toLowerCase().includes(needle))));
-}

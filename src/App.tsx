@@ -52,6 +52,7 @@ export default function App() {
     <Route element={<RequireMiniApp app="users" />}><Route path="/users/*" element={<UsersApp />} /></Route>
     <Route element={<RequireMiniApp app="builder" />}><Route path="/builder" element={<Suspense fallback={null}><BuilderApp /></Suspense>} /><Route path="/builder/:conversationId" element={<Suspense fallback={null}><BuilderApp /></Suspense>} /></Route>
     <Route element={<RequireMiniApp app="profile" />}><Route path="/profile" element={<ProfileApp />} /></Route>
+    <Route element={<RequireMiniApp app="wells" />}><Route path="/profile/face-id/wells" element={<PhotoGate app="wells" enroll />} /></Route>
     </Route>
     <Route path="*" element={<PublicSite />} />
   </Routes></RouteErrorBoundary></AuthProvider>;
