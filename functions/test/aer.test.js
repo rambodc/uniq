@@ -71,12 +71,12 @@ test("the answer-ready email is a link from the website sender and never the ans
   assert.throws(() => buildAerReadyEmail({ to: "nope", chatId: "c1" }));
 });
 
-test("every AER and Wells callable checks the mini app first", () => {
-  for (const [file, app] of [["../aer-functions.js", "aer"], ["../wells-functions.js", "wells"]]) {
+test("every AER and Wells callable checks the mini app first (Wells also needs a valid photo check)", () => {
+  for (const [file, app, guard] of [["../aer-functions.js", "aer", "requireMiniApp"], ["../wells-functions.js", "wells", "requireCheckedMiniApp"]]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     const calls = source.split("onCall(callable, async (request) => {").slice(1);
     assert.ok(calls.length > 0);
-    for (const body of calls) assert.match(body.slice(0, 120), new RegExp(`requireMiniApp\\(request, "${app}"\\)`));
+    for (const body of calls) assert.match(body.slice(0, 120), new RegExp(`${guard}\\(request, "${app}"\\)`));
   }
 });
 

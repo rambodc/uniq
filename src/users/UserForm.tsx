@@ -1,8 +1,9 @@
 import { useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Check, RefreshCw, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
-import { ASSIGNABLE_MINI_APP_IDS, ICONS, USER_TYPE_LABELS, miniAppById, type MiniAppId, type UserType } from "../auth/miniApps";
-import { createUser, messageOf, updateUser, type UserInput, type UserRecord } from "../core/api";
+import { ASSIGNABLE_MINI_APP_IDS, ICONS, PHOTO_CHECK_APP_IDS, USER_TYPE_LABELS, miniAppById, type MiniAppId, type UserType } from "../auth/miniApps";
+import { createUser, messageOf, setPhotoCheckFrequency, updateUser, type PhotoCheckFrequency, type UserInput, type UserRecord } from "../core/api";
+import PhotoCheckSection from "./PhotoCheckSection";
 import { PageShell } from "../auth/Shell";
 import Avatar from "../auth/Avatar";
 import ConfirmDialog from "../auth/ConfirmDialog";
@@ -44,7 +45,11 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
   const form = useRef<HTMLFormElement>(null);
   const you = !!record?.you;
   const isEdit = !!record;
-  const dirty = JSON.stringify(cleanInput(draft)) !== JSON.stringify(cleanInput(initial));
+  const initialChecks = Object.fromEntries(PHOTO_CHECK_APP_IDS.map((id) => [id, record?.photoCheck?.[id]?.frequency ?? "daily"])) as Record<MiniAppId, PhotoCheckFrequency>;
+  const [checks, setChecks] = useState(initialChecks);
+  const checksChanged = (PHOTO_CHECK_APP_IDS as readonly MiniAppId[]).filter((id) => checks[id] !== initialChecks[id]);
+  const userDirty = JSON.stringify(cleanInput(draft)) !== JSON.stringify(cleanInput(initial));
+  const dirty = userDirty || checksChanged.length > 0;
 
   function change(patch: Partial<UserInput>) {
     const next = { ...draft, ...patch };
@@ -66,7 +71,8 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
     setBusy(true);
     try {
       if (record) {
-        await updateUser(record.uid, input);
+        if (userDirty) await updateUser(record.uid, input);
+        for (const app of checksChanged) await setPhotoCheckFrequency({ uid: record.uid, app, frequency: checks[app] });
         toast("success", `Saved ${fullName(input)}.`);
       } else {
         const { invite } = await createUser(input);
@@ -154,6 +160,8 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
           {draft.miniApps.length === 0 && <p className="users-field-hint">No mini apps picked: they will only see Profile.</p>}
         </fieldset> : <p className="users-field-hint">Super admins can open every mini app, including ones added later.</p>}
       </section>
+
+      {record && <PhotoCheckSection record={record} apps={(PHOTO_CHECK_APP_IDS as readonly MiniAppId[]).filter((id) => draft.type === "super_admin" || draft.miniApps.includes(id))} value={checks} onChange={(app, frequency) => setChecks((c) => ({ ...c, [app]: frequency }))} disabled={busy} />}
 
       <div className="users-form-bar">
         <button type="button" className="users-btn" onClick={cancel} disabled={busy}>Cancel</button>

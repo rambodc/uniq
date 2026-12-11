@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Ban, Pencil, RefreshCw, RotateCcw, Search, Send, TriangleAlert, UserPlus, X } from "lucide-react";
+import { Ban, Pencil, RefreshCw, RotateCcw, ScrollText, Search, Send, TriangleAlert, UserPlus, X } from "lucide-react";
 import { USER_TYPE_LABELS } from "../auth/miniApps";
 import { messageOf, sendUserInvite, setUserDisabled, type UserRecord } from "../core/api";
 import { PageShell } from "../auth/Shell";
@@ -100,6 +100,7 @@ export default function UserList({ users, loading, error, reload, toast }: {
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, email or mini app" autoComplete="off" />
         {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search"><X size={16} aria-hidden="true" /></button>}
       </label>
+      <Link className="users-btn users-new" to="/users/access-log"><ScrollText size={18} aria-hidden="true" />Access log</Link>
       <Link className="users-btn is-primary users-new" to="/users/new"><UserPlus size={18} aria-hidden="true" />Invite user</Link>
     </div>
     <div className="users-filters" role="group" aria-label="Filter users">

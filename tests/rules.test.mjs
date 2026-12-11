@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, setDoc } from "firebase/firestore";
 import { getBytes, ref, uploadBytes, uploadString } from "firebase/storage";
 
 let environment;
@@ -142,6 +142,8 @@ test("Wells users read the list, detail, AER summaries and requests, never the o
     const db = context.firestore();
     await setDoc(doc(db, "users/ann"), record);
     await setDoc(doc(db, "users/other"), { ...record, email: "other@uniqenergy.com", miniApps: ["contact"] });
+    await setDoc(doc(db, "wellsApp/main/photoCheck/ann"), { frequency: "daily", never: false, validUntil: new Date(Date.now() + 3_600_000) });
+    await setDoc(doc(db, "wellsApp/main/photoCheck/other"), { frequency: "never", never: true, validUntil: null });
     await setDoc(doc(db, "wellsApp/main/meta/index"), { version: "1" });
     await setDoc(doc(db, "wellsApp/main/meta/prices"), { items: [] });
     await setDoc(doc(db, "wellsApp/main/meta/olderWells"), { wells: [] });
@@ -235,6 +237,7 @@ test("Wells Recently viewed: each Wells user reads and writes only their own lis
     await setDoc(doc(db, "users/bob"), { ...record, email: "bob@uniqenergy.com" });
     await setDoc(doc(db, "users/cat"), { ...record, email: "cat@uniqenergy.com", miniApps: ["contact"] });
     await setDoc(doc(db, "users/bob/wellsRecent/main"), { items: [] });
+    await setDoc(doc(db, "wellsApp/main/photoCheck/ann"), { frequency: "15m", never: false, validUntil: new Date(Date.now() + 600_000) });
   });
   const ann = environment.authenticatedContext("ann", { email: "ann@uniqenergy.com", email_verified: true }).firestore();
   const cat = environment.authenticatedContext("cat", { email: "cat@uniqenergy.com", email_verified: true }).firestore();
@@ -250,4 +253,45 @@ test("Wells Recently viewed: each Wells user reads and writes only their own lis
   await assertFails(setDoc(doc(cat, "users/cat/wellsRecent/main"), { items: [] }));
   await assertFails(getDoc(doc(anon, "users/ann/wellsRecent/main")));
   await assertFails(getDoc(doc(ann, "users/ann")));
+});
+
+test("Photo check: Wells data opens only with a valid pass (or Never); the pass, log and QR codes stay server-only", async () => {
+  const record = { email: "dee@uniqenergy.com", firstName: "Dee", lastName: "Fox", type: "staff", miniApps: ["wells"], disabled: false };
+  const people = ["none", "expired", "valid", "never", "boss", "bossnone"];
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const id of people) await setDoc(doc(db, `users/${id}`), { ...record, email: `${id}@uniqenergy.com`, type: id.startsWith("boss") ? "super_admin" : "staff" });
+    await setDoc(doc(db, "wellsApp/main/photoCheck/expired"), { frequency: "daily", never: false, validUntil: new Date(Date.now() - 1000) });
+    await setDoc(doc(db, "wellsApp/main/photoCheck/valid"), { frequency: "always", never: false, validUntil: new Date(Date.now() + 600_000) });
+    await setDoc(doc(db, "wellsApp/main/photoCheck/never"), { frequency: "never", never: true, validUntil: null });
+    await setDoc(doc(db, "wellsApp/main/photoCheck/boss"), { frequency: "never", never: true, validUntil: null });
+    await setDoc(doc(db, "wellsApp/main/photoCheck/none"), { consentAt: new Date(), validUntil: "2099-01-01" });
+    await setDoc(doc(db, "wellsApp/main/index/000"), { rows: [] });
+    await setDoc(doc(db, "wellsApp/main/geo/000"), { wells: [] });
+    await setDoc(doc(db, "wellsApp/main/wells/w1"), { name: "W1" });
+    await setDoc(doc(db, "wellsApp/main/accessLog/1"), { uid: "valid" });
+    await setDoc(doc(db, "wellsApp/main/photoQr/abc"), { uid: "valid" });
+  });
+  const as = (id) => environment.authenticatedContext(id, { email: `${id}@uniqenergy.com`, email_verified: true }).firestore();
+  for (const id of ["valid", "never", "boss"]) {
+    await assertSucceeds(getDoc(doc(as(id), "wellsApp/main/index/000")));
+    await assertSucceeds(getDoc(doc(as(id), "wellsApp/main/wells/w1")));
+    await assertSucceeds(getDocs(collection(as(id), "wellsApp/main/geo")));
+  }
+  for (const id of ["none", "expired", "bossnone"]) {
+    await assertFails(getDoc(doc(as(id), "wellsApp/main/index/000")));
+    await assertFails(getDocs(collection(as(id), "wellsApp/main/index")));
+    await assertFails(getDoc(doc(as(id), "wellsApp/main/wells/w1")));
+    await assertFails(setDoc(doc(as(id), `wellsApp/main/photoCheck/${id}`), { never: true }));
+    await assertFails(setDoc(doc(as(id), `users/${id}/wellsRecent/main`), { items: [] }));
+  }
+  for (const id of ["valid", "boss"]) {
+    await assertFails(getDoc(doc(as(id), `wellsApp/main/photoCheck/${id}`)));
+    await assertFails(getDoc(doc(as(id), "wellsApp/main/accessLog/1")));
+    await assertFails(getDoc(doc(as(id), "wellsApp/main/photoQr/abc")));
+    await assertFails(setDoc(doc(as(id), `wellsApp/main/photoCheck/${id}`), { never: true }));
+  }
+  const bucket = environment.authenticatedContext("boss", { email: "boss@uniqenergy.com", email_verified: true }).storage("gs://uniqenergy-de71c.firebasestorage.app");
+  await assertFails(getBytes(ref(bucket, "photoCheck/wells/valid/1.jpg")));
+  await assertFails(uploadBytes(ref(bucket, "photoCheck/wells/boss/1.jpg"), new Uint8Array([0xff, 0xd8, 0xff])));
 });

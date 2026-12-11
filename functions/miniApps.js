@@ -26,6 +26,15 @@ export const MINI_APPS = /** @type {const} */ ([
   { id: "builder", name: "Builder", description: "Describe a change. A cloud agent opens a pull request.", route: "/builder", icon: "Hammer", accent: "#14b574", superAdminOnly: true, everyone: false },
 ]);
 
+// Per-mini-app features a super admin can turn on later. Photo check (camera photo + location before the app opens,
+// enforced by firestore.rules on the app's collection and by its callables) is on for Wells only.
+// `collection` is that mini app's one top-level Firestore collection; photo check data lives under `${collection}/main/`.
+export const MINI_APP_FEATURES = /** @type {const} */ ({
+  wells: { photoCheck: { collection: "wellsApp" } },
+});
+/** The mini apps that use photo check, in registry order. */
+export const PHOTO_CHECK_APP_IDS = MINI_APPS.filter((app) => MINI_APP_FEATURES[app.id]?.photoCheck).map((app) => app.id);
+
 export const SUPER_ADMIN = "super_admin";
 export const STAFF = "staff";
 /** `super_admin` sees every mini app; `staff` sees only the mini apps assigned on their record. */
