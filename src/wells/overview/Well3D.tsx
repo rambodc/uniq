@@ -123,8 +123,17 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
       const side = new THREE.Vector3(-dir.z, 0, dir.x);
       const camDir = side.clone().multiplyScalar(1).add(dir.clone().multiplyScalar(-0.45)).add(new THREE.Vector3(0, mode === "full" ? 0.55 : 0.42, 0)).normalize();
       const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
-      const dist = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * (W() / H() < 1 ? 1.45 : 0.92);
-      const home = () => { camera.position.copy(center).add(camDir.clone().multiplyScalar(dist)); camera.lookAt(center); };
+      // Home view: pull the camera back until the whole wellbore (and the rig) sits inside the frame, whatever its shape.
+      // This works for any stage size, so the narrow right panel and a phone get the same complete picture.
+      const fitPts = [...all, new THREE.Vector3(0, rigH, 0)];
+      const home = () => {
+        const v = new THREE.Vector3(); let d = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2));
+        for (let k = 0; k < 6; k++) {
+          camera.position.copy(center).add(camDir.clone().multiplyScalar(d)); camera.lookAt(center); camera.updateMatrixWorld();
+          let m = 0; for (const p of fitPts) { v.copy(p).project(camera); m = Math.max(m, Math.abs(v.x), Math.abs(v.y)); }
+          d *= Math.max(0.3, Math.min(3, m / 0.78));
+        }
+      };
       home();
       const controls = Orbit ? new Orbit(camera, renderer.domElement) : null;
       if (controls) { controls.target.copy(center); controls.enableDamping = false; controls.update(); if (savedCam.current) { camera.position.fromArray(savedCam.current.pos); controls.target.fromArray(savedCam.current.target); controls.update(); } }
@@ -133,11 +142,16 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
       const draw = () => {
         renderer.render(scene, camera);
         const lb = labelBox.current; if (!lb) return;
+        // Labels are listed most important first; one that would sit on top of an earlier one is hidden, so nothing piles up.
+        const taken: { x0: number; x1: number; y0: number; y1: number }[] = [];
         lb.replaceChildren(...labels.map((l) => {
           tmp.set(l.x, l.y, l.z).project(camera);
           const d = document.createElement("div"); d.className = `wo-lbl${l.below ? " below" : ""}`; d.style.setProperty("--c", l.color); d.textContent = l.text;
-          if (tmp.z > 1 || Math.abs(tmp.x) > 1.05 || Math.abs(tmp.y) > 1.05) d.style.display = "none";
-          d.style.left = `${((tmp.x + 1) / 2) * W()}px`; d.style.top = `${((1 - tmp.y) / 2) * H()}px`; return d;
+          const x = ((tmp.x + 1) / 2) * W(), y = ((1 - tmp.y) / 2) * H(), w = l.text.length * 6.6 + 24;
+          const r = { x0: x - w / 2 - 3, x1: x + w / 2 + 3, y0: l.below ? y + 6 : y - 30, y1: l.below ? y + 32 : y - 4 };
+          const clash = taken.some((t) => r.x0 < t.x1 && r.x1 > t.x0 && r.y0 < t.y1 && r.y1 > t.y0);
+          if (clash || tmp.z > 1 || r.x0 < 0 || r.x1 > W() || r.y0 < 0 || r.y1 > H()) d.style.display = "none"; else taken.push(r);
+          d.style.left = `${x}px`; d.style.top = `${y}px`; return d;
         }));
         if (controls) savedCam.current = { pos: camera.position.toArray(), target: controls.target.toArray() };
       };

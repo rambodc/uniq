@@ -1,6 +1,7 @@
 import { BrandLoader } from "../../core/loaders";
 import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { loadIndex, loadWell, type WellRow } from "../data";
 import { WellsPage } from "../chrome";
 import { useOverview } from "./useOverview";
@@ -11,10 +12,11 @@ import "./overview.css";
 
 const Well3D = lazy(() => import("./Well3D"));
 
-/** /wells/:wellId/3d — the full 3D wellbore on its own page (no overlay). */
-export default function Well3DPage() {
-  const { wellId = "" } = useParams();
-  const id = decodeURIComponent(wellId);
+/** /wells/:wellId/3d — the full 3D wellbore on its own page (no overlay). On the Wells map the same page shows inside the
+ *  right-hand well panel (`panel`): its Back returns to the panel's well page instead of leaving the map. */
+export default function Well3DPage({ panel }: { panel?: { id: string; onBack: () => void } } = {}) {
+  const params = useParams();
+  const id = panel ? panel.id : decodeURIComponent(params.wellId || "");
   const [well, setWell] = useState<Record<string, unknown> | null | undefined>(undefined);
   const [row, setRow] = useState<WellRow | null>(null);
   useEffect(() => {
@@ -35,7 +37,10 @@ export default function Well3DPage() {
   const name = row?.name || String(well?.name || "Well");
   const back = `/wells/${encodeURIComponent(id)}/overview`;
   const meta = [row?.lsd || String(well?.location || ""), row?.licence || well?.license ? `Licence ${row?.licence || well?.license}` : "", String(well?.operator_name || row?.operator || "")].filter(Boolean).join(" · ");
-  if (well === null) return <WellsPage title="Well" eyebrow="Wells · Well · 3D view" backTo={back}><p className="portal-empty">This well&apos;s details are not loaded yet. Open its Overview first.</p></WellsPage>;
+  const frame = (children: React.ReactNode) => panel
+    ? <div className="wo-3dpanel"><button type="button" className="wo-3dback" onClick={panel.onBack}><ArrowLeft size={16} aria-hidden="true" /> Back to {name}</button>{children}</div>
+    : <WellsPage title={name} eyebrow="Wells · Well · 3D view" backTo={back}>{children}</WellsPage>;
+  if (well === null) return frame(<p className="portal-empty">This well&apos;s details are not loaded yet. Open its Overview first.</p>);
   const dens = model?.reports.map((r) => r.density).filter((d): d is number => d != null) || [];
   const lo = dens.length ? Math.min(...dens) : 0, hi = dens.length ? Math.max(...dens) : 0;
   const toggle = (i: number) => setHidden((h) => (h.includes(i) ? h.filter((x) => x !== i) : [...h, i]));
@@ -44,7 +49,7 @@ export default function Well3DPage() {
     if (!model) return;
     setHidden((h) => (h.length === 0 ? model.legs.map((l) => l.index) : []));
   };
-  return <WellsPage title={name} eyebrow="Wells · Well · 3D view" backTo={back}>
+  return frame(<>
     <p className="wx-sub">{meta}</p>
     {!model || !view ? <BrandLoader label="Loading the 3D view…" /> : <div className="wo-open3d">
       <div className="wo-stage-wrap">
@@ -85,5 +90,5 @@ export default function Well3DPage() {
         </div></section>
       </aside>
     </div>}
-  </WellsPage>;
+  </>);
 }

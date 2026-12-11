@@ -89,7 +89,7 @@
 .wa-ok div,.wa-bad{display:grid;gap:2px}
 .wa-bad{background:rgba(255,122,89,.08);border:1px solid rgba(255,122,89,.35)}.wa-bad+.wa-bad{margin-top:8px}
 .wa-foot{display:flex;gap:8px;align-items:flex-start;color:var(--portal-muted);font-size:12px;margin:4px 0 0;line-height:1.5}.wa-foot svg{flex:none;margin-top:2px}
-@media (max-width:760px){
+@container wv (max-width:760px){
   .wa-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.wa-kpi-wide{grid-column:span 1}
   .wa-grid2,.wa-grid2b,.wa-legsgrid{grid-template-columns:1fr}
   .wa-kpi>b{font-size:22px}.wa-kpi>b.wa-status{font-size:16px}

@@ -19,6 +19,8 @@ import "./styles.css";
 import "./auth/portal.css";
 
 const profile = { firstName: "Rambod", lastName: "Admin", email: "rambodr@uniquem.ca", photo: null as string | null };
+/** Preview only: open preview.html?pricing=1 to see the Wells "Show pricing" switch on (it is off by default). */
+const pricingOn = new URLSearchParams(location.search).get("pricing") === "1";
 const authState = {
   user: { uid: "preview", emailVerified: true },
   loading: false,
@@ -29,6 +31,7 @@ const authState = {
   accessError: null,
   accessLoading: false,
   can: () => true,
+  showPricing: pricingOn,
   logout: async () => {},
 } as unknown as AuthState;
 const inquiries: Inquiry[] = [
@@ -41,7 +44,7 @@ const inquiries: Inquiry[] = [
 ];
 const users: UserRecord[] = [
   { uid: "you", firstName: "Rambod", lastName: "Admin", photo: null, email: "rambodr@uniquem.ca", type: "super_admin", miniApps: [], disabled: false, createdAt: null, updatedAt: null, createdBy: "wipe-script", invite: null, lastSignInAt: "2026-11-02T18:00:00.000Z", you: true },
-  { uid: "ann", firstName: "Ann", lastName: "Nguyen", photo: null, email: "ann@uniqenergy.com", type: "staff", miniApps: ["contact"], disabled: false, createdAt: null, updatedAt: null, createdBy: "rambodr@uniquem.ca", invite: { status: "delivered", at: "2026-11-01T12:00:00.000Z", by: "rambodr@uniquem.ca", error: null, checkedAt: null }, lastSignInAt: null, you: false },
+  { uid: "ann", firstName: "Ann", lastName: "Nguyen", photo: null, email: "ann@uniqenergy.com", type: "staff", miniApps: ["contact", "wells"], wellsPricing: pricingOn, disabled: false, createdAt: null, updatedAt: null, createdBy: "rambodr@uniquem.ca", invite: { status: "delivered", at: "2026-11-01T12:00:00.000Z", by: "rambodr@uniquem.ca", error: null, checkedAt: null }, lastSignInAt: null, you: false },
 ];
 Object.assign(globalThis, { __UNIQ_PREVIEW__: true, __UNIQ_PREVIEW_AUTH__: authState, __UNIQ_PREVIEW_DATA__: { inquiries, users, inventory: inventoryPreview } });
 

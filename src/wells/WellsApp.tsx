@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import ReportPage from "./ReportPage";
 import WellView from "./WellView";
 import Well3DPage from "./overview/Well3DPage";
+import { useTrail } from "./nav";
 import "./wells.css";
 
 const WellsHome = lazy(() => import("./home/WellsHome"));
@@ -12,6 +13,7 @@ const WellsHome = lazy(() => import("./home/WellsHome"));
  *  same camera, picked well, tab, filters and search, with no reload. */
 export default function WellsApp() {
   const { pathname } = useLocation();
+  useTrail();
   const atHome = /^\/wells\/?$/.test(pathname);
   const [kept, setKept] = useState(atHome);
   if (atHome && !kept) setKept(true);

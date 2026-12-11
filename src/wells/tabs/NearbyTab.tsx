@@ -1,4 +1,5 @@
 import { Spinner } from "../../core/loaders";
+import { useFromHere } from "../nav";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Compass, MapPin, Navigation, PieChart, Ruler, Users } from "lucide-react";
@@ -16,6 +17,7 @@ const compass = (d: number) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math
 const RADII = [5, 10, 25] as const;
 
 export default function NearbyTab({ rows, row }: { rows: WellRow[]; row: WellRow | null }) {
+  const fromHere = useFromHere();
   const [radius, setRadius] = useState<(typeof RADII)[number]>(10);
   const [geo, setGeo] = useState<GeoIndex | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -55,7 +57,7 @@ export default function NearbyTab({ rows, row }: { rows: WellRow[]; row: WellRow
     <Card span="wo-s12" color="#6f8dff" title="Nearby wells" icon={<MapPin size={15} />} hint={`Closest first · ${near.length} within ${radius} km`}>
       <div className="wx-scroll"><table className="wx-table wt-table"><thead><tr><th>#</th><th>Well</th><th>Operator · rig</th><th>Status</th><th>Distance</th><th className="r">Legs · longest</th><th>Spud</th><th>Released</th></tr></thead><tbody>
         {(showAll ? near : near.slice(0, 12)).map((n, i) => <tr key={n.row.id} onMouseEnter={() => setHover(n.row.id)} onMouseLeave={() => setHover(null)} className={hover === n.row.id ? "hot" : ""}>
-          <td>{i + 1}</td><td><Link to={`/wells/${encodeURIComponent(n.row.id)}`}><b>{n.row.name}</b></Link><br /><small className="wt-sm">{n.row.lsd}</small></td><td>{n.row.operator || "—"}<br /><small className="wt-sm">{[n.row.contractor, n.row.rig && `Rig ${n.row.rig}`].filter(Boolean).join(" ") || "—"}</small></td>
+          <td>{i + 1}</td><td><Link to={fromHere(`/wells/${encodeURIComponent(n.row.id)}`)}><b>{n.row.name}</b></Link><br /><small className="wt-sm">{n.row.lsd}</small></td><td>{n.row.operator || "—"}<br /><small className="wt-sm">{[n.row.contractor, n.row.rig && `Rig ${n.row.rig}`].filter(Boolean).join(" ") || "—"}</small></td>
           <td><span className="rp-secchip" style={{ "--c": STATUS_COLORS[statusKey(n.row.status)] } as React.CSSProperties}><i />{n.row.status.replace("completed-reviewed", "Completed · reviewed").replace(/^active-pause$/, "Paused").replace(/^./, (c) => c.toUpperCase())}</span></td>
           <td><span className="wt-dist"><i style={{ width: `${(n.km / radius) * 100}%` }} /></span> {n.km.toFixed(1)} km {compass(n.bearing)}</td>
           <td className="r">{legsOf(n.row.id) || "—"} · {longest(n.row.id) ? `${fmt(longest(n.row.id))} m` : "—"}</td><td>{dayLabel(n.row.spud)}</td><td>{n.row.released ? dayLabel(n.row.released) : "—"}</td></tr>)}

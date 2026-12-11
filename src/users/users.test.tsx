@@ -22,7 +22,7 @@ describe("User Access", () => {
     expect(html(<UserRow user={user({ type: "super_admin" })} />)).toContain("Super admin");
   });
   it("mini app rows: a switch each, photo check options only for Wells", () => {
-    const out = html(<AppAccessList admin={false} value={{ apps: ["wells", "contact"], checks: { wells: "15m" } as never }} onChange={() => {}} />);
+    const out = html(<AppAccessList admin={false} value={{ apps: ["wells", "contact"], checks: { wells: "15m" } as never, pricing: false }} onChange={() => {}} />);
     expect(out).toContain("How often should photo check run?");
     expect(out).toContain("No extra options");
     expect(out).toContain('aria-checked="true"');

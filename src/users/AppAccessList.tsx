@@ -7,7 +7,7 @@ import type { PhotoCheckFrequency, UserPhotoCheck } from "../core/api";
 import { dateOnly } from "./activity";
 import { OPTIONS } from "./FaceReference";
 
-export type AppAccessValue = { apps: MiniAppId[]; checks: Record<MiniAppId, PhotoCheckFrequency> };
+export type AppAccessValue = { apps: MiniAppId[]; checks: Record<MiniAppId, PhotoCheckFrequency>; /** Wells: show prices next to quantities on the Inventory tab. */ pricing: boolean };
 /** Real per-app features only (functions/miniApps.js MINI_APP_FEATURES). Today that is photo check on Wells; every other mini app has none. */
 const hasOptions = (id: MiniAppId) => (PHOTO_CHECK_APP_IDS as readonly MiniAppId[]).includes(id);
 
@@ -34,7 +34,7 @@ export default function AppAccessList({ admin, value, onChange, photoCheck, face
             <AppIcon icon={I} />
             <span className="ua-app-name">{app.name}</span>
             {on && !options && <span className="ua-app-none">No extra options</span>}
-            {on && options && <span className="ua-app-sum">Photo check · {OPTIONS.find((o) => o.id === freq)?.label}<ChevronDown size={16} className="ua-app-chev" aria-hidden="true" /></span>}
+            {on && options && <span className="ua-app-sum">Photo check · {OPTIONS.find((o) => o.id === freq)?.label}{id === "wells" && value.pricing ? " · Pricing on" : ""}<ChevronDown size={16} className="ua-app-chev" aria-hidden="true" /></span>}
           </button>
           <button type="button" role="switch" aria-checked={on} aria-label={`${app.name} access`} className="ua-switch" disabled={admin || disabled} onClick={() => flip(id)}><span /></button>
         </div>
@@ -45,6 +45,10 @@ export default function AppAccessList({ admin, value, onChange, photoCheck, face
           </div>
           <p className="ua-opt-hint"><Info size={14} aria-hidden="true" />{OPTIONS.find((o) => o.id === freq)?.note}. {info?.face ? <>Face ID set {dateOnly(info.face.enrolledAt)}.</> : <>Face ID not set up yet; their first check creates it.</>}{" "}
             {faceHref && <Link to={faceHref}><ScanFace size={13} aria-hidden="true" />Face ID tab</Link>}</p>
+          {id === "wells" && <div className="ua-opt-row">
+            <div><p className="ua-opt-title" id="opt-pricing">Show pricing</p><p className="ua-opt-hint"><Info size={14} aria-hidden="true" />On: this person sees list prices next to quantities on a well&apos;s Inventory tab. Off: quantities only.</p></div>
+            <button type="button" role="switch" aria-checked={value.pricing} aria-labelledby="opt-pricing" className="ua-switch" disabled={disabled} onClick={() => onChange({ ...value, pricing: !value.pricing })}><span /></button>
+          </div>}
         </div>}
       </li>;
     })}
