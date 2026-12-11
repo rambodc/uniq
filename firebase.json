@@ -74,7 +74,8 @@
         { "key": "Permissions-Policy", "value": "camera=(self), microphone=(self), geolocation=(self)" }
       ] },
       { "source": "**/*.@(js|css)", "headers": [{ "key": "Cache-Control", "value": "public,max-age=31536000,immutable" }] },
-      { "source": "**/*.@(png|jpg|jpeg|webp|svg|woff2)", "headers": [{ "key": "Cache-Control", "value": "public,max-age=2592000" }] }
+      { "source": "**/*.@(png|jpg|jpeg|webp|svg|woff2)", "headers": [{ "key": "Cache-Control", "value": "public,max-age=2592000" }] },
+      { "source": "/face-api/**", "headers": [{ "key": "Cache-Control", "value": "public,max-age=2592000" }] }
     ]
   }
 }

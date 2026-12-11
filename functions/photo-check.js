@@ -14,7 +14,8 @@ export const QR_MINUTES = 5;
 export const ALWAYS_MINUTES = 30;
 /** "Every 15 min": the pass lasts 15 minutes and is extended while the app stays open (so it means 15 minutes away). */
 export const IDLE_MINUTES = 15;
-export const CONSENT_VERSION = 1;
+/** 2 = face match added (reference face from the first check); people who agreed to version 1 are asked again. */
+export const CONSENT_VERSION = 2;
 export const PHOTO_LIMITS = { photo: 450 * 1024, thumb: 24 * 1024 };
 const TZ = "America/Edmonton";
 const MIN = 60_000;
@@ -57,7 +58,7 @@ const millis = (value) => (value?.toMillis ? value.toMillis() : value instanceof
 /** Whether a check is due. `opening` = the person just opened the mini app (an "Every time" pass is not reused then). */
 export function statusOf(state, now, { opening = false } = {}) {
   const frequency = frequencyOf(state);
-  const consented = Number.isFinite(millis(state?.consentAt));
+  const consented = Number.isFinite(millis(state?.consentAt)) && Number(state?.consentVersion ?? 1) >= CONSENT_VERSION;
   if (frequency === "never") return { due: false, consented, frequency, validUntil: null };
   const until = millis(state?.validUntil);
   const valid = Number.isFinite(until) && until > now.getTime();
@@ -145,3 +146,31 @@ export function qrProblem(token, uid, now) {
 }
 /** Sortable log id: newest first when sorted ascending. */
 export const logId = (at, suffix) => `${String(9_999_999_999_999 - at.getTime()).padStart(13, "0")}_${suffix}`;
+
+// ── Face match ──
+// The page turns the captured photo into a 128-number face descriptor (face-api.js FaceRecognitionNet, on the device).
+// The first check stores it as the person's reference (server only, never sent back to browsers); later checks must be
+// within FACE_MATCH_MAX (Euclidean distance) of it. A mismatch is logged with its photo and distance and opens nothing.
+export const FACE_DIMS = 128;
+/** face-api.js suggests 0.6. We use 0.45: in our test set the same person was 0.23–0.39 apart and different people 0.47 or more. */
+export const FACE_MATCH_MAX = 0.45;
+export const FACE_MISMATCH_MESSAGE = "Face doesn't match the one on file. This attempt was logged.";
+
+export function validDescriptor(value) {
+  if (!Array.isArray(value) || value.length !== FACE_DIMS || !value.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 2)) {
+    throw invalid("Your face could not be read. Look straight at the camera and try again.");
+  }
+  if (Math.hypot(...value) < 0.1) throw invalid("Your face could not be read. Look straight at the camera and try again.");
+  return value.map((n) => Math.round(n * 1e6) / 1e6);
+}
+export function faceDistance(a, b) {
+  let sum = 0;
+  for (let i = 0; i < FACE_DIMS; i++) sum += (a[i] - b[i]) ** 2;
+  return Math.sqrt(sum);
+}
+/** enrolled = no reference yet, this check becomes it; match / mismatch against the stored reference. */
+export function faceVerdict(reference, descriptor) {
+  if (!Array.isArray(reference) || reference.length !== FACE_DIMS) return { result: "enrolled", distance: null, threshold: FACE_MATCH_MAX };
+  const distance = Math.round(faceDistance(reference, descriptor) * 1e4) / 1e4;
+  return { result: distance <= FACE_MATCH_MAX ? "match" : "mismatch", distance, threshold: FACE_MATCH_MAX };
+}

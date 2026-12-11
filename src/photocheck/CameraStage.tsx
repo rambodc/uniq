@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, photoCheckSubmit } from "../core/api";
 import type { MiniAppId } from "../auth/miniApps";
+import { describeFace, loadFaceMatcher } from "./faceMatch";
 import { useFaceCapture, useGeo, type CameraState, type Shot } from "./faceCapture";
 import { CameraCard, Fine, LocNote, Stepper, StatusList, at, type Phase } from "./parts";
 
@@ -17,11 +18,17 @@ export default function CameraStage({ app, appName, qrToken, phase, setPhase, on
   const [still, setStill] = useState<string | null>(null);
   const [failure, setFailure] = useState("");
   const geo = useGeo(true);
+  // Start the face-match download with the camera, so it is usually ready when the photo is taken.
+  useEffect(() => { loadFaceMatcher().catch(() => undefined); }, []);
   const onShot = useCallback((shot: Shot) => {
     setStill(shot.photo);
     setPhase("flash");
     const started = performance.now();
-    const job = geo.wait().then((point) => photoCheckSubmit({ app, photo: shot.photo, thumb: shot.thumb, geo: point, ...(qrToken ? { qrToken } : {}) }));
+    const face = describeFace(shot.canvas).catch(() => { throw new Error("Face matching could not load. Check your connection and try again."); }).then((found) => {
+      if ("problem" in found) throw new Error(found.problem === "multi" ? "More than one face was in the photo. Only you, please, then try again." : "Your face could not be read clearly. Look straight at the camera in good light and try again.");
+      return found.descriptor;
+    });
+    const job = Promise.all([geo.wait(), face]).then(([point, descriptor]) => photoCheckSubmit({ app, photo: shot.photo, thumb: shot.thumb, descriptor, geo: point, ...(qrToken ? { qrToken } : {}) }));
     window.setTimeout(() => setPhase("verify"), FLASH_MS);
     job.then(async (result) => {
       await wait(Math.max(0, FLASH_MS + VERIFY_MS - (performance.now() - started)));
@@ -40,11 +47,11 @@ export default function CameraStage({ app, appName, qrToken, phase, setPhase, on
         onShoot={capture.shoot} failure={failure || (cameraFailed ? (capture.camera === "busy" ? "The camera is in use by another app. Close it and try again." : "The camera could not be started.") : "")} onRetry={retry} />
     </div>
     <aside className="pc-side">
-      <h2>{phase === "preview" ? (capture.hint === "lock" ? "Hold steady" : "Look at the camera") : phase === "flash" || phase === "verify" ? "Checking in…" : "You are in"}</h2>
-      <p className="pc-lede">{phase === "preview" ? "Keep one face in the oval. When it is centred and steady, the photo is taken for you." : at(phase, "success") ? `Access logged. Opening ${appName}.` : "Saving your photo, location and the log entry."}</p>
+      <h2>{failure.startsWith("Face doesn't match") ? "Face doesn't match" : phase === "preview" ? (capture.hint === "lock" ? "Hold steady" : "Look at the camera") : phase === "flash" || phase === "verify" ? "Checking in…" : "You are in"}</h2>
+      <p className="pc-lede">{failure.startsWith("Face doesn't match") ? `This photo was logged for the super admins and ${appName} stays locked. Try again yourself, or ask a super admin if your look has changed.` : phase === "preview" ? "Keep one face in the oval. When it is centred and steady, the photo is taken for you." : at(phase, "success") ? `Access logged. Opening ${appName}.` : "Saving your photo, location and the log entry."}</p>
       <LocNote status={geo.status} accuracy={geo.geo?.accuracy ?? null} />
       <StatusList camera={capture.camera} location={geo.status} logged={at(phase, "success")} />
-      <Fine>Face detection runs on your device. Photos are deleted automatically after 90 days; only super admins can see the log.</Fine>
+      <Fine>Face detection and matching run on your device; your face must match the one on file. Photos are deleted automatically after 90 days; only super admins can see the log.</Fine>
     </aside>
   </div>;
 }

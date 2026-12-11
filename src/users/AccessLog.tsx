@@ -1,7 +1,7 @@
 import type { Map as MlMap } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Calendar, ChevronRight, Globe, MapPin, Monitor, RefreshCw, Search, ShieldCheck, Smartphone, Trash2, TriangleAlert, User } from "lucide-react";
+import { Calendar, ChevronRight, Globe, ScanFace, MapPin, Monitor, RefreshCw, Search, ShieldCheck, Smartphone, Trash2, TriangleAlert, User } from "lucide-react";
 import { loadMaplibre } from "../core/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { PageShell } from "../auth/Shell";
@@ -26,6 +26,9 @@ function AppChip({ app }: { app: MiniAppId }) {
 }
 const DeviceIcon = ({ e }: { e: AccessLogRow }) => (e.device?.mobile ? <Smartphone size={14} aria-hidden="true" /> : <Monitor size={14} aria-hidden="true" />);
 const Place = ({ e }: { e: AccessLogRow }) => <span className={`pc-place${e.locSource === "ip" ? " is-ip" : ""}`}>{e.locSource === "ip" ? <Globe size={14} aria-hidden="true" /> : <MapPin size={14} aria-hidden="true" />}{placeText(e)}{e.locSource === "ip" && <em>IP area</em>}</span>;
+const blocked = (e: AccessLogRow) => e.face?.result === "mismatch";
+const FACE_TEXT = { match: "Face matched", enrolled: "Reference enrolled", mismatch: "Face doesn't match" } as const;
+const FaceTag = ({ e }: { e: AccessLogRow }) => (e.face ? <span className={`pc-face${blocked(e) ? " is-bad" : e.face.result === "enrolled" ? " is-new" : ""}`}>{blocked(e) ? <TriangleAlert size={14} aria-hidden="true" /> : <ScanFace size={14} aria-hidden="true" />}{FACE_TEXT[e.face.result]}</span> : null);
 const Thumb = ({ e }: { e: AccessLogRow }) => (e.thumb ? <img className="pc-thumb" src={e.thumb} alt="" loading="lazy" /> : <span className="pc-thumb" aria-hidden="true" />);
 
 /** `/users/access-log` (super admins): every photo check, newest first. Rows open their own page. */
@@ -42,11 +45,11 @@ export function AccessLogList() {
   }, [attempt]);
   const apps = useMemo(() => Array.from(new Set((rows ?? []).map((r) => r.app))), [rows]);
   const q = query.trim().toLowerCase();
-  const shown = (rows ?? []).filter((e) => (filter === "all" || (filter === "ip" ? e.locSource === "ip" : e.app === filter)) && (!q || `${e.name} ${e.email} ${placeText(e)} ${deviceText(e)}`.toLowerCase().includes(q)));
+  const shown = (rows ?? []).filter((e) => (filter === "all" || (filter === "ip" ? e.locSource === "ip" : filter === "mismatch" ? blocked(e) : e.app === filter)) && (!q || `${e.name} ${e.email} ${placeText(e)} ${deviceText(e)}`.toLowerCase().includes(q)));
   const days = Array.from(new Set(shown.map((e) => dayOf(e.at))));
-  const filters: [string, string, number][] = [["all", "All", rows?.length ?? 0], ...apps.map((a) => [a, miniAppById(a).name, (rows ?? []).filter((r) => r.app === a).length] as [string, string, number]), ["ip", "IP area only", (rows ?? []).filter((r) => r.locSource === "ip").length]];
+  const filters: [string, string, number][] = [["all", "All", rows?.length ?? 0], ...apps.map((a) => [a, miniAppById(a).name, (rows ?? []).filter((r) => r.app === a).length] as [string, string, number]), ["mismatch", "Face mismatch", (rows ?? []).filter(blocked).length], ["ip", "IP area only", (rows ?? []).filter((r) => r.locSource === "ip").length]];
   return <PageShell title="Access log" eyebrow="User Access · super admins" appId="users" back backTo="/users">
-    <p className="portal-lead users-lead">Every photo check: who opened which mini app, when and where. Photos are deleted automatically after 90 days.</p>
+    <p className="portal-lead users-lead">Every photo check: who opened which mini app, when and where. Checks whose face did not match are flagged and opened nothing. Photos are deleted automatically after 90 days.</p>
     <div className="users-toolbar">
       <label className="users-search"><Search size={18} aria-hidden="true" /><span className="users-sr">Search</span><input type="search" placeholder="Search name, place or device" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
     </div>
@@ -58,12 +61,13 @@ export function AccessLogList() {
       : shown.length === 0 ? <div className="users-state"><p>{rows.length ? "No checks match." : "No photo checks yet."}</p></div>
       : days.map((day) => <section key={day} className="pc-day"><h2>{day}</h2>
         <ul className="pc-log">{shown.filter((e) => dayOf(e.at) === day).map((e, i) => <li key={`${e.app}/${e.id}`} style={{ "--i": Math.min(i, 12) } as CSSProperties}>
-          <Link to={`/users/access-log/${e.app}/${encodeURIComponent(e.id)}`} className="pc-logrow">
+          <Link to={`/users/access-log/${e.app}/${encodeURIComponent(e.id)}`} className={`pc-logrow${blocked(e) ? " is-blocked" : ""}`}>
             <Thumb e={e} />
             <span className="pc-who"><strong>{e.name}</strong><small>{e.email}</small></span>
             <span className="pc-when"><Calendar size={14} aria-hidden="true" />{when(e.at)}</span>
             <Place e={e} />
             <span className="pc-dev"><DeviceIcon e={e} />{deviceText(e)}</span>
+            <FaceTag e={e} />
             <AppChip app={e.app} />
             <ChevronRight size={18} className="pc-go" aria-hidden="true" />
           </Link></li>)}</ul></section>)}
@@ -115,9 +119,10 @@ export function AccessLogEntry() {
       : <div className="pc-entry">
         <figure className="pc-big">{data.photo ? <img src={data.photo} alt={e.name} /> : <span className="pc-map-tag">The photo was deleted.</span>}<figcaption><Trash2 size={14} aria-hidden="true" />Deleted automatically on {fmt(e.expiresAt, { month: "short", day: "numeric", year: "numeric" })}</figcaption></figure>
         <div className="pc-entry-side">
-          <div className="pc-who-card"><span className="pc-whoicon"><User size={18} aria-hidden="true" /></span><div><strong>{e.name}</strong><small>{e.email}</small></div><span className="user-badge is-ok">Allowed</span></div>
+          <div className="pc-who-card"><span className="pc-whoicon"><User size={18} aria-hidden="true" /></span><div><strong>{e.name}</strong><small>{e.email}</small></div>{blocked(e) ? <span className="user-badge is-danger">Blocked</span> : <span className="user-badge is-ok">Allowed</span>}</div>
           <EntryMap e={e} />
           <dl className="pc-facts">
+            {e.face && <div><dt>Face match</dt><dd><FaceTag e={e} /><small>{e.face.result === "enrolled" ? "First check: this photo became their reference face." : `Distance ${e.face.distance?.toFixed(3) ?? "?"} (must be ${e.face.threshold ?? "?"} or less to match).${blocked(e) ? " Wells did not open." : ""}`}</small></dd></div>}
             <div><dt>Mini app</dt><dd><AppChip app={e.app} /></dd></div>
             <div><dt>When</dt><dd>{when(e.at)}</dd></div>
             <div><dt>Location</dt><dd><Place e={e} /><small>{e.locSource === "ip" ? "Location was blocked, so this is the approximate area of the network address." : `Browser location, accurate to ±${e.geo?.accuracyM ?? "?"} m.`}</small></dd></div>
