@@ -20,10 +20,10 @@ export default function WellsApp() {
   return <>
     {kept && <div className="wh-keep" hidden={!atHome}><Suspense fallback={<BrandLoader page label="Loading the map…" />}><WellsHome active={atHome} /></Suspense></div>}
     {!atHome && <Routes>
-      <Route path=":wellId/reports/:reportId" element={<ReportPage />} />
-      <Route path=":wellId" element={<Navigate to="overview" replace />} />
+      <Route path=":wellId/fluids/reports/:reportId" element={<ReportPage />} />
+      <Route path=":wellId" element={<Navigate to="info" replace />} />
       <Route path=":wellId/3d" element={<Well3DPage />} />
-      <Route path=":wellId/:tab" element={<WellView />} />
+      <Route path=":wellId/:tab/:sub?" element={<WellView />} />
       <Route path="*" element={<Navigate to="/wells" replace />} />
     </Routes>}
   </>;

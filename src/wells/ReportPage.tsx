@@ -33,7 +33,7 @@ export default function ReportPage() {
   const ready = state?.key === key ? state : null;
   const report = ready ? ready.report : undefined;
   const title = report ? `Report #${String(report.reportNumber ?? "")}${report.reportDay ? ` · ${dayLabel(report.reportDay)}` : ""}` : "Report";
-  return <WellsPage title={title} eyebrow={well ? `Wells · ${String(well.name || "")}` : "Wells"} backTo={`/wells/${encodeURIComponent(id)}/reports`}>
+  return <WellsPage title={title} eyebrow={well ? `Wells · ${String(well.name || "")}` : "Wells"} backTo={`/wells/${encodeURIComponent(id)}/fluids/reports`}>
     {report === undefined ? <SkelCard label="Loading report…" cards={3} lines={4} /> : !report || !ready ? <h2>That report is not in the copy.</h2> : <Body id={id} well={well} report={report} reportId={reportKey} inventory={ready.inventory} all={ready.all} />}
   </WellsPage>;
 }
@@ -54,7 +54,7 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
   const shakers = listOf(obj(report.solidsControl).shakers), controls = listOf(obj(report.solidsControl).solidcontrols);
   const dens = rows.map((r) => r.density).filter((x): x is number => x != null);
   const deepest = Math.max(0, ...rows.map((r) => r.md ?? 0));
-  const link = (r: Row) => keepFrom(`/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(r.id)}`);
+  const link = (r: Row) => keepFrom(`/wells/${encodeURIComponent(id)}/fluids/reports/${encodeURIComponent(r.id)}`);
   const delta = (k: keyof Row, d = 0) => { const a = me[k] as number | null, b = prev ? (prev[k] as number | null) : null; if (a == null || b == null) return null; const dv = a - b; return <span className={`rp-delta ${dv > 0 ? "up" : dv < 0 ? "dn" : ""}`}>{dv === 0 ? "=" : dv > 0 ? "▲" : "▼"} {dv ? fmt(Math.abs(dv), d) : ""} vs #{prev?.n}</span>; };
   const { tankVol, annular, pipe: pipeVol, storage, losses } = tankData;
   const reserve = num(v.totalStorageVol), active = num(v.totalVol);
@@ -116,7 +116,7 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
       <PackTile pack={l.pack} /><b className="n">{l.name}</b><small>{p.label} · {l.unit || "unit not recorded"}</small>
       <div className="q">{fmt(l.used, 2)} <em>{litres ? "L" : `× ${l.unit}`}</em></div>
       {l.remaining != null && <><span className="rp-pbar"><i style={{ width: `${(l.used / (l.used + l.remaining || 1)) * 100}%` }} /></span><small>{fmt(l.remaining, 2)}{litres ? " L" : ""} left after this report</small></>}</div>; })}</div>}
-    <p className="wx-note"><Link to={fromHere(`/wells/${encodeURIComponent(id)}/products`)}>All products on this well</Link></p>
+    <p className="wx-note"><Link to={fromHere(`/wells/${encodeURIComponent(id)}/fluids/products`)}>All products on this well</Link></p>
 
     {pumpList.length > 0 && <>
       <Title icon={<span className="rp-ic" style={{ "--c": "#ff5f6d" } as CSSProperties}><PropIcon k="wave" size={18} /></span>} title="Pumps" hint={[...new Set(pumpList.map((p) => [p.kind, p.model].filter(Boolean).join(" · ")))].filter(Boolean).join(", ")} />

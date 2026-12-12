@@ -3,12 +3,12 @@ import { fromSearch, segOf, toSearch, DEFAULT_STATE } from "./state";
 
 describe("wells map state in the URL", () => {
   it("round-trips tab, search, filters, picked well and camera exactly", () => {
-    const s = { seg: "completed" as const, q: "charlk", op: "CNRL", ctr: "182", sel: "w1", pt: "reports", c: [-110.407463, 54.234995] as [number, number], z: 13.1796 };
+    const s = { seg: "recent" as const, q: "charlk", op: "CNRL", ctr: "182", sel: "w1", pt: "reports", c: [-110.407463, 54.234995] as [number, number], z: 13.1796 };
     expect(fromSearch(toSearch(s))).toEqual(s);
   });
   it("sends old list links to the map with the closest tab", () => {
     expect(segOf("removed")).toBe("all");
-    expect(fromSearch("view=list&seg=completed&prov=AB&sort=name")?.seg).toBe("completed");
+    expect(fromSearch("view=list&seg=completed&prov=AB&sort=name")?.seg).toBe("all");
     expect(fromSearch("seg=removed")?.seg).toBe("all");
     expect(fromSearch("view=list")).toBeNull();
     expect(fromSearch("")).toBeNull();
