@@ -17,6 +17,8 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
   const savedCam = useRef<{ pos: number[]; target: number[] } | null>(null);
   const [error, setError] = useState("");
   const viewKey = JSON.stringify(view);
+  // Bumped when a lost WebGL context comes back, so the scene is rebuilt instead of staying blank.
+  const [restored, setRestored] = useState(0);
 
   useEffect(() => {
     const el = host.current; if (!el) return;
@@ -30,6 +32,10 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
       const W = () => Math.max(1, el.clientWidth), H = () => Math.max(1, el.clientHeight);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(W(), H());
       el.prepend(renderer.domElement);
+      const glCanvas = renderer.domElement;
+      const onLost = (e: Event) => { e.preventDefault(); };
+      const onRestored = () => { if (!disposed) setRestored((n) => n + 1); };
+      glCanvas.addEventListener("webglcontextlost", onLost); glCanvas.addEventListener("webglcontextrestored", onRestored);
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(mode === "full" ? 36 : 32, W() / H(), 1, 200000);
       scene.add(new THREE.AmbientLight(0xffffff, 0.6));
@@ -229,11 +235,11 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
       const ro = new ResizeObserver(() => { renderer.setSize(W(), H()); camera.aspect = W() / H(); camera.updateProjectionMatrix(); draw(); });
       ro.observe(el);
       draw();
-      cleanup = () => { previewCleanup(); ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(tapTimer); canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerleave", onLeave); canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointerup", onUp); controls?.dispose(); disposables.forEach((d) => d.dispose()); renderer.dispose(); renderer.domElement.remove(); labelBox.current?.replaceChildren(); api.current = null; };
+      cleanup = () => { previewCleanup(); ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(tapTimer); canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerleave", onLeave); canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointerup", onUp); glCanvas.removeEventListener("webglcontextlost", onLost); glCanvas.removeEventListener("webglcontextrestored", onRestored); controls?.dispose(); disposables.forEach((d) => d.dispose()); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); labelBox.current?.replaceChildren(); api.current = null; };
     })().catch(() => setError("The 3D view could not load."));
     return () => { disposed = true; cleanup(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, mode, viewKey]);
+  }, [model, mode, viewKey, restored]);
   useEffect(() => {
     if (!cmd || cmd.id === lastCmd.current) return;
     lastCmd.current = cmd.id;

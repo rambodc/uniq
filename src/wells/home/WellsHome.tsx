@@ -161,6 +161,9 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const [view, setView] = useState<Bounds | null>(null);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
+  // Bumped to rebuild the map after its WebGL context was lost (the browser drops the oldest context when too many are open).
+  const [mapEpoch, setMapEpoch] = useState(0);
+  const lostRef = useRef(false);
   const box = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MlMap | null>(null);
   const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
@@ -293,7 +296,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   // ---- the map (made once; the component is kept mounted while a well is open)
   useEffect(() => {
     if (!box.current) return;
-    let cancelled = false; let map: MlMap | null = null; let ro: ResizeObserver | null = null;
+    let cancelled = false; let map: MlMap | null = null; let ro: ResizeObserver | null = null; let lostCleanup = () => {};
     (async () => {
       const [ml] = await Promise.all([loadMaplibre(), import("maplibre-gl/dist/maplibre-gl.css")]);
       if (cancelled || !box.current) return;
@@ -319,6 +322,12 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { if (el.clientWidth > 0 && el.clientHeight > 0) map?.resize(); }) : null;
       ro?.observe(el);
       map.on("error", (e) => { if (!map?.loaded() && /style|webgl/i.test(String(e.error?.message || ""))) setFailed(true); });
+      const glCanvas = map.getCanvas();
+      const onLost = () => { lostRef.current = true; };
+      // MapLibre restores its style itself; rebuild the whole map so the well sources, layers and handlers come back too.
+      const onRestored = () => { if (!cancelled && lostRef.current) { lostRef.current = false; setFailed(false); setMapEpoch((n) => n + 1); } };
+      glCanvas.addEventListener("webglcontextlost", onLost); glCanvas.addEventListener("webglcontextrestored", onRestored);
+      lostCleanup = () => { glCanvas.removeEventListener("webglcontextlost", onLost); glCanvas.removeEventListener("webglcontextrestored", onRestored); };
       map.on("load", () => {
         const m = map as MlMap;
         const dot = ["match", ["get", "s"], "active", STATUS_COLORS.active, "paused", STATUS_COLORS.paused, "completed", STATUS_COLORS.completed, STATUS_COLORS.other];
@@ -373,8 +382,8 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
         setReady(true);
       });
     })().catch(() => { if (!cancelled) setFailed(true); });
-    return () => { cancelled = true; ro?.disconnect(); map?.remove(); mapRef.current = null; setReady(false); };
-  }, []);
+    return () => { cancelled = true; lostCleanup(); ro?.disconnect(); map?.remove(); mapRef.current = null; setReady(false); };
+  }, [mapEpoch]);
 
   // base layers (Satellite / Map; Map follows the theme)
   useEffect(() => {
@@ -534,6 +543,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   // returning from a well: the container was hidden; give the map its size back and refresh the thumbnail later
   useEffect(() => {
     const m = mapRef.current; if (!m || !ready || !active) return;
+    if (lostRef.current || m.getCanvas().getContext("webgl2")?.isContextLost?.()) { lostRef.current = false; setFailed(false); setMapEpoch((n) => n + 1); return; }
     m.resize();
   }, [active, ready]);
   // "/" focuses search (desktop)

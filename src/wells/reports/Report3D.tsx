@@ -93,7 +93,7 @@ export default function Report3D(props: SceneProps & { compact?: boolean }) {
         lab.replaceChildren(...labels.map((l) => { const p = new THREE.Vector3(...l.pos).project(cam); const d = document.createElement("div"); d.className = `rp-lbl ${l.cls || ""}`; d.style.setProperty("--c", l.c); d.style.left = `${((p.x + 1) / 2) * w}px`; d.style.top = `${((1 - p.y) / 2) * h}px`; d.innerHTML = l.html; return d; }));
       };
       draw(); const ro = new ResizeObserver(draw); ro.observe(el);
-      cleanup = () => { ro.disconnect(); scene.traverse((o) => { const m = o as T.Mesh; m.geometry?.dispose?.(); const mm = m.material as T.Material | T.Material[] | undefined; (Array.isArray(mm) ? mm : mm ? [mm] : []).forEach((x) => x.dispose()); }); renderer.dispose(); renderer.domElement.remove(); lab.replaceChildren(); };
+      cleanup = () => { ro.disconnect(); scene.traverse((o) => { const m = o as T.Mesh; m.geometry?.dispose?.(); const mm = m.material as T.Material | T.Material[] | undefined; (Array.isArray(mm) ? mm : mm ? [mm] : []).forEach((x) => x.dispose()); }); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); lab.replaceChildren(); };
     }).catch(() => setFailed(true));
     return () => { disposed = true; cleanup(); };
   }, [kind, data, compact]);
