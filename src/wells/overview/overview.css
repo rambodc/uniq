@@ -118,3 +118,11 @@
 .wo-3dback{justify-self:start;display:inline-flex;align-items:center;gap:6px;max-width:100%;height:36px;padding:0 14px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;font-weight:700;font-size:13.5px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .wo-3dback:hover{border-color:#1ce7be}
 .wo-dd{width:100%}.wo-dd svg{display:block;max-width:100%}.wo-dd text{font-size:11px}.wo-dd .wo-ax{font-size:11px;font-weight:700;letter-spacing:.02em}
+
+/* Clean | Reported switch (preview) */
+.wo-clean{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px}
+.wo-cleanseg{display:inline-flex;padding:3px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-panel-solid)}
+.wo-cleanseg button{min-height:28px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:var(--portal-muted);font-size:12px;font-weight:700;cursor:pointer}
+.wo-cleanseg button.on{color:#032018;background:linear-gradient(135deg,#35f5c7,#12caa7)}
+.wo-cleannote{color:var(--portal-muted);font-size:12px}
+.wo-story-top{margin:0 0 12px}

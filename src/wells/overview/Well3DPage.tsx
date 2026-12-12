@@ -9,6 +9,8 @@ import { INTERMEDIATE_COLOR, SURFACE_COLOR, mudColor } from "./model";
 import { fmt, shortDay } from "./charts";
 import type { Cmd3D, View3D } from "./Well3D";
 import "./overview.css";
+import CleanSwitch from "../CleanSwitch";
+import { useCleanView } from "../cleanMode";
 
 const Well3D = lazy(() => import("./Well3D"));
 
@@ -33,7 +35,8 @@ export default function Well3DPage({ panel }: { panel?: { id: string; onBack: ()
   const [casing, setCasing] = useState(true);
   const [progress, setProgress] = useState(true);
   const [cmd, setCmd] = useState<Cmd3D>({ id: 0, kind: "reset" });
-  const view: View3D | null = useMemo(() => (model ? { visible: model.legs.map((l) => !hidden.includes(l.index)), exag, colorBy, casing, progress } : null), [model, hidden, exag, colorBy, casing, progress]);
+  const { mode, setMode, shown, note } = useCleanView(model);
+  const view: View3D | null = useMemo(() => (shown ? { visible: shown.legs.map((l) => !hidden.includes(l.index)), exag, colorBy, casing, progress } : null), [shown, hidden, exag, colorBy, casing, progress]);
   const name = row?.name || String(well?.name || "Well");
   const back = `/wells/${encodeURIComponent(id)}/overview`;
   const meta = [row?.lsd || String(well?.location || ""), row?.licence || well?.license ? `Licence ${row?.licence || well?.license}` : "", String(well?.operator_name || row?.operator || "")].filter(Boolean).join(" · ");
@@ -47,21 +50,22 @@ export default function Well3DPage({ panel }: { panel?: { id: string; onBack: ()
   const allVisible = model ? hidden.length === 0 : false;
   const toggleAll = () => {
     if (!model) return;
-    setHidden((h) => (h.length === 0 ? model.legs.map((l) => l.index) : []));
+    setHidden((h) => (h.length === 0 ? (shown ?? model).legs.map((l) => l.index) : []));
   };
   return frame(<>
     <p className="wx-sub">{meta}</p>
     {!model || !view ? <BrandLoader label="Loading the 3D view…" /> : <div className="wo-open3d">
       <div className="wo-stage-wrap">
+        <CleanSwitch mode={mode} onChange={setMode} note={note} />
         <div className="wo-chips" role="toolbar" aria-label="3D view options">
           <span className="wo-chipgrp"><button type="button" className={colorBy === "legs" ? "on" : ""} onClick={() => setColorBy("legs")}>Sections</button><button type="button" className={colorBy === "mud" ? "on" : ""} onClick={() => setColorBy("mud")} disabled={!dens.length}>Mud weight</button></span>
           <span className="wo-chipgrp"><button type="button" className={casing ? "on" : ""} aria-pressed={casing} onClick={() => setCasing(!casing)}>Casing</button><button type="button" className={progress ? "on" : ""} aria-pressed={progress} onClick={() => setProgress(!progress)}>Progress</button></span>
           <span className="wo-chipgrp" aria-label="Vertical exaggeration">{[1, 5, 10].map((k) => <button key={k} type="button" className={exag === k ? "on" : ""} onClick={() => setExag(k)} disabled={!model.lateralTvd && k > 1} title={model.lateralTvd ? "Stretch depth below the top of the lateral zone" : "Needs lateral TVDs"}>{k}×</button>)}</span>
         </div>
-        {model.legs.length > 1 && <div className="wo-chips wo-legchips" role="group" aria-label="Show or hide legs">{model.legs.map((l) => <button key={l.index} type="button" aria-pressed={!hidden.includes(l.index)} className={`wo-legchip${hidden.includes(l.index) ? "" : " on"}`} style={{ "--c": l.color } as CSSProperties} onClick={() => toggle(l.index)}><i />{l.label}</button>)}
+        {shown && shown.legs.length > 1 && <div className="wo-chips wo-legchips" role="group" aria-label="Show or hide legs">{shown.legs.map((l) => <button key={l.index} type="button" aria-pressed={!hidden.includes(l.index)} className={`wo-legchip${hidden.includes(l.index) ? "" : " on"}`} style={{ "--c": l.color } as CSSProperties} onClick={() => toggle(l.index)}><i />{l.label}</button>)}
           <button type="button" aria-pressed={allVisible} className={`wo-legchip${allVisible ? " on" : ""}`} onClick={toggleAll}>All</button></div>}
         <div className="wo-stage">
-          <Suspense fallback={<BrandLoader label="Loading 3D…" />}><Well3D model={model} mode="full" view={view} cmd={cmd} /></Suspense>
+          <Suspense fallback={<BrandLoader label="Loading 3D…" />}><Well3D model={shown ?? model} mode="full" view={view} cmd={cmd} /></Suspense>
           <div className="wo-zoom"><button type="button" aria-label="Zoom in" onClick={() => setCmd({ id: cmd.id + 1, kind: "in" })}>+</button><button type="button" aria-label="Zoom out" onClick={() => setCmd({ id: cmd.id + 1, kind: "out" })}>−</button><button type="button" aria-label="Reset view" onClick={() => setCmd({ id: cmd.id + 1, kind: "reset" })}>⟲</button></div>
           {colorBy === "mud" && dens.length > 0 && <div className="wo-mwleg"><b>Mud weight by depth</b><div className="wo-grad" style={{ background: `linear-gradient(90deg,${mudColor(lo, lo, hi)},${mudColor(lo + (hi - lo) / 3, lo, hi)},${mudColor(lo + (2 * (hi - lo)) / 3, lo, hi)},${mudColor(hi, lo, hi)})` }} /><div className="wo-ends"><span>{fmt(lo)} kg/m³</span><span>{fmt(hi)} kg/m³</span></div></div>}
           {exag > 1 && model.lateralTvd && <p className="wo-exagnote">Depth stretched {exag}× below {fmt(model.lateralTvd[0] - 5)} m TVD</p>}
@@ -72,8 +76,8 @@ export default function Well3DPage({ panel }: { panel?: { id: string; onBack: ()
       </div>
       <aside className="wo-side">
         <section className="wo-card" style={{ "--c": "#1ce7be" } as CSSProperties}><h2>Legs</h2>
-          {model.legs.map((l) => <div className={`wo-legstat${hidden.includes(l.index) ? " off" : ""}`} key={l.index} style={{ "--c": l.color } as CSSProperties}>
-            <div className="wo-legtitle"><i /><b>{model.legs.length > 1 ? l.label : "Main hole"}</b><small>{l.firstDay ? `${shortDay(l.firstDay)}${l.lastDay && l.lastDay !== l.firstDay ? ` – ${shortDay(l.lastDay)}` : ""}` : "no report at its TD"}</small></div>
+          {(shown ?? model).legs.map((l) => <div className={`wo-legstat${hidden.includes(l.index) ? " off" : ""}`} key={l.index} style={{ "--c": l.color } as CSSProperties}>
+            <div className="wo-legtitle"><i /><b>{(shown ?? model).legs.length > 1 ? l.label : "Main hole"}</b><small>{l.firstDay ? `${shortDay(l.firstDay)}${l.lastDay && l.lastDay !== l.firstDay ? ` – ${shortDay(l.lastDay)}` : ""}` : "no report at its TD"}</small></div>
             <dl><div><dt>{l.index === 0 ? "Main hole from" : "Kicks off at"}</dt><dd>{l.start != null ? `${fmt(l.start)} m${l.startApprox ? " (est.)" : ""}` : "—"}</dd></div><div><dt>TD</dt><dd>{l.end != null ? `${fmt(l.end)} m` : "—"}</dd></div>
               <div><dt>Drilled</dt><dd>{l.drilled != null ? `${fmt(l.drilled)} m` : "—"}</dd></div><div><dt>Last TVD</dt><dd>{l.lastTvd != null ? `${fmt(l.lastTvd, 1)} m` : "—"}</dd></div>
               <div><dt>Max inc</dt><dd>{l.maxInc != null ? `${fmt(l.maxInc, 1)}°` : "—"}</dd></div><div><dt>Reports</dt><dd>{l.reports.length}</dd></div></dl>
