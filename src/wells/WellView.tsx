@@ -18,7 +18,7 @@ import { WellTempPage } from "./chrome";
 import { touchRecent } from "./recent/recent";
 import { readWellsListState, saveWellsListState, type DocsType } from "./listState";
 import { useAuth } from "../auth/AuthContext";
-import OverviewBody, { DrillingCard, TopRow } from "./overview/Overview";
+import OverviewBody, { DrillingCard, TopRow, WellStory } from "./overview/Overview";
 import Well3DPage from "./overview/Well3DPage";
 import { useOverview } from "./overview/useOverview";
 import ReportsTab from "./reports/ReportsTab";
@@ -127,6 +127,7 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
         ? <a key={item} className={item === current ? "on" : ""} href={`/wells/${encodeURIComponent(id)}/${item}`} onClick={(e) => { e.preventDefault(); panel.onTab(item); }}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</a>
         : <NavLink key={item} className={({ isActive }) => (isActive ? "on" : "")} replace to={keepFrom(`/wells/${encodeURIComponent(id)}/${item}`)}>{LABELS[item]}{counts[item] ? <b>{counts[item]}</b> : null}</NavLink>)}
     </nav>
+    {current === "overview" && well && <WellStory model={model} />}
     {current === "overview" && well && <DrillingCard well={well} />}
     {current === "overview" && <TopRow id={id} row={row} well={well} model={model} />}
     {NEEDS_DETAIL.includes(current) && !well ? <DetailWaiting well={well} request={request} /> : <>

@@ -8,6 +8,8 @@ import { INTERMEDIATE_COLOR, SURFACE_COLOR, prettyFlag, type OverviewModel } fro
 import type { View3D } from "./Well3D";
 import { useFromHere } from "../nav";
 import "./overview.css";
+import CleanSwitch from "../CleanSwitch";
+import { useCleanView } from "../cleanMode";
 
 const MapTile = lazy(() => import("./MapTile"));
 const Well3D = lazy(() => import("./Well3D"));
@@ -54,11 +56,27 @@ function Card({ title, icon: Icon, color, hint, span, children, id }: { title: s
   return <section className={`wo-card ${span}`} style={{ "--c": color } as CSSProperties} id={id}><div className="wo-hd"><h2><span className="wo-ic"><Icon size={15} aria-hidden="true" /></span>{title}</h2>{hint && <span className="wo-hint">{hint}</span>}</div>{children}</section>;
 }
 
+
+/** Milestones in date order (stable: same-day steps keep their recorded order; undated steps go last). */
+export function sortSteps<T extends { day: string | null }>(steps: T[]): T[] {
+  return steps.map((s, i) => [s, i] as const).sort(([a, i], [b, j]) => (a.day && b.day ? a.day.localeCompare(b.day) || i - j : a.day ? -1 : b.day ? 1 : i - j)).map(([s]) => s);
+}
+
+/** Well story: the very first section of the overview, above the drilling company. */
+export function WellStory({ model }: { model: OverviewModel | null }) {
+  if (!model || model.steps.length <= 1) return null;
+  const steps = sortSteps(model.steps);
+  return <div className="wo-grid wo-story-top"><Card title="Well story" icon={Flag} color="#f5b942" span="wo-s12" hint="From the reports' dates and depths">
+    <div className="wo-steps" style={{ "--n": steps.length } as CSSProperties}>{steps.map((s, i) => <div className="wo-step" key={`${s.label}-${i}`} style={{ "--c": s.color } as CSSProperties}><span className="wo-dotn">{i + 1}</span><b>{s.label}</b><small>{[s.detail, s.day ? shortDay(s.day) : ""].filter(Boolean).join(" · ")}</small></div>)}</div>
+  </Card></div>;
+}
+
 export default function OverviewBody({ id, well, model, children }: { id: string; well: Well; model: OverviewModel | null; children?: ReactNode }) {
   const fromHere = useFromHere();
-  const view = useMemo(() => (model ? previewView(model) : null), [model]);
-  if (!model || !view) return <SkelCard label="Loading the overview…" cards={2} lines={4} />;
-  const m = model; const legs = m.legs;
+  const { mode, setMode, shown, note } = useCleanView(model);
+  const view = useMemo(() => (shown ? previewView(shown) : null), [shown]);
+  if (!model || !shown || !view) return <SkelCard label="Loading the overview…" cards={2} lines={4} />;
+  const m = shown; const legs = m.legs;
   const mud = ([["Mud weight", "kg/m³", m.reports.map((r) => r.density), "#ff7a59"], ["Funnel vis", "s/L", m.reports.map((r) => r.fv), "#f5b942"], ["Plastic vis", "mPa·s", m.reports.map((r) => r.pv), "#a78bfa"], ["Yield point", "Pa", m.reports.map((r) => r.yp), "#5cb3ff"], ["Losses", "m³", m.reports.map((r) => r.losses), "#f472b6"]] as [string, string, (number | null)[], string][])
     .map(([n, u, v, c]) => [n, u, v.filter((x): x is number => x != null), c] as [string, string, number[], string]).filter(([, , v]) => v.length >= 2 && v.some((x) => x !== 0));
   const liquids = m.products.filter((p) => p.liquid).slice(0, 4); const packs = m.products.filter((p) => !p.liquid).slice(0, 5);
@@ -68,8 +86,7 @@ export default function OverviewBody({ id, well, model, children }: { id: string
   const latest = [...m.reports].reverse().slice(0, 10);
   const incidents = m.safety.incidents.reduce((a, x) => a + x.count, 0);
   return <div className="wo-grid">
-    {/* Well story goes first: right below the drilling company and the map row. */}
-    {m.steps.length > 1 && <Card title="Well story" icon={Flag} color="#f5b942" span="wo-s12" hint="From the reports' dates and depths">
+    <div className="wo-s12"><CleanSwitch mode={mode} onChange={setMode} note={note} /></div>
     <Card title="Days vs Depth" icon={LineChart} color="#5cb3ff" span="wo-s12" hint={m.reports.length ? `Measured depth by day since spud · ${m.reports.length} daily reports` : undefined}><DaysDepthChart model={m} /></Card>
     <Card title="Wellbore in 3D" icon={Box} color="#1ce7be" span="wo-s7" hint={m.hasSurvey ? `Built from ${m.reports.filter((r) => r.md != null).length} daily-report surveys` : "No direction data in the reports; drawn straight down"}>
       {legs.length && legs[0].path.length >= 2 ? <Link className="wo-3d wo-3d-preview" to={fromHere(href3d(id))} aria-label="Open the full 3D view"><Suspense fallback={null}><Well3D model={m} mode="preview" view={view} /></Suspense><span className="wo-expand"><Expand size={13} aria-hidden="true" /> Open 3D view</span></Link> : <p className="wx-note">No depth data in the reports yet.</p>}
@@ -89,8 +106,6 @@ export default function OverviewBody({ id, well, model, children }: { id: string
       </> : <p className="wx-note">No hole sections in the reports yet.</p>}
     </Card>
 
-      <div className="wo-steps" style={{ "--n": m.steps.length } as CSSProperties}>{m.steps.map((s, i) => <div className="wo-step" key={`${s.label}-${i}`} style={{ "--c": s.color } as CSSProperties}><span className="wo-dotn">{i + 1}</span><b>{s.label}</b><small>{[s.detail, s.day ? shortDay(s.day) : ""].filter(Boolean).join(" · ")}</small></div>)}</div>
-    </Card>}
 
     <Card title="Mud properties" icon={Droplets} color="#ff7a59" span="wo-s4" hint={m.fluid || undefined}>
       {mud.length ? mud.map(([n, u, v, c]) => <div className="wo-sparkrow" key={n} style={{ "--c": c } as CSSProperties}><div><b>{n}</b><small>{fmt(Math.min(...v), 1)}–{fmt(Math.max(...v), 1)} {u}</small></div><Sparkline values={v} color={c} /><div className="wo-v">{fmt(v[v.length - 1], 1)}<small>{u}</small></div></div>) : <p className="wx-note">No mud properties in the reports yet.</p>}

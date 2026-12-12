@@ -20,7 +20,7 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
 
   useEffect(() => {
     const el = host.current; if (!el) return;
-    let disposed = false; let cleanup = () => {};
+    let disposed = false; let cleanup: () => void = () => {}; let previewCleanup = () => {};
     (async () => {
       const THREE = await import("three");
       const Orbit = mode === "full" ? (await import("three/examples/jsm/controls/OrbitControls.js")).OrbitControls : null;
@@ -203,6 +203,24 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
         controls.addEventListener("start", () => { interacting = true; });
         controls.addEventListener("end", () => { interacting = false; resumeAt = performance.now() + 2500; });
         raf = requestAnimationFrame(spin);
+      } else if (!controls && !reduceMotion) {
+        // overview preview: the same very slow turn (about 70 s), orbiting the camera around the well; pauses while a pointer is down
+        // or just after, and while the preview is off screen. The preview itself stays a link to the full 3D view.
+        let angle = 0; let onScreen = true; let down = false;
+        const base = camera.position.clone().sub(center);
+        const io = new IntersectionObserver((es) => { onScreen = es.some((e) => e.isIntersecting); }); io.observe(el);
+        const pause = () => { down = true; };
+        const resume = () => { down = false; resumeAt = performance.now() + 2500; };
+        el.addEventListener("pointerdown", pause); window.addEventListener("pointerup", resume); window.addEventListener("pointercancel", resume);
+        const spinPreview = (now: number) => {
+          raf = requestAnimationFrame(spinPreview);
+          const dt = Math.min(0.1, (now - last) / 1000); last = now;
+          if (down || now < resumeAt || !onScreen || document.hidden) return;
+          angle += dt * 0.09;
+          camera.position.copy(center).add(base.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), angle)); camera.lookAt(center); draw();
+        };
+        raf = requestAnimationFrame(spinPreview);
+        previewCleanup = () => { io.disconnect(); el.removeEventListener("pointerdown", pause); window.removeEventListener("pointerup", resume); window.removeEventListener("pointercancel", resume); };
       }
       api.current = {
         zoom: (f) => { const t = controls ? controls.target : center; camera.position.sub(t).multiplyScalar(f).add(t); controls?.update(); draw(); },
@@ -211,7 +229,7 @@ export default function Well3D({ model, mode, view, cmd }: { model: OverviewMode
       const ro = new ResizeObserver(() => { renderer.setSize(W(), H()); camera.aspect = W() / H(); camera.updateProjectionMatrix(); draw(); });
       ro.observe(el);
       draw();
-      cleanup = () => { ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(tapTimer); canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerleave", onLeave); canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointerup", onUp); controls?.dispose(); disposables.forEach((d) => d.dispose()); renderer.dispose(); renderer.domElement.remove(); labelBox.current?.replaceChildren(); api.current = null; };
+      cleanup = () => { previewCleanup(); ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(tapTimer); canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerleave", onLeave); canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointerup", onUp); controls?.dispose(); disposables.forEach((d) => d.dispose()); renderer.dispose(); renderer.domElement.remove(); labelBox.current?.replaceChildren(); api.current = null; };
     })().catch(() => setError("The 3D view could not load."));
     return () => { disposed = true; cleanup(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
