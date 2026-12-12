@@ -11,7 +11,7 @@ const fluids: Section = {
   label: "Fluids",
   needsDetail: true,
   subs: [
-    { key: "overview", label: "Overview", render: (c) => (c.well ? <FluidsOverview id={c.id} well={c.well} model={c.model} /> : null) },
+    { key: "overview", label: "Overview", render: (c) => (c.well ? <FluidsOverview well={c.well} model={c.model} busy={c.busy} refresh={c.refresh} /> : null) },
     { key: "reports", label: "Reports", count: (c) => Number(derivedOf(c).reportCount) || c.row?.reports || undefined, render: (c) => <ReportsTab id={c.id} version={c.version} /> },
     { key: "products", label: "Products", render: (c) => <ProductsPane id={c.id} version={c.version} /> },
     { key: "inventory", label: "Inventory", render: (c) => <InventoryPane id={c.id} version={c.version} /> },

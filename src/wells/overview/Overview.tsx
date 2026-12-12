@@ -73,7 +73,7 @@ export function WellStory({ model }: { model: OverviewModel | null }) {
 
 
 /** Well Info: the wellbore in 3D beside the hole sections and casing. Well facts only; everything about the mud lives under Fluids. */
-export default function WellboreBody({ id, model, children }: { id: string; model: OverviewModel | null; children?: ReactNode }) {
+export default function WellboreBody({ id, model, }: { id: string; model: OverviewModel | null }) {
   const fromHere = useFromHere();
   const { mode, setMode, shown, note } = useCleanView(model);
   const view = useMemo(() => (shown ? previewView(shown) : null), [shown]);
@@ -100,7 +100,5 @@ export default function WellboreBody({ id, model, children }: { id: string; mode
         {legs.length > 1 && legs.length <= 4 && legs.map((l) => <div className="wo-sec" key={l.index} style={{ "--c": l.color } as CSSProperties}><i /><b>{l.label}</b><small>{l.start != null ? `from ${fmt(l.start)} m${l.startApprox ? " (est.)" : ""}` : ""} → {fmt(l.end)} m</small><span>{l.drilled != null ? `${fmt(l.drilled)} m drilled` : ""}</span></div>)}
       </> : <p className="wx-note">No hole sections in the reports yet.</p>}
     </Card>
-
-    {children}
   </div>;
 }
