@@ -307,3 +307,6 @@
 .pc-logrow.is-unsure{box-shadow:inset 3px 0 0 #e5a50e}
 .pc-phone-btn{justify-self:start}
 @media(max-width:899px){.pc-phone-btn{justify-self:stretch}}
+
+/* Camera stays off until the person taps "Turn on camera". */
+.pc-cam-off{background:rgba(3,19,29,.55)}

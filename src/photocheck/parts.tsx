@@ -25,10 +25,10 @@ export function Stepper({ phase }: { phase: Phase }) {
 }
 
 /** The live camera card: mirrored preview, oval guide with the fill ring, hints, small manual shutter, then flash → ticks → unlocked. */
-export function CameraCard({ phase, camera, hint, still, videoRef, cardRef, ovalRef, onShoot, failure, onRetry, appName }: {
+export function CameraCard({ phase, camera, hint, still, videoRef, cardRef, ovalRef, onShoot, onTurnOn, failure, onRetry, appName }: {
   phase: Phase; camera: CameraState; hint: Hint; still: string | null; appName: string;
   videoRef: RefObject<HTMLVideoElement | null>; cardRef: RefObject<HTMLDivElement | null>; ovalRef: RefObject<HTMLDivElement | null>;
-  onShoot: () => void; failure: string; onRetry: () => void;
+  onShoot: () => void; onTurnOn: () => void; failure: string; onRetry: () => void;
 }) {
   const shot = at(phase, "flash");
   const warn = phase === "preview" && WARN_HINTS.includes(hint);
@@ -39,7 +39,8 @@ export function CameraCard({ phase, camera, hint, still, videoRef, cardRef, oval
     {still && <img className="pc-feed" src={`data:image/jpeg;base64,${still}`} alt="You, as captured" />}
     <div ref={ovalRef} className="pc-oval" aria-hidden="true" />
     <i className="pc-corner tl" /><i className="pc-corner tr" /><i className="pc-corner bl" /><i className="pc-corner br" />
-    <span className="pc-live"><i />{shot ? "Photo taken" : camera === "live" ? "Live · front camera" : "Camera"}</span>
+    <span className="pc-live"><i />{shot ? "Photo taken" : camera === "live" ? "Live · front camera" : camera === "off" ? "Camera off" : "Camera"}</span>
+    {camera === "off" && !shot && phase === "preview" && <div className="pc-cam-wait pc-cam-off"><button type="button" className="pc-btn is-primary" onClick={onTurnOn}><Camera size={18} aria-hidden="true" />Turn on camera</button></div>}
     {camera === "starting" && !shot && <div className="pc-cam-wait"><p><span className="pc-dots"><i /><i /><i /></span>Starting the camera…</p></div>}
     {!shot && camera === "live" && <p className={`pc-hint${warn ? " is-warn" : ""}`} key={hint} aria-live="polite">{warn ? <TriangleAlert size={15} aria-hidden="true" /> : counting ? <Check size={15} aria-hidden="true" /> : null}{HINT_TEXT[hint]}</p>}
     {phase === "flash" && <div className="pc-flash" aria-hidden="true" />}
@@ -88,7 +89,7 @@ export function LocNote({ status, accuracy }: { status: "pending" | "ok" | "bloc
 
 export function StatusList({ camera, location, logged }: { camera: CameraState; location: "pending" | "ok" | "blocked"; logged: boolean }) {
   return <ul className="pc-status">
-    <li className={camera === "live" ? "is-done" : ""}><span><Camera size={16} aria-hidden="true" /></span>Camera<b>{camera === "live" ? "Ready" : "Starting"}</b></li>
+    <li className={camera === "live" ? "is-done" : ""}><span><Camera size={16} aria-hidden="true" /></span>Camera<b>{camera === "live" ? "Ready" : camera === "off" ? "Off" : "Starting"}</b></li>
     <li className={location === "ok" ? "is-done" : location === "blocked" ? "is-warn" : ""}><span><MapPin size={16} aria-hidden="true" /></span>Location<b>{location === "ok" ? "Allowed" : location === "blocked" ? "Network area" : "Finding…"}</b></li>
     <li className={logged ? "is-done" : ""}><span><ScrollText size={16} aria-hidden="true" /></span>Log<b>{logged ? "Saved" : "After photo"}</b></li>
   </ul>;

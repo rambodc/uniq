@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import type { FaceDetector } from "@mediapipe/tasks-vision";
 
 export const HOLD_MS = 500;
-export type CameraState = "starting" | "live" | "denied" | "nocamera" | "busy" | "error";
+/** off: the camera waits for the person to tap "Turn on camera" (never starts by itself). */
+export type CameraState = "off" | "starting" | "live" | "denied" | "nocamera" | "busy" | "error";
 export type Hint = "starting" | "center" | "closer" | "farther" | "none" | "multi" | "covered" | "lock" | "manual";
 export const HINT_TEXT: Record<Hint, string> = {
   starting: "Starting the camera…", center: "Center your face in the oval", closer: "Move a little closer", farther: "Move back a little",
@@ -69,10 +70,19 @@ export function takeShot(video: HTMLVideoElement, face: Box | null): Shot {
   return { photo: strip(big.toDataURL("image/jpeg", 0.82)), thumb: strip(small.toDataURL("image/jpeg", 0.72)), canvas: big };
 }
 
-/** Starts the camera and the detector while `active`; calls `onShot` once when the ring completes (or the shutter is pressed). */
+/** How long the camera may stay on without a photo before it switches itself off (it then waits for a tap). */
+export const CAMERA_IDLE_MS = 60_000;
+
+/** Stops every track of a stream and detaches it from its video element. Safe to call twice. */
+function release(stream: MediaStream | null, video: HTMLVideoElement | null) {
+  stream?.getTracks().forEach((track) => { try { track.stop(); } catch { /* already stopped */ } });
+  if (video && video.srcObject === stream) video.srcObject = null;
+}
+
+/** Runs the camera and the detector only while `active` is true (the person tapped to turn it on); calls `onShot` once when the ring completes (or the shutter is pressed). */
 export function useFaceCapture({ active, cardRef, ovalRef, onShot }: { active: boolean; cardRef: RefObject<HTMLDivElement | null>; ovalRef: RefObject<HTMLDivElement | null>; onShot: (shot: Shot) => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [camera, setCamera] = useState<CameraState>("starting");
+  const [camera, setCamera] = useState<CameraState>("off");
   const [hint, setHint] = useState<Hint>("starting");
   const [attempt, setAttempt] = useState(0);
   const shotTaken = useRef(false);
@@ -85,7 +95,11 @@ export function useFaceCapture({ active, cardRef, ovalRef, onShot }: { active: b
     if (shotTaken.current || !video || !video.videoWidth) return;
     shotTaken.current = true;
     cardRef.current?.style.setProperty("--fill", "1");
-    onShotRef.current(takeShot(video, lastFace.current));
+    const shot = takeShot(video, lastFace.current);
+    // The photo is taken: switch the camera off now instead of waiting for the next render.
+    (video.srcObject as MediaStream | null)?.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
+    onShotRef.current(shot);
   }, [cardRef]);
 
   useEffect(() => {
@@ -128,25 +142,42 @@ export function useFaceCapture({ active, cardRef, ovalRef, onShot }: { active: b
       if (held >= HOLD_MS) fire();
     };
 
+    const stopAll = () => { stopped = true; cancelAnimationFrame(raf); release(stream, videoRef.current ?? video); stream = null; };
+    // Leaving the tab/window, or the page going into the back/forward cache, switches the camera off; coming back needs a new tap.
+    const onVisibility = () => { if (document.visibilityState === "hidden") { stopAll(); setCamera("off"); } };
+    const onPageHide = () => { stopAll(); setCamera("off"); };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    const idle = window.setTimeout(() => { stopAll(); setCamera("off"); }, CAMERA_IDLE_MS);
+
     (async () => {
+
       setCamera("starting"); setHint("starting"); setFill(0);
       if (!navigator.mediaDevices?.getUserMedia) { setCamera("nocamera"); return; }
+      let got: MediaStream;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+        got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
       } catch (error) {
+        if (stopped) return;
         const name = (error as { name?: string })?.name || "";
         setCamera(name === "NotAllowedError" || name === "SecurityError" ? "denied" : name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError" ? "nocamera" : name === "NotReadableError" || name === "AbortError" ? "busy" : "error");
         return;
       }
-      if (stopped) { stream.getTracks().forEach((track) => track.stop()); return; }
-      if (!video) return;
-      video.srcObject = stream;
-      await video.play().catch(() => undefined);
+      // Stopped (left, hidden, idle) while the browser was still opening the camera: release it at once, never keep it.
+      if (stopped) { release(got, null); return; }
+      stream = got;
+      const target = videoRef.current ?? video;
+      if (!target) { stopAll(); setCamera("error"); return; }
+      const ended = () => { if (!stopped && !shotTaken.current) { stopAll(); setCamera("error"); } };
+      stream.getVideoTracks().forEach((track) => track.addEventListener("ended", ended));
+      target.srcObject = stream;
+      await target.play().catch(() => undefined);
+      if (stopped) { release(got, target); return; }
       setCamera("live"); show("center");
       raf = requestAnimationFrame(loop);
       loadDetector().then((d) => { if (!stopped) detector = d; }, () => { detectorFailed = true; });
     })();
-    return () => { stopped = true; cancelAnimationFrame(raf); stream?.getTracks().forEach((track) => track.stop()); if (video) video.srcObject = null; };
+    return () => { stopAll(); window.clearTimeout(idle); document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", onPageHide); };
   }, [active, attempt, cardRef, ovalRef, fire]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
