@@ -1,4 +1,4 @@
-/** Clean trajectory layer (preview): builds a cleaned copy of the Overview model for the 3D wellbore and the Days vs Depth
+/** Clean trajectory layer (preview): builds a cleaned copy of the Overview model for the 3D wellbore
  *  chart. Pure and deterministic; the reported model and the stored data are never changed. Clean is a view, not an edit. */
 import { legColor, pointAt, type Leg, type OverviewModel, type Point, type Report } from "./overview/model";
 
@@ -46,7 +46,7 @@ function tangentAt(path: Point[], md: number): V {
   const c = pointAt(path, md + 15); return unit(sub(c, b));
 }
 
-/** Days vs Depth series of one leg: running max of measured depth; a reading shallower than the max so far is a trip / bit depth. */
+/** Depth series of one leg: running max of measured depth; a reading shallower than the max so far is a trip / bit depth. */
 function cleanLegReports(reports: Report[], s: CleanSummary): Report[] {
   const list = reports.filter((r) => r.day && r.md != null).sort((a, b) => (a.n ?? 0) - (b.n ?? 0) || String(a.day).localeCompare(String(b.day)));
   let hi = -Infinity; let hiDay: string | null = null; let hiN: number | null = null;
