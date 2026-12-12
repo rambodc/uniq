@@ -39,7 +39,7 @@ export default function ReportsTab({ id, version }: { id: string; version: strin
       <select aria-label="Sort" value={oldest ? "old" : "new"} onChange={(e) => setOldest(e.target.value === "old")}><option value="new">Newest first</option><option value="old">Oldest first</option></select>
     </div>
     <ol className="rp-rows">
-      {shown.map((r) => <li key={r.id}><Link className="rp-row" to={fromHere(`/wells/${encodeURIComponent(id)}/reports/${encodeURIComponent(r.id)}`)} aria-label={`Open report ${r.n ?? ""}, ${dayLabel(r.day)}${r.activity ? `, ${r.activity}` : ""}`}>
+      {shown.map((r) => <li key={r.id}><Link className="rp-row" to={fromHere(`/wells/${encodeURIComponent(id)}/fluids/reports/${encodeURIComponent(r.id)}`)} aria-label={`Open report ${r.n ?? ""}, ${dayLabel(r.day)}${r.activity ? `, ${r.activity}` : ""}`}>
         <b className="rp-n">#{r.n ?? "—"}</b>
         <span className="rp-main"><strong>{r.activity || "No activity recorded"}</strong><small>{dayLabel(r.day)}{r.section ? ` · ${r.section}` : ""}</small></span>
         <span className="rp-md">{r.md != null ? `${fmt(r.md)} m` : "—"}</span>
