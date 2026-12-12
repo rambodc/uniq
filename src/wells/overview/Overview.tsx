@@ -1,9 +1,9 @@
 import { SkelCard } from "../../core/loaders";
 import { lazy, Suspense, useMemo, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Box, ClipboardList, Droplets, Expand, Flag, Layers, LineChart, Package, ShieldCheck } from "lucide-react";
+import { Box, ClipboardList, Droplets, Expand, Flag, Layers, Package, ShieldCheck } from "lucide-react";
 import type { WellRow } from "../data";
-import { CalendarStrip, DaysDepthChart, DepthGauge, Donut, Ring, Sparkline, Strata, colorOfReport, fmt, shortDay } from "./charts";
+import { CalendarStrip, DepthGauge, Donut, Ring, Sparkline, Strata, colorOfReport, fmt, shortDay } from "./charts";
 import { INTERMEDIATE_COLOR, SURFACE_COLOR, prettyFlag, type OverviewModel } from "./model";
 import type { View3D } from "./Well3D";
 import { useFromHere } from "../nav";
@@ -87,7 +87,6 @@ export default function OverviewBody({ id, well, model, children }: { id: string
   const incidents = m.safety.incidents.reduce((a, x) => a + x.count, 0);
   return <div className="wo-grid">
     <div className="wo-s12"><CleanSwitch mode={mode} onChange={setMode} note={note} /></div>
-    <Card title="Days vs Depth" icon={LineChart} color="#5cb3ff" span="wo-s12" hint={m.reports.length ? `Measured depth by day since spud · ${m.reports.length} daily reports` : undefined}><DaysDepthChart model={m} /></Card>
     <Card title="Wellbore in 3D" icon={Box} color="#1ce7be" span="wo-s7" hint={m.hasSurvey ? `Built from ${m.reports.filter((r) => r.md != null).length} daily-report surveys` : "No direction data in the reports; drawn straight down"}>
       {legs.length && legs[0].path.length >= 2 ? <Link className="wo-3d wo-3d-preview" to={fromHere(href3d(id))} aria-label="Open the full 3D view"><Suspense fallback={null}><Well3D model={m} mode="preview" view={view} /></Suspense><span className="wo-expand"><Expand size={13} aria-hidden="true" /> Open 3D view</span></Link> : <p className="wx-note">No depth data in the reports yet.</p>}
       <div className="wo-legend"><span style={{ "--c": SURFACE_COLOR } as CSSProperties}><i />Surface</span><span style={{ "--c": INTERMEDIATE_COLOR } as CSSProperties}><i />Intermediate</span>
