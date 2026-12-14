@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
 import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
+import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
 import { loadLowStock, loadOnRigs, loadUsage, type Ix, type LowData, type Lrow, type Pack, type Pu, type Status, type Urow } from "./usageData";
 import { ContainerIcon } from "./containers";
 import { compareProductName } from "./productOrder";
@@ -88,7 +89,7 @@ function UsageTable({ pu, rows, sort, onSort, openKey, toggle, caption }: { pu: 
   return <div className="ib-card ib-tablecard"><div className="ib-scroll"><table className="ib-table pu-table">
     <thead><tr><SortTh label="Product" k="name" sort={sort} onSort={onSort} /><SortTh label="12-month use" k="total" sort={sort} onSort={onSort} cls="n" /><SortTh label="On hand" k="onHand" sort={sort} onSort={onSort} cls="n" /><SortTh label="Next 30 days" k="forecast30" sort={sort} onSort={onSort} cls="n pu-opt" /><SortTh label="Cover" k="days" sort={sort} onSort={onSort} cls="n" /><SortTh label="Status" k="status" sort={sort} onSort={onSort} /></tr></thead>
     <tbody>{rows.map((row) => { const open = openKey === row.key; return <Fragment key={row.key}>
-      <tr className={open ? "is-open" : ""}>
+      <tr className={"ib-rowbtn" + (open ? " is-open" : "")}>
         <td data-label="Product"><button type="button" className="pu-name" aria-expanded={open} onClick={() => toggle(row.key)}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<ContainerIcon type={row.container} /><span className="pu-title">{row.name} <span className="ix-pack">{row.pack}</span></span>{row.uniquem && <span className="pu-badge">Uniquem</span>}</button></td>
         <td className="n strong" data-label="12-month use">{qty(row.total)}</td><td className="n strong" data-label="On hand">{qty(row.onHand)}</td><td className="n pu-opt" data-label="Next 30 days">{qty(row.forecast30)}</td><td className="n" data-label="Cover">{cover(row.days)}</td><td data-label="Status"><Pill status={row.status} /></td></tr>
       {open && <tr className="pu-expand"><td colSpan={6}><Panel row={row} pu={pu} /></td></tr>}</Fragment>; })}</tbody></table></div>{caption && <p className="ib-foot pu-cap">{caption}</p>}</div>;
@@ -96,7 +97,7 @@ function UsageTable({ pu, rows, sort, onSort, openKey, toggle, caption }: { pu: 
 const WSTAT: Record<string, string> = { out: "Out of stock", low: "Under 1 month", soon: "1 to 2 months", ok: "OK", high: "Over 6 months", idle: "No pulls" };
 const WRANK: Record<string, number> = { out: 0, low: 1, soon: 2, ok: 3, high: 4, idle: 5 };
 
-function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set: (p: Record<string, string | null>) => void }) {
+function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
   const wh = sp.get("wh") || "all"; const st = sp.get("st") || "attention"; const q = sp.get("q") || ""; const all = sp.get("all") === "1";
   const rows: Lrow[] = useMemo(() => [...low.rows, ...low.mim.rows].filter((r) => r.status !== "idle"), [low]);
   const whs = [...low.warehouses.filter((w) => rows.some((r) => r.wh === w.code)), { code: "MIM", name: "MIM (PR Premium)" }];
@@ -133,12 +134,12 @@ function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set
   </>;
 }
 
-function UsageList({ pu, sp, set }: { pu: Pu; sp: URLSearchParams; set: (p: Record<string, string | null>) => void }) {
+function UsageList({ pu, sp, set }: { pu: Pu; sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
   const open = sp.get("open") || ""; const q = sp.get("q") || "";
   const chip = (sp.get("chip") || "all") as "all" | Status; const uq = sp.get("uniq") === "1";
   const sort = { key: (sp.get("sort") || "name") as SK, dir: (sp.get("dir") || "asc") as "asc" | "desc" };
   const onSort = (k: SK) => { const d = sort.key !== k ? (k === "name" || k === "status" ? "asc" : "desc") : sort.dir === "asc" ? "desc" : "asc"; set({ sort: k === "name" && d === "asc" ? null : k, dir: k === "name" && d === "asc" ? null : d }); };
-  const toggle = (k: string) => set({ open: open === k ? null : k });
+  const toggle = (k: string) => { const opening = open !== k; if (opening) rememberScroll(); set({ open: opening ? k : null }, opening); };
   const units = pu.products.filter((r) => !r.litre), litres = pu.products.filter((r) => r.litre);
   const needle = q.trim().toLowerCase();
   const keep = (r: Urow) => (!uq || r.uniquem) && (chip === "all" || r.status === chip) && (!needle || (r.name + " " + r.pack + " " + r.uniquemLabel).toLowerCase().includes(needle));
@@ -171,6 +172,7 @@ export function UsagePage() {
   const [sp, set] = useParam();
   const view = sp.get("view") === "low" ? "low" : "list";
   const { data: loaded, error, retry } = useLoad(loadUsage);
+  useRestoreScroll(view === "list" && !!loaded);
   const lowCount = loaded?.meta.attention;
   return <Frame>
     <MainTabs on="usage" />
@@ -182,8 +184,9 @@ export function UsagePage() {
   </Frame>;
 }
 
-function LowStock({ sp, set }: { sp: URLSearchParams; set: (p: Record<string, string | null>) => void }) {
+function LowStock({ sp, set }: { sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
   const { data, error, retry } = useLoad(loadLowStock);
+  useRestoreScroll(!!data);
   if (error) return <Failed error={error} retry={retry} />;
   if (!data) return <BrandLoader label="Loading low stock…" />;
   return <LowStockView low={data.data} sp={sp} set={set} />;
@@ -198,15 +201,16 @@ const TruckIcon = () => <Svg><path d="M3 6h11v10H3z" /><path d="M14 9h4l3 3v4h-7
 type RK = "name" | "warehouses" | "wells" | "total" | "committed" | "available";
 
 function RigsTabs({ on, groups }: { on: "count" | "rigs"; groups?: number }) {
+  const rigsTab = useDetailLink();
   return <div className="ib-sub" role="tablist" aria-label="On Rigs">
     <Link role="tab" aria-selected={on === "count"} to="/inventory-bot/rigs" className={on === "count" ? "on" : ""}>Inventory count</Link>
-    <Link role="tab" aria-selected={on === "rigs"} to="/inventory-bot/rigs/list" className={on === "rigs" ? "on" : ""}>Rigs{groups != null && <b>{groups}</b>}</Link>
+    <Link role="tab" aria-selected={on === "rigs"} to="/inventory-bot/rigs/list" state={on === "count" ? rigsTab.state : undefined} onClick={on === "count" ? rigsTab.onClick : undefined} className={on === "rigs" ? "on" : ""}>Rigs{groups != null && <b>{groups}</b>}</Link>
   </div>;
 }
 function ProductRows({ row, open, wellsOpen, showCommitted, onToggle, onWells }: { row: Pack; open: boolean; wellsOpen: boolean; showCommitted: boolean; onToggle: () => void; onWells: () => void }) {
   const wells = wellsOpen ? row.byWell : row.byWell.slice(0, 5);
   return <>
-    <tr className={open ? "is-open" : ""}>
+    <tr className={"ib-rowbtn" + (open ? " is-open" : "")}>
       <td data-label="Product"><button type="button" className="pu-name" aria-expanded={open} onClick={onToggle}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<span className="pu-title">{row.name} <span className="ix-pack">{row.pack}</span></span></button></td>
       <td className={"n strong " + neg(row.warehouses)} data-label="Warehouses">{qty(row.warehouses)}</td>
       {showCommitted && <td className="n" data-label="Committed">{qty(row.committed)}</td>}{showCommitted && <td className={"n " + neg(row.available)} data-label="Available">{qty(row.available)}</td>}
@@ -234,6 +238,7 @@ function PackTable({ rows, showCommitted, sort, onSort, openKey, toggle, litre }
 function CountView({ ix }: { ix: Ix }) {
   const [sp, set] = useParam();
   const q = sp.get("q") || ""; const chip = sp.get("chip") || "all"; const open = sp.get("open") || ""; const all = sp.get("all") === "1"; const names = sp.get("names") === "1";
+  const rigsLink = useDetailLink();
   const sort = { key: (sp.get("sort") || "name") as RK, dir: (sp.get("dir") || "asc") as "asc" | "desc" };
   const onSort = (k: RK) => { const d = sort.key !== k ? (k === "name" ? "asc" : "desc") : sort.dir === "asc" ? "desc" : "asc"; set({ sort: k === "name" && d === "asc" ? null : k, dir: k === "name" && d === "asc" ? null : d }); };
   const units = ix.products.filter((r) => !r.litre), litres = ix.products.filter((r) => r.litre);
@@ -243,7 +248,7 @@ function CountView({ ix }: { ix: Ix }) {
   const shown = all || needle ? ordered : ordered.slice(0, 12);
   const { warehouses: wh, wells, total } = ix.summary;
   const both = units.filter((r) => inWh(r) && r.wells > 0).length, onlyWh = units.filter(inWh).length, onlyW = units.filter((r) => r.wells > 0 && !inWh(r)).length;
-  const toggle = (k: string) => set({ open: open === k ? null : k });
+  const toggle = (k: string) => { const opening = open !== k; if (opening) rememberScroll(); set({ open: opening ? k : null }, opening); };
   const clock = (v: string) => { const d = new Date(v); return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-US", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }); };
   return <>
     <div className="ix-asof"><div>Chemical inventory count as of <b>{day(ix.stockDate)}</b>{clock(ix.stockAsOf) ? <> · Xpress stock {clock(ix.stockAsOf)} MT</> : null} · rigs counted from the main wells, {day(ix.computedAt)}</div><div>Units = packs (sacks, pails, drums, totes)</div></div>
@@ -252,7 +257,7 @@ function CountView({ ix }: { ix: Ix }) {
         <div className="ix-big"><span className={neg(wh.units)}>{qty(wh.units)}</span><span> units</span></div><div className="ix-sub">In stock · {wh.productCount} products · {wh.warehouseCount} warehouses</div>
         <div className="ix-kv"><div>In stock<b>{qty(wh.units)}</b></div><div>Committed<b>{qty(wh.committed)}</b></div><div>Available<b>{qty(wh.available)}</b></div></div>
         <div className="ix-transit"><TruckIcon /><div>On the way in (In Transit): <b>{qty(wh.inTransit)} units</b> · not counted until it arrives</div></div></section>
-      <section className="ix-card c2"><Link className="ix-go" to="/inventory-bot/rigs/list">Rigs <ChevronRight size={14} aria-hidden="true" /></Link><div className="ix-hd"><span className="ix-bub"><DerrickIcon /></span> Active wells</div>
+      <section className="ix-card c2"><Link className="ix-go" to="/inventory-bot/rigs/list" {...rigsLink}>Rigs <ChevronRight size={14} aria-hidden="true" /></Link><div className="ix-hd"><span className="ix-bub"><DerrickIcon /></span> Active wells</div>
         <div className="ix-big">{qty(wells.units)}<span> units</span></div><div className="ix-sub">Sent to location, used or not · {wells.productCount} products</div>
         <div className="ix-kv"><div>Rig groups<b>{wells.groups}</b></div><div>Active / paused<b>{wells.active} / {wells.paused}</b></div><div>Likely finished<b>{wells.finished}</b></div></div>
         <div className="ix-transit warn"><Info size={16} aria-hidden="true" /><div>{wells.finished} older wells look finished (rig moved on). Their deliveries stay in the rig group count.</div></div></section>
@@ -276,13 +281,14 @@ function CountView({ ix }: { ix: Ix }) {
 }
 function RigsView({ ix }: { ix: Ix }) {
   const [sp, set] = useParam(); const w = ix.summary.wells;
+  const { to: countBack, onBack: onCountBack } = useBackTo("/inventory-bot/rigs", false);
   const q = sp.get("q") || ""; const chip = sp.get("chip") || "all"; const open = sp.get("rig") || ""; const all = sp.get("all") === "1"; const left = sp.get("finished") === "1"; const po = sp.get("products") === "1";
   const counted = ix.wells.filter((x) => x.role === "current"), finished = ix.wells.filter((x) => x.role === "finished");
   const needle = q.trim().toLowerCase();
   const filtered = counted.filter((x) => !(chip === "active" && x.paused) && !(chip === "paused" && !x.paused) && (!needle || (x.name + " " + x.rig + " " + x.operator).toLowerCase().includes(needle)));
   const shown = all || needle ? filtered : filtered.slice(0, 8);
   return <>
-    <div className="ix-asof"><div><b>Active wells</b> · {w.groups} rig groups ({w.active} active, {w.paused} paused) · {w.finished} likely finished, included in the rig count · test and completed wells not shown</div><Link to="/inventory-bot/rigs">← Back to all</Link></div>
+    <div className="ix-asof"><div><b>Active wells</b> · {w.groups} rig groups ({w.active} active, {w.paused} paused) · {w.finished} likely finished, included in the rig count · test and completed wells not shown</div><Link to={countBack} onClick={onCountBack}>← Back to all</Link></div>
     <div className="ix-stats">
       <section><div className="ix-sub">Delivered from Xpress</div><div className="ix-big">{qty(w.delivered)}</div></section>
       <section><div className="ix-sub">Transferred in</div><div className="ix-big">{qty(w.transferredIn)}</div></section>
@@ -297,7 +303,7 @@ function RigsView({ ix }: { ix: Ix }) {
       <div className="ix-wrow head"><span /><span>Well</span><span>Status</span><span className="num">Sent in</span><span className="num">Products</span><span className="num">Counted</span></div>
       {shown.map((x) => { const isOpen = open === x.id; const unit = x.products.filter((p) => !p.litre).sort((a, b) => compareProductName(a.name, b.name, a.pack, b.pack)); const lst = po ? unit : unit.slice(0, 8); const hasLeft = unit.some((p) => p.left != null);
         return <Fragment key={x.id}>
-          <button type="button" className={"ix-wrow" + (isOpen ? " open" : "")} aria-expanded={isOpen} onClick={() => set({ rig: isOpen ? null : x.id, products: null })}>
+          <button type="button" className={"ix-wrow" + (isOpen ? " open" : "")} aria-expanded={isOpen} onClick={() => { if (!isOpen) rememberScroll(); set({ rig: isOpen ? null : x.id, products: null }, !isOpen); }}>
             {isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
             <span className="ix-wn">{x.name}<small>{[x.rig && "Rig " + x.rig, x.operator, x.lastReport ? "last report " + day(x.lastReport) : "no report yet", x.alongside.length ? "also " + x.alongside.join(", ") : ""].filter(Boolean).join(" · ")}</small></span>
             <span><i className={x.paused ? "paused" : "active"}>{x.paused ? "Paused" : "Active"}</i></span>
@@ -317,6 +323,7 @@ function RigsView({ ix }: { ix: Ix }) {
 export function OnRigsPage({ view }: { view: "count" | "rigs" }) {
   const { data, error, retry } = useLoad(loadOnRigs);
   const ix = data?.data;
+  useRestoreScroll(!!ix);
   return <Frame><MainTabs on="rigs" /><RigsTabs on={view} groups={ix?.summary.wells.groups} />
     {error ? <Failed error={error} retry={retry} /> : !ix ? <BrandLoader label="Loading rigs…" /> : view === "rigs" ? <RigsView ix={ix} /> : <CountView ix={ix} />}
   </Frame>;
