@@ -6,6 +6,9 @@ import { PageShell } from "../auth/Shell";
 import { BrandLoader, Spinner } from "../core/loaders";
 import { messageOf } from "../core/api";
 import { openTicketPdf } from "./ticketPdf";
+import { warehouseLabel } from "./warehouseNames";
+import { matchScore, normSearch, searchRows } from "./smartSearch";
+import { MobileSort, SortTh, ZeroChip, isZeroStock, nextSort, readSort, sortRows, type SortKind } from "./tableTools";
 import {
   cachedTickets, fetchTicket, fmtDate, fmtDateTime, forgetTickets, loadMimInventory, loadTickets, loadXpressInventory, nf, qty, reasonText, searchWells, setTicketWell, statusLabel,
   type MimInventory, type TicketDetail as Detail, type TicketList, type Well, type XpressInventory,
@@ -71,8 +74,15 @@ export function useLoad<T>(load: () => Promise<T | null>, deps: unknown[] = []) 
 export function XpressInventoryPage() {
   const [sp, set] = useParam();
   const q = sp.get("q") || "", open = sp.get("open") || "", page = Number(sp.get("p") || 0);
+  const hideZero = sp.get("z") === "1";
+  const sort = readSort(sp);
+  const onSort = (k: string, kind: SortKind) => set(k ? { ...nextSort(sort, k, kind), p: null } : { sort: null, dir: null, p: null });
   const { data, error, retry } = useLoad<XpressInventory>(loadXpressInventory);
-  const rows = useMemo(() => (data?.rows || []).filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase())), [data, q]);
+  const zeros = (data?.rows || []).filter((p) => isZeroStock(p.total)).length;
+  const rows = useMemo(() => sortRows(searchRows((data?.rows || []).filter((p) => !hideZero || !isZeroStock(p.total)), q, (p) => [p.name]), sort, {
+    name: ["text", (p) => p.name], wh: ["num", (p) => p.wh.length], committed: ["num", (p) => p.committed], available: ["num", (p) => p.available],
+    wells: ["num", (p) => p.activeWells || null], total: ["num", (p) => p.total],
+  }), [data, q, hideZero, sort]);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
   useRestoreScroll(!!data);
   const toggleOpen = (name: string, isOpen: boolean) => { if (!isOpen) rememberScroll(); set({ open: isOpen ? null : name }, !isOpen); };
@@ -82,9 +92,11 @@ export function XpressInventoryPage() {
     {error ? <Failed error={error} retry={retry} /> : !data ? <BrandLoader label="Loading Xpress inventory…" /> : <>
       <p className="ib-pull">Xpress warehouse stock, pulled {fmtDateTime(data.collectedAt)}. {data.warehouses.length} warehouses with stock · {nf(data.rows.length)} products.</p>
       <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v, p: null })} placeholder="Search products" /></div>
+      <div className="ib-chips ib-zerochips" role="group" aria-label="Filter products"><ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1", p: null })} /></div>
+      <MobileSort cols={[["name", "Product"], ["wh", "Warehouses", "num"], ["committed", "Committed", "num"], ["available", "Available", "num"], ["wells", "Active wells", "num"], ["total", "Total", "num"]]} sort={sort} onSort={onSort} />
       <div className="ib-card ib-tablecard">
         <table className="ib-table ib-inv">
-          <thead><tr><th>Product</th><th className="n">Warehouses</th><th className="n">Committed</th><th className="n">Available</th><th className="n">Active wells</th><th className="n">Total</th></tr></thead>
+          <thead><tr><SortTh label="Product" k="name" sort={sort} onSort={onSort} /><SortTh label="Warehouses" k="wh" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Committed" k="committed" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Available" k="available" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Active wells" k="wells" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Total" k="total" kind="num" cls="n" sort={sort} onSort={onSort} /></tr></thead>
           <tbody>{shown.map((p) => { const isOpen = open === p.name; return <Fragment key={p.name}>
             <tr className={"ib-rowbtn" + (isOpen ? " is-open" : "")}>
               <td className="ib-pn"><button type="button" aria-expanded={isOpen} onClick={() => toggleOpen(p.name, isOpen)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<span>{p.name}</span></button></td>
@@ -107,29 +119,36 @@ export function XpressInventoryPage() {
 }
 function WhList({ p }: { p: XpressInventory["rows"][number] }) {
   return <div className="ib-whlist"><div className="ib-whh"><span>Warehouse</span><span className="n">Committed</span><span className="n">Available</span><span className="n">Total</span></div>
-    {p.wh.map((w) => <div className="ib-whr" key={w.code}><span>{w.name}</span><span className="n">{qty(w.committed)}</span><span className="n">{qty(w.available)}</span><span className="n strong">{qty(w.onHand)}</span></div>)}</div>;
+    {p.wh.map((w) => <div className="ib-whr" key={w.code}><span>{warehouseLabel(w.code, w.name)}</span><span className="n">{qty(w.committed)}</span><span className="n">{qty(w.available)}</span><span className="n strong">{qty(w.onHand)}</span></div>)}</div>;
 }
 
 /* ---------- Xpress · Tickets ---------- */
 const FILTERS = [["all", "All"], ["linked", "Linked"], ["unmatched", "Unmatched"], ["nowell", "No well needed"]] as const;
 export function TicketsPage() {
   const [sp, set] = useParam();
-  const f = sp.get("f") || "all", q = (sp.get("q") || "").toLowerCase().trim(), page = Number(sp.get("p") || 0);
+  const f = sp.get("f") || "all", q = (sp.get("q") || "").trim(), page = Number(sp.get("p") || 0);
+  const sort = readSort(sp);
+  const onSort = (k: string, kind: SortKind) => set(k ? { ...nextSort(sort, k, kind), p: null } : { sort: null, dir: null, p: null });
   const [data, setData] = useState<TicketList | null>(cachedTickets());
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   useEffect(() => { let live = true; loadTickets().then((d) => live && setData(d), (e) => live && setError(messageOf(e, "The tickets could not be loaded."))); return () => { live = false; }; }, [tick]);
   const rows = useMemo(() => {
     if (!data) return [];
-    const words = q.split(/\s+/).filter(Boolean);
-    return data.rows.filter((t) => {
+    const words = q.split(/\s+/).map(normSearch).filter(Boolean);
+    const keep = data.rows.filter((t) => {
       if (f !== "all" && t.state !== f) return false;
       if (!words.length) return true;
       const w = t.wellId ? data.wells[t.wellId] : null;
-      const hay = [t.no, t.customer, t.lsd, t.whName, t.typeLabel, w?.name || "", w?.uwi || ""].join(" ").toLowerCase();
-      return words.every((x) => hay.includes(x));
+      const hay = normSearch([t.no, t.customer, t.lsd, warehouseLabel(t.wh, t.whName), t.whName, t.typeLabel, w?.name || "", w?.uwi || ""].join(" "));
+      // every word must appear (spaces and punctuation ignored); the whole query may also be one small typo away
+      return words.every((x) => hay.includes(x)) || matchScore(q, [hay]) != null;
     });
-  }, [data, f, q]);
+    const wellName = (t: (typeof keep)[number]) => (t.wellId ? data.wells[t.wellId]?.name || "" : t.state === "unmatched" ? "No well linked" : "No well needed");
+    return sortRows(keep, sort, {
+      no: ["text", (t) => t.no], date: ["date", (t) => t.date], customer: ["text", (t) => t.customer], wh: ["text", (t) => warehouseLabel(t.wh, t.whName)], well: ["text", wellName],
+    });
+  }, [data, f, q, sort]);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
   useRestoreScroll(!!data);
   const dl = useDetailLink();
@@ -141,16 +160,17 @@ export function TicketsPage() {
       <p className="ib-pull">Every Xpress ticket and the main well it belongs to. Tickets without a well need a look.</p>
       <div className="ib-tools">
         <SearchBox value={sp.get("q") || ""} onChange={(v) => set({ q: v, p: null })} placeholder="Search ticket #, well, UWI, customer or LSD" />
-        <div className="ib-chips" role="group" aria-label="Filter tickets">{FILTERS.map(([k, l]) => <button type="button" key={k} className={"ib-chip" + (f === k ? " on" : "") + (k === "unmatched" ? " warn" : "")} aria-pressed={f === k} onClick={() => set({ f: k === "all" ? null : k, p: null })}>{k === "unmatched" && <AlertTriangle size={14} aria-hidden="true" />}{l} <b>{nf(data.counts[k] || 0)}</b></button>)}</div>
       </div>
+      <MobileSort cols={[["no", "Ticket"], ["date", "Date", "date"], ["customer", "Customer"], ["wh", "Warehouse"], ["well", "Well"]]} sort={sort} onSort={onSort} />
+      <div className="ib-tools ib-tools-chips"><div className="ib-chips" role="group" aria-label="Filter tickets">{FILTERS.map(([k, l]) => <button type="button" key={k} className={"ib-chip" + (f === k ? " on" : "") + (k === "unmatched" ? " warn" : "")} aria-pressed={f === k} onClick={() => set({ f: k === "all" ? null : k, p: null })}>{k === "unmatched" && <AlertTriangle size={14} aria-hidden="true" />}{l} <b>{nf(data.counts[k] || 0)}</b></button>)}</div></div>
       <div className="ib-card ib-tablecard">
         <table className="ib-table ib-tk">
-          <thead><tr><th>Ticket</th><th>Date</th><th>Customer</th><th>Warehouse</th><th>Well</th></tr></thead>
+          <thead><tr><SortTh label="Ticket" k="no" sort={sort} onSort={onSort} /><SortTh label="Date" k="date" kind="date" sort={sort} onSort={onSort} /><SortTh label="Customer" k="customer" sort={sort} onSort={onSort} /><SortTh label="Warehouse" k="wh" sort={sort} onSort={onSort} /><SortTh label="Well" k="well" sort={sort} onSort={onSort} /></tr></thead>
           <tbody>{shown.map((t) => { const w = t.wellId ? data.wells[t.wellId] : null; return <tr key={t.id} className={"ib-rowlink" + (t.state === "unmatched" ? " is-unmatched" : "")}>
             <td><Link className="ib-tno" to={href(t.id)} {...dl}>{t.no}</Link><span className="ib-type">{t.typeLabel}</span></td>
             <td className="nw">{fmtDate(t.date)}</td>
             <td>{t.customer || "—"}{t.lsd && <small>LSD {t.lsd}</small>}</td>
-            <td>{t.whName || t.wh}</td>
+            <td>{warehouseLabel(t.wh, t.whName)}</td>
             <td>{w ? <><b className="ib-wn">{w.name}</b><small>{w.uwi}{t.method === "manual" ? " · linked manually" + (t.by ? " by " + t.by : "") : ""}</small></>
               : t.state === "unmatched" ? <span className="ib-warn"><AlertTriangle size={15} aria-hidden="true" /><span><b>No well linked</b><small>{reasonText(t.reason)}</small></span></span>
               : <span className="ib-dim">No well needed<small>{t.typeLabel}</small></span>}</td>
@@ -198,7 +218,7 @@ export function TicketPage() {
       <dl className="ib-facts">
         <div><dt>Date</dt><dd>{fmtDate(t.date)}</dd></div>
         <div><dt>Customer</dt><dd>{t.customer || "—"}</dd></div>
-        <div><dt>Warehouse</dt><dd>{t.warehouseName || t.warehouseCode || "—"}</dd></div>
+        <div><dt>Warehouse</dt><dd>{t.warehouseName || t.warehouseCode ? warehouseLabel(t.warehouseCode, t.warehouseName) : "—"}</dd></div>
         <div><dt>LSD on ticket</dt><dd>{t.lsd || "—"}</dd></div>
         <div><dt>Rig</dt><dd>{t.rig || "—"}</dd></div>
         <div><dt>Weight</dt><dd>{t.totalWeight ? nf(Math.round(t.totalWeight)) + " kg" : "—"}</dd></div>
@@ -279,8 +299,14 @@ const shortWh = (w: string) => (/PR PREMIUM/i.test(w) ? "PR Premium" : w);
 export function MimInventoryPage() {
   const [sp, set] = useParam();
   const q = sp.get("q") || "", page = Number(sp.get("p") || 0);
+  const hideZero = sp.get("z") === "1";
+  const sort = readSort(sp);
+  const onSort = (k: string, kind: SortKind) => set(k ? { ...nextSort(sort, k, kind), p: null } : { sort: null, dir: null, p: null });
   const { data, error, retry } = useLoad<MimInventory>(loadMimInventory);
-  const rows = useMemo(() => (data?.rows || []).filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase())), [data, q]);
+  const zeros = (data?.rows || []).filter((p) => isZeroStock(p.total)).length;
+  const rows = useMemo(() => sortRows(searchRows((data?.rows || []).filter((p) => !hideZero || !isZeroStock(p.total)), q, (p) => [p.name, p.pack && p.name + " " + p.pack]), sort, {
+    name: ["text", (p) => p.name], committed: ["num", (p) => p.committed], available: ["num", (p) => p.available], total: ["num", (p) => p.total],
+  }), [data, q, hideZero, sort]);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
   useRestoreScroll(!!data);
   return <Frame>
@@ -289,9 +315,11 @@ export function MimInventoryPage() {
       <p className="ib-pull">{data.warehouse} warehouse, last pulled {fmtDateTime(data.collectedAt)}. {nf(data.rows.length)} products.</p>
       <p className="ib-soon"><b>MIM tickets come later.</b> Today this tab shows warehouse stock only, so Active wells fills in once MIM tickets are pulled.</p>
       <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v, p: null })} placeholder="Search products" /></div>
+      <div className="ib-chips ib-zerochips" role="group" aria-label="Filter products"><ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1", p: null })} /></div>
+      <MobileSort cols={[["name", "Product"], ["committed", "Committed", "num"], ["available", "Available", "num"], ["total", "Total", "num"]]} sort={sort} onSort={onSort} />
       <div className="ib-card ib-tablecard">
         <table className="ib-table ib-inv">
-          <thead><tr><th>Product</th><th className="n">Warehouses</th><th className="n">Committed</th><th className="n">Available</th><th className="n">Active wells</th><th className="n">Total</th></tr></thead>
+          <thead><tr><SortTh label="Product" k="name" sort={sort} onSort={onSort} /><th className="n">Warehouse</th><SortTh label="Committed" k="committed" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Available" k="available" kind="num" cls="n" sort={sort} onSort={onSort} /><th className="n">Active wells</th><SortTh label="Total" k="total" kind="num" cls="n" sort={sort} onSort={onSort} /></tr></thead>
           <tbody>{shown.map((p, i) => <tr key={p.name + i}><td className="ib-pn"><span className="plain">{p.name}</span></td><td className="n">{shortWh(data.warehouse)}</td><td className="n">{qty(p.committed)}</td><td className="n">{qty(p.available)}</td><td className="n dim">—</td><td className="n strong">{qty(p.total)}</td></tr>)}</tbody>
         </table>
         <div className="ib-cards">{shown.map((p, i) => <article className="ib-pcard" key={p.name + i}><h3>{p.name}</h3>
