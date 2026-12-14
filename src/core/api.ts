@@ -156,7 +156,6 @@ export type WellPricing = {
   reports: Record<string, { costs?: Record<string, number | string | null>; services?: Record<string, number | string | null>; otherServices?: Record<string, Record<string, number | string | null>>; used?: [string, string, number | null][] }>;
   moneyDocs: { source: string; key: string; name: string; date: string; year: number | null; month: string | null; day: string | null; hour: string | null; min: string | null; submitted_epoc: number | null; pdfUrl: string; ref: string }[];
 };
-export const getWellPricing = (wellId: string) => invoke<{ wellId: string }, { pricing: WellPricing | null }>("getWellPricing", { wellId });
 export const getWellPrices = () => invoke<undefined, { prices: { name: string; unit: string; price: number }[] }>("getWellPrices");
 
 export type AerStatus = { paused: boolean; enabled: boolean; limits: { perUserPerDay: number; inFlightPerUser: number; maxChars: number }; usage: { today: number; inFlight: number }; emailPref: boolean; unreadCount: number; canUseWells: boolean };

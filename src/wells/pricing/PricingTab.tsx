@@ -13,7 +13,7 @@ import { WellServices } from "../reports/Services";
 import "../reports/reports.css";
 
 /** Well › Pricing tab (only for people whose Show pricing switch is on). Everything about money for this well, from its own
- *  locked pricing copy (getWellPricing): product prices and the used value, service amounts with ticket numbers, the daily and
+ *  locked pricing copy (the well doc): product prices and the used value, service amounts with ticket numbers, the daily and
  *  total costs per report, and the Cost Summary PDFs. Nothing is estimated; a product without a list price shows "no price". */
 export default function PricingTab({ id, version }: { id: string; version: string }) {
   const pricing = useWellPricing(id, true);

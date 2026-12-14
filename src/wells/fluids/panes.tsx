@@ -102,7 +102,7 @@ export function Documents({ id, version }: { id: string; version: string }) {
   const choose = (type: DocsType) => { setFilter(type); saveWellsListState(uid, { docsType: type }); };
   if (!docs) return <SkelRows label="Loading documents…" rows={6} />;
   // Cost Summary PDFs are on the Pricing tab only.
-  const rows = [...Object.keys(docs).sort().flatMap((key) => asList<Record<string, string>>(docs[key].entries))].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const rows = [...Object.keys(docs).sort().flatMap((key) => asList<Record<string, string>>(docs[key].entries).filter((entry) => !entry.money))].sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const countOf = (type: DocsType) => (type === "all" ? rows.length : rows.filter((row) => row.source === type).length);
   const tabs = DOC_TYPES.filter((type) => type.id === "all" || countOf(type.id) > 0);
   const active: DocsType = tabs.some((type) => type.id === filter) ? filter : "all";

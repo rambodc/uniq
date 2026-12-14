@@ -1,5 +1,6 @@
 import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, onSnapshot, type DocumentData } from "firebase/firestore";
-import { getWellPrices, getWellPricing, type WellPricing } from "../core/api";
+import { getWellPrices, type WellPricing } from "../core/api";
+import { pricingFromWell } from "./pricingFromDoc";
 import { previewWells } from "../auth/preview";
 import { db } from "../core/firebase";
 import { expandWell, isOneDoc, type Expanded } from "./onedoc";
@@ -146,16 +147,14 @@ export async function loadInventories(wellId: string): Promise<Record<string, Do
 export async function loadPrices(): Promise<{ name: string; unit: string; price: number }[]> {
   try { return (await getWellPrices()).prices; } catch { return []; }
 }
-/** This well's own prices (its mud man price list, per-report costs, service charges, Cost Summary PDFs) through the getWellPricing
- *  callable, Show pricing users only. null when the well has no pricing copy yet or on any error: the page then shows no prices
- *  (it never falls back to the shared Inventory Bot list, which can differ from the well's own price list). */
-const pricingLoads = new Map<string, Promise<WellPricing | null>>();
+/** This well's own prices (its mud man price list, per-report costs, service charges, Cost Summary PDFs), read from the well doc that is
+ *  already in memory: no second read and no callable. The caller (useWellPricing) only asks when this person's Show pricing is on.
+ *  null when the well has no prices in its doc yet or on any error: the page then shows no prices (it never falls back to the shared
+ *  Inventory Bot list, which can differ from the well's own price list). */
 export function loadWellPricing(wellId: string): Promise<WellPricing | null> {
   const pv = previewWells();
   if (pv) return Promise.resolve((pv.pricing?.[wellId] as WellPricing | undefined) ?? null);
-  let p = pricingLoads.get(wellId);
-  if (!p) { p = getWellPricing(wellId).then((r) => r.pricing).catch(() => null); pricingLoads.set(wellId, p); p.then((v) => { if (!v) pricingLoads.delete(wellId); }); }
-  return p;
+  return loaded(wellId).then(({ packed }) => pricingFromWell(packed)).catch(() => null);
 }
 export function watchRequest(wellId: string, onChange: (request: DetailRequest | null) => void) {
   if (previewWells()) { onChange(null); return () => {}; }
