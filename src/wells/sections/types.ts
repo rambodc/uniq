@@ -17,6 +17,8 @@ export type SectionCtx = {
   busy: boolean;
   refresh: () => void;
   aer: { loaded: boolean; doc: WellAer | null };
+  /** This person's Show pricing switch (User Access). The Pricing tab exists only when it is on. */
+  showPricing: boolean;
 };
 
 export type SubSection = {
@@ -24,6 +26,8 @@ export type SubSection = {
   key: string;
   label: string;
   count?: (ctx: SectionCtx) => number | undefined;
+  /** Sub-tab is hidden (and not reachable) when this says no. Missing = always shown. */
+  exists?: (ctx: SectionCtx) => boolean;
   render: (ctx: SectionCtx) => ReactNode;
 };
 

@@ -146,11 +146,11 @@
 .rp-md{font-weight:700;font-size:13.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rp-chev{color:var(--portal-muted)}.rp-row:hover .rp-chev{color:#1ce7be}
 /* Services (daily service charge + extra service lines) and the report lock chip. */
-.rp-svc{margin-top:14px}
+.rp-svc{margin-top:14px;grid-template-columns:minmax(0,1fr)}
 .rp-svcday{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,#f59e0b 9%,transparent);margin:6px 0 10px}
 .rp-svcday>div{display:flex;flex-direction:column;flex:1;min-width:0}.rp-svcday small{color:var(--portal-muted);font-size:12px}.rp-svcday>span{color:var(--portal-muted);font-size:13px;white-space:nowrap}.rp-svcday em{font-style:normal;font-weight:700;white-space:nowrap}
 .rp-svct td,.rp-svct th{white-space:nowrap}.rp-svct td:nth-child(3){white-space:normal;min-width:180px}.rp-sub{color:var(--portal-muted)}
-@media (max-width:640px){.rp-svc .wx-scroll{overflow-x:visible;border:0}.rp-svct,.rp-svct tbody{display:block;width:100%}.rp-svct thead{display:none}.rp-svct tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:10px 12px;border:1px solid var(--portal-line);border-radius:12px;margin-bottom:8px}.rp-svct td{display:flex;flex-direction:column;white-space:normal!important;min-width:0!important;text-align:left!important;padding:0;border:0;overflow-wrap:anywhere}.rp-svct td::before{content:attr(data-l);font-size:11px;color:var(--portal-muted);font-weight:400}.rp-svct td[data-l=Description]{grid-column:1/-1}}
+@media (max-width:640px){.rp-svc .rp-hd{flex-wrap:wrap;gap:4px 10px}.rp-svc .rp-hd .wx-note{white-space:normal}.rp-svcday{flex-wrap:wrap}.rp-svc{min-width:0;overflow-wrap:anywhere}.rp-svc .wx-scroll{overflow-x:visible;border:0}.rp-svct,.rp-svct tbody{display:block;width:100%;min-width:0!important}.rp-svct thead{display:none}.rp-page>.wx-card{min-width:0;max-width:100%;box-sizing:border-box}.rp-svc .rp-hd>*{min-width:0}.rp-svct tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 12px;padding:10px 12px;border:1px solid var(--portal-line);border-radius:12px;margin-bottom:8px}.rp-svct td{display:flex;flex-direction:column;white-space:normal!important;min-width:0!important;text-align:left!important;padding:0;border:0;overflow-wrap:anywhere}.rp-svct td::before{content:attr(data-l);font-size:11px;color:var(--portal-muted);font-weight:400}.rp-svct td[data-l=Description]{grid-column:1/-1}}
 .rp-costs{margin-top:10px}
 .rp-inuse{display:inline-flex;align-items:center;gap:5px;color:#d97706}
 .wx-doctime{display:block;color:var(--portal-muted);font-size:12px}

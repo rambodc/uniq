@@ -7,15 +7,11 @@ import { dayLabel, loadGroup, loadInventories, type DocMap } from "../data";
 import { rowsOf, type Row } from "./model";
 import { fmt } from "./charts";
 import "./reports.css";
-import { useAuth } from "../../auth/AuthContext";
-import { useWellPricing } from "../usePricing";
 import { WellServices } from "./Services";
 
 /** Reports tab: a plain numbered list, one row per daily report; the whole row is the link to the report page. */
 export default function ReportsTab({ id, version }: { id: string; version: string }) {
   const fromHere = useFromHere();
-  const { showPricing } = useAuth();
-  const pricing = useWellPricing(id, showPricing);
   const [data, setData] = useState<{ key: string; rows: Row[] } | null>(null);
   const key = `${id}:${version}`;
   useEffect(() => {
@@ -52,7 +48,7 @@ export default function ReportsTab({ id, version }: { id: string; version: strin
       </Link></li>)}
     </ol>
     {!shown.length && <p className="wx-note">No reports match.</p>}
-    <WellServices id={id} version={version} pricing={pricing} />
+    <WellServices id={id} version={version} pricing={null} />
     <p className="wx-note">Report PDFs are on the Documents tab.</p>
   </div>;
 }
