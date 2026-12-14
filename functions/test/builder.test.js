@@ -226,7 +226,8 @@ test("a follow-up steers with only prompt and delivery, and an idle follow-up st
   assert.match(followPrompt(ask), /update the list in AGENTS\.md/);
   assert.equal(followPrompt(ask).includes("PLAN:"), false);
   assert.doesNotMatch(followPrompt(ask), /Cursor's question tool/);
-  assert.match(read("../builder-functions.js"), /warmBuilderCall = \{ \.\.\.builderCall, minInstances: 1 \}/);
+  assert.match(read("../builder-functions.js"), /warmBuilderCall = \{ \.\.\.builderCall \}/);
+  assert.doesNotMatch(read("../builder-functions.js"), /minInstances/);
   const sendSource = read("../builder-functions.js").split("export const sendBuilderMessage")[1].split("export const renameBuilderConversation")[0];
   assert.match(sendSource, /warmBuilderCall/);
   assert.doesNotMatch(sendSource, /await refresh/);
