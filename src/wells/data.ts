@@ -1,5 +1,5 @@
 import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, onSnapshot, type DocumentData } from "firebase/firestore";
-import { getWellPrices, type WellPricing } from "../core/api";
+import { type WellPricing } from "../core/api";
 import { pricingFromWell } from "./pricingFromDoc";
 import { previewWells } from "../auth/preview";
 import { db } from "../core/firebase";
@@ -142,10 +142,6 @@ export async function loadReport(wellId: string, reportId: string): Promise<{ re
 export async function loadInventories(wellId: string): Promise<Record<string, DocMap> | null> {
   const { packed } = await loaded(wellId).catch(() => ({ packed: null }) as { packed: Expanded | null });
   return packed ? packed.inventory : null;
-}
-/** Current list prices from the Inventory Bot price list, through the getWellPrices callable (people with Show pricing on only); [] on any error. */
-export async function loadPrices(): Promise<{ name: string; unit: string; price: number }[]> {
-  try { return (await getWellPrices()).prices; } catch { return []; }
 }
 /** This well's own prices (its mud man price list, per-report costs, service charges, Cost Summary PDFs), read from the well doc that is
  *  already in memory: no second read and no callable. The caller (useWellPricing) only asks when this person's Show pricing is on.
