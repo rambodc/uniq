@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { resolveAccess } from "../core.js";
-import { requireShowPricing, wellPrices } from "../wells.js";
+import { requireShowPricing, wellPrices, wellPricing } from "../wells.js";
 
 const products = [
   { name: "Barite", unit: "25 kg", price: 20.456 },
@@ -43,4 +43,23 @@ test("getWellPrices checks the mini app and photo check first, then Show pricing
   const order = [body.indexOf('requireCheckedMiniApp(request, "wells")'), body.indexOf("requireShowPricing(access"), body.indexOf("wellPrices(db)")];
   assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], "guard, then pricing gate, then the read");
   assert.doesNotMatch(source.split("getWellPrices")[1], /minInstances/);
+});
+
+test("wellPricing reads wellsApp/main/wells/{id}/pricing/data .json and returns null when there is none or it is broken", async () => {
+  const db = (doc) => ({ collection: () => ({ doc: () => ({ collection: () => ({ doc: () => ({ collection: (name) => { assert.equal(name, "pricing"); return { doc: () => ({ get: async () => doc }) }; } }) }) }) }) });
+  assert.equal(await wellPricing(db({ exists: false }), "w1"), null);
+  assert.equal(await wellPricing(db({ exists: true, data: () => ({ json: "{bad" }) }), "w1"), null);
+  const got = await wellPricing(db({ exists: true, data: () => ({ json: JSON.stringify({ pricelist: "Cenovus_Lloydminster", products: { "Barite|40 kg": { name: "Barite", unit: "40 kg", price: 21.5 } } }), builtAt: "2026-12-14T16:30:00.000Z" }) }), "w1");
+  assert.equal(got.pricelist, "Cenovus_Lloydminster");
+  assert.equal(got.products["Barite|40 kg"].price, 21.5);
+  assert.equal(got.builtAt, "2026-12-14T16:30:00.000Z");
+});
+
+test("getWellPricing checks the mini app and photo check, then Show pricing, then the well id, before reading any price", () => {
+  const source = readFileSync(new URL("../wells-functions.js", import.meta.url), "utf8");
+  const body = source.split("export const getWellPricing = onCall(callable, async (request) => {")[1];
+  assert.ok(body);
+  const order = [body.indexOf('requireCheckedMiniApp(request, "wells")'), body.indexOf("requireShowPricing(access"), body.indexOf("validWellId("), body.indexOf("wellPricing(db, id)")];
+  assert.ok(order.every((i) => i >= 0) && order[0] < order[1] && order[1] < order[2] && order[2] < order[3]);
+  assert.doesNotMatch(body.split("});")[0], /minInstances/);
 });
