@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { SkelCard, SkelRows } from "../../core/loaders";
 import { Files, FileText, Image, Sparkles, Ticket } from "lucide-react";
+import { useWellPricing } from "../usePricing";
 import ProductsTab from "../tabs/ProductsTab";
 import InventoryTab from "../tabs/InventoryTab";
 import { useTabsData } from "../tabs/useTabs";
 import type { Price } from "../tabs/model";
-import { asList, dayLabel, grouped, loadGroup, loadPrices, type DocMap } from "../data";
+import { asList, dayLabel, grouped, loadGroup, type DocMap } from "../data";
 import { readWellsListState, saveWellsListState, type DocsType } from "../listState";
 import { useAuth } from "../../auth/AuthContext";
 import { Kv } from "../sections/shared";
@@ -27,17 +28,14 @@ export function ProductsPane({ id, version }: { id: string; version: string }) {
   const data = useTabsData(id, version);
   return data ? <ProductsTab data={data} /> : <SkelCard label="Loading products…" cards={2} lines={4} />;
 }
-/** Current list prices for the Cost & pricing section, fetched only when this person's Show pricing switch is on; [] when there are none. */
-function usePrices(enabled: boolean): Price[] | null {
-  const [list, setList] = useState<Price[] | null>(null);
-  useEffect(() => { if (!enabled) return; let active = true; loadPrices().then((l) => { if (active) setList(l); }).catch(() => { if (active) setList([]); }); return () => { active = false; }; }, [enabled]);
-  return list;
-}
+/** Inventory: with Show pricing on, each product carries this well's own price (its mud man price list, from the getWellPricing
+ *  callable). A well without a pricing copy shows quantities only; the shared Inventory Bot list is not used here. */
 export function InventoryPane({ id, version }: { id: string; version: string }) {
   const data = useTabsData(id, version);
   const { showPricing } = useAuth();
-  const prices = usePrices(showPricing);
-  return data ? <InventoryTab data={data} prices={prices} showPricing={showPricing} /> : <SkelCard label="Loading inventory…" cards={2} lines={5} />;
+  const pricing = useWellPricing(id, showPricing);
+  const prices: Price[] | null = pricing ? Object.values(pricing.products || {}).map((p) => ({ name: p.name, unit: p.unit, price: p.price })) : pricing === null ? [] : null;
+  return data ? <InventoryTab data={data} prices={prices} showPricing={showPricing} priceList={pricing?.pricelist ?? null} noPricing={showPricing && pricing === null} /> : <SkelCard label="Loading inventory…" cards={2} lines={5} />;
 }
 
 export function Safety({ id, version }: { id: string; version: string }) {
@@ -102,14 +100,17 @@ function docTypeOf(source: string): DocsType | "other" {
 
 export function Documents({ id, version }: { id: string; version: string }) {
   const docs = useGroup(id, "documents", version);
-  const { user } = useAuth();
+  const { user, showPricing } = useAuth();
   const uid = user?.uid;
+  const pricing = useWellPricing(id, showPricing);
   const [query, setQuery] = useState("");
   // The chosen document type is kept in sessionStorage (cleared on log out), like the Wells list's spot.
   const [filter, setFilter] = useState<DocsType>(() => readWellsListState(uid)?.docsType || "all");
   const choose = (type: DocsType) => { setFilter(type); saveWellsListState(uid, { docsType: type }); };
   if (!docs) return <SkelRows label="Loading documents…" rows={6} />;
-  const rows = Object.keys(docs).sort().flatMap((key) => asList<Record<string, string>>(docs[key].entries));
+  // Cost Summary / invoice PDFs come only from the well's locked pricing copy, so only Show pricing users ever get their links.
+  const money = (pricing?.moneyDocs || []).map((d) => ({ ...d, source: d.source, money: "1" }) as unknown as Record<string, string>);
+  const rows = [...Object.keys(docs).sort().flatMap((key) => asList<Record<string, string>>(docs[key].entries)), ...money].sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const countOf = (type: DocsType) => (type === "all" ? rows.length : rows.filter((row) => row.source === type).length);
   const tabs = DOC_TYPES.filter((type) => type.id === "all" || countOf(type.id) > 0);
   const active: DocsType = tabs.some((type) => type.id === filter) ? filter : "all";
@@ -125,10 +126,16 @@ export function Documents({ id, version }: { id: string; version: string }) {
     {shown.slice(0, 200).map((row) => {
       const type = docTypeOf(row.source);
       const Icon = DOC_TYPES.find((item) => item.id === type)?.Icon || FileText;
-      return <div className={`wx-rep wx-doc wx-dt-${type}`} key={`${row.source}-${row.key}`}><span className="wx-docicon"><Icon size={17} aria-hidden="true" /></span><span>{row.year ? dayLabel(`${row.year}-${row.month}-${row.day}`) : dayLabel(row.date)}</span><span>{row.name || row.key}<br /><small>{labelFor(row.source)}</small></span>{row.pdfUrl ? <a className="pdf" href={row.pdfUrl} target="_blank" rel="noreferrer"><FileText size={15} aria-hidden="true" /> Open</a> : <span />}</div>;
+      return <div className={`wx-rep wx-doc wx-dt-${type}`} key={`${row.source}-${row.key}`}><span className="wx-docicon"><Icon size={17} aria-hidden="true" /></span><span>{row.year ? dayLabel(`${row.year}-${row.month}-${row.day}`) : dayLabel(row.date)}{row.hour != null && row.min != null ? <small className="wx-doctime">{timeOf(row.hour, row.min)}</small> : null}</span><span>{row.name || row.key}<br /><small>{row.money ? "Cost summary PDF · pricing" : labelFor(row.source)}</small></span>{row.pdfUrl ? <a className="pdf" href={row.pdfUrl} target="_blank" rel="noreferrer"><FileText size={15} aria-hidden="true" /> Open</a> : <span />}</div>;
     })}
     {shown.length > 200 && <p className="wx-note">Showing 200 of {shown.length}. Search to narrow it down.</p>}
   </section>;
+}
+/** "09", "57" -> "9:57 AM" (the mud man app's submit time). */
+function timeOf(hour: unknown, min: unknown) {
+  const h = Number(hour), m = Number(min);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return "";
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 function labelFor(source: string) {
   if (source === "tickets") return "Ticket PDF";

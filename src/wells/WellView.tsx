@@ -94,6 +94,7 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   const head = <header className="wt-head">
     <AppIcon icon={WellsIcon} />
     <div className="wt-id"><h1>{name}</h1>{place && <p className="wt-loc"><MapPin size={14} aria-hidden="true" />{place}</p>}</div>
+    {typeof well?.operatorLogo === "string" && /^https:\/\//.test(well.operatorLogo) && <img className="wt-oplogo" src={well.operatorLogo} alt={`${row?.operator || String(well.operator_name || "Operator")} logo`} loading="lazy" />}
     {row && <span className="wt-status" style={{ "--c": STATUS_COLORS[sk] } as React.CSSProperties}><pill.Icon size={15} aria-hidden="true" />{pill.label}</span>}
   </header>;
   return frame(name, row?.status, head, <>

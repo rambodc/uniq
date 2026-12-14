@@ -145,3 +145,11 @@
 .rp-main small{color:var(--portal-muted);font-size:12.5px}
 .rp-md{font-weight:700;font-size:13.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rp-chev{color:var(--portal-muted)}.rp-row:hover .rp-chev{color:#1ce7be}
+/* Services (daily service charge + extra service lines) and the report lock chip. */
+.rp-svc{margin-top:14px}
+.rp-svcday{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,#f59e0b 9%,transparent);margin:6px 0 10px}
+.rp-svcday>div{display:flex;flex-direction:column;flex:1;min-width:0}.rp-svcday small{color:var(--portal-muted);font-size:12px}.rp-svcday>span{color:var(--portal-muted);font-size:13px;white-space:nowrap}.rp-svcday em{font-style:normal;font-weight:700;white-space:nowrap}
+.rp-svct td,.rp-svct th{white-space:nowrap}.rp-svct td:nth-child(3){white-space:normal;min-width:180px}.rp-sub{color:var(--portal-muted)}
+.rp-costs{margin-top:10px}
+.rp-inuse{display:inline-flex;align-items:center;gap:5px;color:#d97706}
+.wx-doctime{display:block;color:var(--portal-muted);font-size:12px}

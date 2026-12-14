@@ -64,3 +64,6 @@
   .wt-status{height:24px;padding:0 9px;font-size:12px;gap:4px;margin-top:2px}.wt-status svg{width:13px;height:13px}
   .wx-tabs.wt-tabs{margin:0 0 10px}.wt-tabs a{min-height:36px;padding:0 12px;font-size:14px}
 }
+/* Operator logo (from the mud man app) beside the well name; a white tile so dark-on-transparent logos read in dark mode too. */
+.wt-oplogo{height:40px;max-width:120px;object-fit:contain;padding:4px 8px;border-radius:10px;background:#fff;border:1px solid var(--portal-line, rgba(127,147,160,.25));flex:none}
+@media (max-width:640px){.wt-oplogo{height:32px;max-width:84px;padding:3px 6px}}

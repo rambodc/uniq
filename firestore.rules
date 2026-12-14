@@ -34,15 +34,16 @@ service cloud.firestore {
       return canReadWells() && (photoCheckPassed("wellsApp") || faceExempt("wellsApp"));
     }
     // Wells: the list pages, each well's detail copy, the AER summaries, detail request status, and one meta doc (index).
-    // Prices are not here: they come from the getWellPrices callable. The old olderWells copy, photoCheck, accessLog, photoQr, faceRef, faceRequests and anything else under wellsApp stay closed (callables only).
+    // Prices are not here: they come from the getWellPrices / getWellPricing callables (each well's locked pricing/data subdoc is never browser-readable). The old olderWells copy, photoCheck, accessLog, photoQr, faceRef, faceRequests and anything else under wellsApp stay closed (callables only).
     // users/{uid}/logins (sign-in log) and users/{uid}.notifications are written and read only by callables (catch-all below).
     match /wellsApp/main/{group}/{docId} {
       allow read: if canOpenWells()
         && (group in ["index", "wells", "requests", "geo"] || (group == "meta" && docId == "index"));
       allow write: if false;
     }
+    // A well's subdocs (aer/data …) except pricing/data: the well's own prices and Cost Summary PDFs, served only by getWellPricing.
     match /wellsApp/main/wells/{wellId}/{rest=**} {
-      allow read: if canOpenWells();
+      allow read: if canOpenWells() && rest[0] != "pricing";
       allow write: if false;
     }
     // Wells "Recently viewed": one small doc per person (users/{uid}/wellsRecent/main), only that person reads or writes it,

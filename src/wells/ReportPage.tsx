@@ -9,6 +9,9 @@ import { ActTile, AnnulusArt, BitFace, PACK, PackTile, PropIcon, Triplex, type P
 import { DepthMini, Gauge, PhScale, Spark, Thermo, fmt } from "./reports/charts";
 import type { CasingData, StringData, TankData } from "./reports/Report3D";
 import "./reports/reports.css";
+import { useAuth } from "../auth/AuthContext";
+import { useWellPricing } from "./usePricing";
+import { InUseChip, ReportServices } from "./reports/Services";
 
 const Report3D = lazy(() => import("./reports/Report3D"));
 type Doc = Record<string, unknown>;
@@ -40,6 +43,8 @@ export default function ReportPage() {
 
 function Body({ id, well, report, reportId, inventory, all }: { id: string; well: Doc | null; report: Doc; reportId: string; inventory: DocMap; all: DocMap }) {
   const keepFrom = useKeepFrom(), fromHere = useFromHere();
+  const { showPricing } = useAuth();
+  const pricing = useWellPricing(id, showPricing);
   const rows = useMemo(() => rowsOf({ ...all, [reportId]: report }), [all, report, reportId]);
   const me = rows.find((r) => r.id === reportId) as Row;
   const idx = rows.indexOf(me); const prev = idx > 0 ? rows[idx - 1] : null; const next = idx >= 0 && idx < rows.length - 1 ? rows[idx + 1] : null;
@@ -76,6 +81,7 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
       {report.propertyType ? <span className="rp-m2"><b>Fluid</b> {String(report.propertyType).replace(/([a-z])([A-Z])/g, "$1 $2")}</span> : null}
       {well?.contractor_name || well?.rig_name ? <span className="rp-m2"><b>Rig</b> {[well?.contractor_name, well?.rig_name].filter(Boolean).join(" · ")}</span> : null}
       {report.status ? <span className="rp-m2"><b>Status</b> {String(report.status)}</span> : null}
+      <InUseChip report={report} />
     </div>
 
     {!taken && <p className="rp-banner-note">No mud check was entered on this report, so the property cards show only what was recorded.</p>}
@@ -110,13 +116,14 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
       </div>
     </section>
 
-    <Title icon={<PackTile pack="sack" size={30} />} title="Products" hint="Quantities only" />
+    <Title icon={<PackTile pack="sack" size={30} />} title="Products" hint={pricing ? "Quantities · prices from this well's price list" : "Quantities only"} />
     <div className="rp-banner" style={{ "--c": "#ffb35c", backgroundImage: "url(/images/wells/report-products.jpg)" } as CSSProperties}><span className="rp-illus">Illustration</span><div className="rp-bt"><small>Products used</small><h2>{used.length ? `${used.length} product${used.length === 1 ? "" : "s"} added on report #${me.n ?? ""}` : "No products added on this report"}</h2><p>{Object.entries(packs).map(([k, n]) => `${n} in ${PACK[k as keyof typeof PACK].label.toLowerCase()}`).join(" · ")}{used.length ? " · stock left after this report" : ""}</p></div></div>
     {used.length > 0 && <div className="rp-prods">{used.map((l) => { const p = PACK[l.pack]; const litres = /^\s*1\s*l\s*$/i.test(l.unit); return <div className="rp-pc" key={`${l.name}-${l.unit}`} style={{ "--a1": p.c1, "--a2": p.c2 } as CSSProperties}>
-      <PackTile pack={l.pack} /><b className="n">{l.name}</b><small>{p.label} · {l.unit || "unit not recorded"}</small>
+      <PackTile pack={l.pack} /><b className="n">{l.name}</b><small>{p.label} · {l.unit || "unit not recorded"}{pricing?.products?.[`${l.name}|${l.unit}`] ? ` · $${pricing.products[`${l.name}|${l.unit}`].price.toFixed(2)} each` : ""}</small>
       <div className="q">{fmt(l.used, 2)} <em>{litres ? "L" : `× ${l.unit}`}</em></div>
       {l.remaining != null && <><span className="rp-pbar"><i style={{ width: `${(l.used / (l.used + l.remaining || 1)) * 100}%` }} /></span><small>{fmt(l.remaining, 2)}{litres ? " L" : ""} left after this report</small></>}</div>; })}</div>}
     <p className="wx-note"><Link to={fromHere(`/wells/${encodeURIComponent(id)}/fluids/products`)}>All products on this well</Link></p>
+    <ReportServices report={report} reportId={reportId} pricing={pricing} />
 
     {pumpList.length > 0 && <>
       <Title icon={<span className="rp-ic" style={{ "--c": "#ff5f6d" } as CSSProperties}><PropIcon k="wave" size={18} /></span>} title="Pumps" hint={[...new Set(pumpList.map((p) => [p.kind, p.model].filter(Boolean).join(" · ")))].filter(Boolean).join(", ")} />
