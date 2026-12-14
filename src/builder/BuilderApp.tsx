@@ -1,6 +1,7 @@
 import { Skel, Spinner } from "../core/loaders";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
 import { getBuilderConversation, listBuilderConversations, notifyBuilderAdmin, renameBuilderConversation, sendBuilderMessage, startBuilderConversation, watchBuilderRun, type BuilderConversation, type BuilderLive, type BuilderShip, type BuilderStatus, type BuilderSummary } from "../core/api";
@@ -660,8 +661,8 @@ export default function BuilderApp() {
       <button className="bd-backdrop" type="button" aria-label="Close builds" onClick={() => setDrawer(false)} />
       <aside className="bd-side" aria-label="Builds">
         <div className="bd-side-top">
+          <Link className="portal-back-link bd-side-back" to="/dashboard" onClick={() => setDrawer(false)}><ArrowLeft size={18} aria-hidden="true" /> Back</Link>
           <button className="bd-new" type="button" onClick={() => { setDrawer(false); setMenu(false); navigate("/builder"); }}>+ New build</button>
-          <Link className="bd-dash" to="/dashboard" onClick={() => setDrawer(false)}>Dashboard</Link>
         </div>
         {!items && !error && <div className="bd-skel-list" aria-busy="true" aria-label="Loading builds">{[0, 1, 2, 3, 4].map((i) => <div className="bd-skel-item" key={i}><Skel w={`${80 - (i % 3) * 14}%`} h={13} /><Skel w="40%" h={10} /></div>)}</div>}
         {items && <BuildList items={items} current={conversationId} />}
