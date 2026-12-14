@@ -1,10 +1,10 @@
 // Wells mini app callables. The browser reads wellsApp directly (firestore.rules); the only thing it asks for is a
-// well's full detail, which the box copies from the mud man app's read-only mirror within about a minute.
+// well's full detail (and, with Show pricing on, the price list), which the box copies from the mud man app's read-only mirror within about a minute.
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { db, callable } from "./core.js";
 import { requireCheckedMiniApp } from "./photo-check-gate.js";
 import { wellId as validWellId } from "./aer.js";
-import { findWellRow, needsRequest } from "./wells.js";
+import { findWellRow, needsRequest, requireShowPricing, wellPrices } from "./wells.js";
 
 const wellsRoot = () => db.collection("wellsApp").doc("main");
 
@@ -20,4 +20,12 @@ export const requestWellDetail = onCall(callable, async (request) => {
     tx.set(ref, { wellId: id, status: "pending", requestedAt: new Date().toISOString(), requestedBy: access.uid, error: null });
     return { status: "pending" };
   });
+});
+
+/** The Inventory Bot price list for Wells users whose Show pricing switch is on (User Access): { prices: [{ name, unit, price }] }.
+ *  Browsers cannot read inventoryBot, so this is the only way prices reach the Wells Inventory tab. */
+export const getWellPrices = onCall(callable, async (request) => {
+  const access = await requireCheckedMiniApp(request, "wells");
+  requireShowPricing(access, (message) => new HttpsError("permission-denied", message));
+  return { prices: await wellPrices(db) };
 });

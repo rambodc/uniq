@@ -1,4 +1,5 @@
 import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, onSnapshot, type DocumentData } from "firebase/firestore";
+import { getWellPrices } from "../core/api";
 import { db } from "../core/firebase";
 import { expandWell, isOneDoc, type Expanded } from "./onedoc";
 
@@ -128,11 +129,9 @@ export async function loadInventories(wellId: string): Promise<Record<string, Do
   const { packed } = await loaded(wellId).catch(() => ({ packed: null }) as { packed: Expanded | null });
   return packed ? packed.inventory : null;
 }
-/** Current list prices (wellsApp/main/meta/prices, copied daily by the box from the Inventory Bot price list); [] when none. */
+/** Current list prices from the Inventory Bot price list, through the getWellPrices callable (people with Show pricing on only); [] on any error. */
 export async function loadPrices(): Promise<{ name: string; unit: string; price: number }[]> {
-  const snap = await getDoc(doc(root(), "meta", "prices"));
-  const items = snap.exists() ? (snap.data().items as { n?: string; u?: string; p?: number }[] | undefined) : undefined;
-  return (items || []).filter((i) => i.n && Number(i.p) > 0).map((i) => ({ name: String(i.n), unit: String(i.u || ""), price: Number(i.p) }));
+  try { return (await getWellPrices()).prices; } catch { return []; }
 }
 export function watchRequest(wellId: string, onChange: (request: DetailRequest | null) => void) {
   return onSnapshot(doc(root(), "requests", wellId), (snap) => onChange(snap.exists() ? (snap.data() as DetailRequest) : null), () => onChange(null));

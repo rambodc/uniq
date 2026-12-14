@@ -24,3 +24,19 @@ export async function findWellRow(id, database) {
   const rows = (await root.collection("index").doc(String(page).padStart(3, "0")).get()).data()?.rows || [];
   return rows.find((row) => row.id === id) || null;
 }
+
+/** The Wells Inventory price list for a person who may see it: only those with "Show pricing" on (User Access → Wells).
+ *  Reads the Inventory Bot price list (inventoryBot/main/products, which browsers cannot read) and returns names, pack units
+ *  and list prices only, rounded to cents and sorted: no tickets, costs or per-well data. */
+export async function wellPrices(database) {
+  const snap = await database.collection("inventoryBot").doc("main").collection("products").get();
+  return snap.docs.map((d) => d.data())
+    .filter((p) => p.name && Number(p.price) > 0)
+    .map((p) => ({ name: String(p.name), unit: String(p.unit || ""), price: Math.round(Number(p.price) * 100) / 100 }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.unit.localeCompare(b.unit));
+}
+/** Throws permission-denied unless the person's Show pricing switch is on (resolveAccess sets showPricing from users/{uid}.wellsPricing). */
+export function requireShowPricing(access, makeError) {
+  if (access?.showPricing !== true) throw makeError("Pricing is not turned on for this account.");
+  return access;
+}
