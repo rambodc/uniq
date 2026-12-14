@@ -6,6 +6,7 @@ import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
 import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
 import { loadLowStock, loadOnRigs, loadUsage, type Ix, type LowData, type Lrow, type Pack, type Pu, type Status, type Urow } from "./usageData";
 import { ContainerIcon } from "./containers";
+import { warehouseLabel } from "./warehouseNames";
 import { compareProductName } from "./productOrder";
 
 const nf = (n: number) => (Number(n) || 0).toLocaleString("en-US");
@@ -111,7 +112,7 @@ function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set
     <div className="ix-asof"><div><b>Low and high stock by warehouse</b> · stock as of {day(low.stockDate)} · pulls are Xpress delivery tickets since {day(low.from6)} (last 6 months) less credits</div><div>MIM has no tickets yet, so it is measured against company-wide usage</div></div>
     <div className="ib-chips" role="group" aria-label="Warehouse">
       <button type="button" className={"ib-chip" + (wh === "all" ? " on" : "")} onClick={() => set({ wh: null, all: null })}>All warehouses<b>{rows.filter(bad).length}</b></button>
-      {whs.map((w) => <button key={w.code} type="button" className={"ib-chip" + (wh === w.code ? " on" : "")} title={w.name} onClick={() => set({ wh: w.code, all: null })}>{w.code}<b>{rows.filter((r) => r.wh === w.code && bad(r)).length}</b></button>)}
+      {whs.map((w) => <button key={w.code} type="button" className={"ib-chip" + (wh === w.code ? " on" : "")} title={warehouseLabel(w.code, w.name)} onClick={() => set({ wh: w.code, all: null })}>{w.code}<b>{rows.filter((r) => r.wh === w.code && bad(r)).length}</b></button>)}
     </div>
     <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v || null, all: null })} placeholder="Search product" />
       <div className="ib-chips" role="group" aria-label="Status">
@@ -120,7 +121,7 @@ function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set
     <div className="ib-card ib-tablecard"><div className="ib-scroll"><table className="ib-table pu-table ls-table">
       <thead><tr><th>Warehouse</th><th>Product</th><th className="n">In stock</th><th className="n">Pulled, 6 mo</th><th className="n">Per month</th><th className="n">Months left</th><th>Status</th></tr></thead>
       <tbody>{shown.map((r) => <tr key={r.wh + r.key}>
-        <td data-label="Warehouse"><b>{r.wh}</b>{r.wh !== "MIM" && <small>{low.warehouses.find((w) => w.code === r.wh)?.name}</small>}</td>
+        <td data-label="Warehouse"><b>{r.wh}</b>{r.wh !== "MIM" && <small>{warehouseLabel(r.wh, low.warehouses.find((w) => w.code === r.wh)?.name)}</small>}</td>
         <td data-label="Product"><span className="pu-name plain"><ContainerIcon type={r.container} /><span className="pu-title">{r.name} <span className="ix-pack">{r.pack}</span></span>{r.uniquem && <span className="pu-badge">Uniquem</span>}</span></td>
         <td className={"n strong " + neg(r.inStock)} data-label="In stock">{qty(r.inStock)}</td>
         <td className="n" data-label="Pulled, 6 mo">{r.wh === "MIM" ? <>{qty(r.last6 || 0)}<small>company usage</small></> : qty(r.pulled6 || 0)}</td>
@@ -217,7 +218,7 @@ function ProductRows({ row, open, wellsOpen, showCommitted, onToggle, onWells }:
       <td className="n strong" data-label="Active wells">{qty(row.wells)}</td><td className={"n strong tot " + neg(row.total)} data-label="Total">{qty(row.total)}</td></tr>
     {open && <tr className="ix-detail"><td colSpan={showCommitted ? 6 : 4}><div className="ix-split">
       <div><h4><WarehouseIcon /> In Xpress warehouses · <span className={neg(row.warehouses)}>{qty(row.warehouses)}</span></h4>
-        {row.byWarehouse.map((h) => { const v = h.signedInStock ?? h.units; return <div key={h.code} className="ix-li"><span>{h.code}</span><b className={v < 0 ? "ix-neg" : ""}>{qty(v)}</b></div>; })}
+        {row.byWarehouse.map((h) => { const v = h.signedInStock ?? h.units; return <div key={h.code} className="ix-li"><span>{warehouseLabel(h.code)}</span><b className={v < 0 ? "ix-neg" : ""}>{qty(v)}</b></div>; })}
         {!row.byWarehouse.length && <div className="ix-li"><span className="m">None in stock</span><span className="m">0</span></div>}
         <div className="ix-li"><span className="m">Committed to orders (still in the warehouse)</span><span className="m">{qty(row.committed)}</span></div>
         <div className="ix-li"><span className="m">On the way in (not counted)</span><span className="m">{qty(row.inTransit)}</span></div>

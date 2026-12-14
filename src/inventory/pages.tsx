@@ -6,6 +6,7 @@ import { PageShell } from "../auth/Shell";
 import { BrandLoader, Spinner } from "../core/loaders";
 import { messageOf } from "../core/api";
 import { openTicketPdf } from "./ticketPdf";
+import { warehouseLabel } from "./warehouseNames";
 import {
   cachedTickets, fetchTicket, fmtDate, fmtDateTime, forgetTickets, loadMimInventory, loadTickets, loadXpressInventory, nf, qty, reasonText, searchWells, setTicketWell, statusLabel,
   type MimInventory, type TicketDetail as Detail, type TicketList, type Well, type XpressInventory,
@@ -107,7 +108,7 @@ export function XpressInventoryPage() {
 }
 function WhList({ p }: { p: XpressInventory["rows"][number] }) {
   return <div className="ib-whlist"><div className="ib-whh"><span>Warehouse</span><span className="n">Committed</span><span className="n">Available</span><span className="n">Total</span></div>
-    {p.wh.map((w) => <div className="ib-whr" key={w.code}><span>{w.name}</span><span className="n">{qty(w.committed)}</span><span className="n">{qty(w.available)}</span><span className="n strong">{qty(w.onHand)}</span></div>)}</div>;
+    {p.wh.map((w) => <div className="ib-whr" key={w.code}><span>{warehouseLabel(w.code, w.name)}</span><span className="n">{qty(w.committed)}</span><span className="n">{qty(w.available)}</span><span className="n strong">{qty(w.onHand)}</span></div>)}</div>;
 }
 
 /* ---------- Xpress · Tickets ---------- */
@@ -126,7 +127,7 @@ export function TicketsPage() {
       if (f !== "all" && t.state !== f) return false;
       if (!words.length) return true;
       const w = t.wellId ? data.wells[t.wellId] : null;
-      const hay = [t.no, t.customer, t.lsd, t.whName, t.typeLabel, w?.name || "", w?.uwi || ""].join(" ").toLowerCase();
+      const hay = [t.no, t.customer, t.lsd, warehouseLabel(t.wh, t.whName), t.whName, t.typeLabel, w?.name || "", w?.uwi || ""].join(" ").toLowerCase();
       return words.every((x) => hay.includes(x));
     });
   }, [data, f, q]);
@@ -150,7 +151,7 @@ export function TicketsPage() {
             <td><Link className="ib-tno" to={href(t.id)} {...dl}>{t.no}</Link><span className="ib-type">{t.typeLabel}</span></td>
             <td className="nw">{fmtDate(t.date)}</td>
             <td>{t.customer || "—"}{t.lsd && <small>LSD {t.lsd}</small>}</td>
-            <td>{t.whName || t.wh}</td>
+            <td>{warehouseLabel(t.wh, t.whName)}</td>
             <td>{w ? <><b className="ib-wn">{w.name}</b><small>{w.uwi}{t.method === "manual" ? " · linked manually" + (t.by ? " by " + t.by : "") : ""}</small></>
               : t.state === "unmatched" ? <span className="ib-warn"><AlertTriangle size={15} aria-hidden="true" /><span><b>No well linked</b><small>{reasonText(t.reason)}</small></span></span>
               : <span className="ib-dim">No well needed<small>{t.typeLabel}</small></span>}</td>
@@ -198,7 +199,7 @@ export function TicketPage() {
       <dl className="ib-facts">
         <div><dt>Date</dt><dd>{fmtDate(t.date)}</dd></div>
         <div><dt>Customer</dt><dd>{t.customer || "—"}</dd></div>
-        <div><dt>Warehouse</dt><dd>{t.warehouseName || t.warehouseCode || "—"}</dd></div>
+        <div><dt>Warehouse</dt><dd>{t.warehouseName || t.warehouseCode ? warehouseLabel(t.warehouseCode, t.warehouseName) : "—"}</dd></div>
         <div><dt>LSD on ticket</dt><dd>{t.lsd || "—"}</dd></div>
         <div><dt>Rig</dt><dd>{t.rig || "—"}</dd></div>
         <div><dt>Weight</dt><dd>{t.totalWeight ? nf(Math.round(t.totalWeight)) + " kg" : "—"}</dd></div>
