@@ -12,7 +12,8 @@ import { latestAdminHelp, publicLive } from "./builderHelp.js";
 import { buildBuilderAdminEmail, builderNotifyAddress, sendBuilderAdminEmail } from "./mailer.js";
 
 const builderCall = { ...callable, secrets: [cursorApiKey, resendApiKey], timeoutSeconds: 60 };
-const warmBuilderCall = { ...builderCall, minInstances: 1 };
+// No warm minimum instance: these scale to zero like the other Builder calls.
+const warmBuilderCall = { ...builderCall };
 const watchCall = { ...callable, secrets: [cursorApiKey], timeoutSeconds: 75 };
 const SITE = "https://uniqenergy.com";
 const conversations = () => db.collection("builder");
