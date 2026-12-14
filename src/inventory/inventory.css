@@ -100,3 +100,13 @@
 .ib-btn:disabled{opacity:.55;cursor:default}
 .ib-hint{margin:0;color:var(--portal-muted);font-size:13.5px}
 @media(max-width:760px){.ib-whh,.ib-whr{grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(52px,.5fr));padding:8px 10px;font-size:13px}.ib-pdf .ib-btn{width:100%}}
+
+/* Whole ticket row opens the ticket: the ticket-number link stretches over its row (still a real link, so cmd-click works). */
+.ib-tk tbody tr.ib-rowlink{position:relative;cursor:pointer}
+.ib-tk tbody tr.ib-rowlink .ib-tno::after{content:"";position:absolute;inset:0;z-index:1}
+.ib-tk tbody tr.ib-rowlink:hover td{background:var(--portal-chip)}
+.ib-tk tbody tr.ib-rowlink .ib-tno:focus-visible::after{outline:2px solid var(--portal-teal);outline-offset:-2px;border-radius:6px}
+/* Whole product row opens/closes the product (the row's own button stretches over it). */
+.ib-rowbtn{position:relative;cursor:pointer}
+.ib-table tr.ib-rowbtn>td:first-child button::after,.ib-pcard.ib-rowbtn>.ib-pcard-h::after{content:"";position:absolute;inset:0;z-index:1}
+.ib-table tr.ib-rowbtn:hover>td{background:var(--portal-chip)}

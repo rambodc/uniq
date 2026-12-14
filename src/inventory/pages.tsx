@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, FileText, Link2, RefreshCw, Search, Unlink } from "lucide-react";
 import { PageShell } from "../auth/Shell";
 import { BrandLoader, Spinner } from "../core/loaders";
@@ -12,8 +13,8 @@ import {
 
 const PAGE = 25;
 
-export function Frame({ children, backTo = "/dashboard", title = "Inventory Bot", eyebrow = "Mini app" }: { children: ReactNode; backTo?: string; title?: string; eyebrow?: string }) {
-  return <PageShell title={title} eyebrow={eyebrow} appId="inventoryBot" back backTo={backTo}><div className="ib">{children}</div></PageShell>;
+export function Frame({ children, backTo = "/dashboard", onBack, title = "Inventory Bot", eyebrow = "Mini app" }: { children: ReactNode; backTo?: string; onBack?: (e: React.MouseEvent<HTMLAnchorElement>) => void; title?: string; eyebrow?: string }) {
+  return <PageShell title={title} eyebrow={eyebrow} appId="inventoryBot" back backTo={backTo} onBack={onBack}><div className="ib">{children}</div></PageShell>;
 }
 export function MainTabs({ on }: { on: "xpress" | "mim" | "usage" | "rigs" }) {
   const tab = (id: typeof on, to: string, label: string) => <Link to={to} className={on === id ? "active" : ""} aria-current={on === id ? "page" : undefined}>{label}</Link>;
@@ -46,10 +47,10 @@ export function Failed({ error, retry }: { error: string; retry: () => void }) {
 /** URL search params as page state, so Back returns to the same filter, search and page. */
 export function useParam() {
   const [sp, setSp] = useSearchParams();
-  const set = (patch: Record<string, string | number | null>) => {
+  const set = (patch: Record<string, string | number | null>, push = false) => {
     const n = new URLSearchParams(sp);
     for (const [k, v] of Object.entries(patch)) { if (v === null || v === "" || v === 0) n.delete(k); else n.set(k, String(v)); }
-    setSp(n, { replace: true });
+    setSp(n, { replace: !push });
   };
   return [sp, set] as const;
 }
@@ -73,6 +74,8 @@ export function XpressInventoryPage() {
   const { data, error, retry } = useLoad<XpressInventory>(loadXpressInventory);
   const rows = useMemo(() => (data?.rows || []).filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase())), [data, q]);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
+  useRestoreScroll(!!data);
+  const toggleOpen = (name: string, isOpen: boolean) => { if (!isOpen) rememberScroll(); set({ open: isOpen ? null : name }, !isOpen); };
   return <Frame>
     <MainTabs on="xpress" />
     <SubTabs on="inv" count={cachedTickets()?.counts.all} />
@@ -83,15 +86,15 @@ export function XpressInventoryPage() {
         <table className="ib-table ib-inv">
           <thead><tr><th>Product</th><th className="n">Warehouses</th><th className="n">Committed</th><th className="n">Available</th><th className="n">Active wells</th><th className="n">Total</th></tr></thead>
           <tbody>{shown.map((p) => { const isOpen = open === p.name; return <Fragment key={p.name}>
-            <tr className={isOpen ? "is-open" : ""}>
-              <td className="ib-pn"><button type="button" aria-expanded={isOpen} onClick={() => set({ open: isOpen ? null : p.name })}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<span>{p.name}</span></button></td>
+            <tr className={"ib-rowbtn" + (isOpen ? " is-open" : "")}>
+              <td className="ib-pn"><button type="button" aria-expanded={isOpen} onClick={() => toggleOpen(p.name, isOpen)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<span>{p.name}</span></button></td>
               <td className="n">{p.wh.length}</td><td className="n">{qty(p.committed)}</td><td className="n">{qty(p.available)}</td><td className="n">{p.activeWells || "—"}</td><td className="n strong">{qty(p.total)}</td>
             </tr>
             {isOpen && <tr className="ib-expand"><td colSpan={6}><WhList p={p} /></td></tr>}
           </Fragment>; })}</tbody>
         </table>
-        <div className="ib-cards">{shown.map((p) => { const isOpen = open === p.name; return <article className="ib-pcard" key={p.name}>
-          <button type="button" className="ib-pcard-h" aria-expanded={isOpen} onClick={() => set({ open: isOpen ? null : p.name })}><h3>{p.name}</h3>{isOpen ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</button>
+        <div className="ib-cards">{shown.map((p) => { const isOpen = open === p.name; return <article className="ib-pcard ib-rowbtn" key={p.name}>
+          <button type="button" className="ib-pcard-h" aria-expanded={isOpen} onClick={() => toggleOpen(p.name, isOpen)}><h3>{p.name}</h3>{isOpen ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</button>
           <dl><div><dt>Warehouses</dt><dd>{p.wh.length}</dd></div><div><dt>Committed</dt><dd>{qty(p.committed)}</dd></div><div><dt>Available</dt><dd>{qty(p.available)}</dd></div><div><dt>Active wells</dt><dd>{p.activeWells || "—"}</dd></div><div className="tot"><dt>Total</dt><dd>{qty(p.total)}</dd></div></dl>
           {isOpen && <WhList p={p} />}
         </article>; })}</div>
@@ -128,6 +131,9 @@ export function TicketsPage() {
     });
   }, [data, f, q]);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
+  useRestoreScroll(!!data);
+  const dl = useDetailLink();
+  const href = (id: string) => "/inventory-bot/tickets/" + encodeURIComponent(id);
   return <Frame>
     <MainTabs on="xpress" />
     <SubTabs on="tickets" count={data?.counts.all} />
@@ -140,8 +146,8 @@ export function TicketsPage() {
       <div className="ib-card ib-tablecard">
         <table className="ib-table ib-tk">
           <thead><tr><th>Ticket</th><th>Date</th><th>Customer</th><th>Warehouse</th><th>Well</th></tr></thead>
-          <tbody>{shown.map((t) => { const w = t.wellId ? data.wells[t.wellId] : null; return <tr key={t.id} className={t.state === "unmatched" ? "is-unmatched" : ""}>
-            <td><Link className="ib-tno" to={"/inventory-bot/tickets/" + encodeURIComponent(t.id)}>{t.no}</Link><span className="ib-type">{t.typeLabel}</span></td>
+          <tbody>{shown.map((t) => { const w = t.wellId ? data.wells[t.wellId] : null; return <tr key={t.id} className={"ib-rowlink" + (t.state === "unmatched" ? " is-unmatched" : "")}>
+            <td><Link className="ib-tno" to={href(t.id)} {...dl}>{t.no}</Link><span className="ib-type">{t.typeLabel}</span></td>
             <td className="nw">{fmtDate(t.date)}</td>
             <td>{t.customer || "—"}{t.lsd && <small>LSD {t.lsd}</small>}</td>
             <td>{t.whName || t.wh}</td>
@@ -150,7 +156,7 @@ export function TicketsPage() {
               : <span className="ib-dim">No well needed<small>{t.typeLabel}</small></span>}</td>
           </tr>; })}</tbody>
         </table>
-        <div className="ib-cards">{shown.map((t) => { const w = t.wellId ? data.wells[t.wellId] : null; return <Link to={"/inventory-bot/tickets/" + encodeURIComponent(t.id)} key={t.id} className={"ib-tcard" + (t.state === "unmatched" ? " is-unmatched" : "")}>
+        <div className="ib-cards">{shown.map((t) => { const w = t.wellId ? data.wells[t.wellId] : null; return <Link to={href(t.id)} {...dl} key={t.id} className={"ib-tcard" + (t.state === "unmatched" ? " is-unmatched" : "")}>
           <div className="top"><b>{t.no}</b><span>{fmtDate(t.date)}</span></div>
           <div className="mid">{t.customer || "—"} · {t.typeLabel}</div>
           {w ? <div className="well"><Link2 size={14} aria-hidden="true" /><span>{w.name}<small>{w.uwi}</small></span></div>
@@ -182,12 +188,12 @@ export function TicketPage() {
     finally { setBusy(""); }
   };
   const t = d?.ticket;
-  const back = "/inventory-bot/tickets";
-  if (error) return <Frame backTo={back} title="Ticket" eyebrow="Xpress ticket"><Failed error={error} retry={() => { setError(""); setTick((x) => x + 1); }} /></Frame>;
-  if (!d || !t) return <Frame backTo={back} title="Ticket" eyebrow="Xpress ticket"><BrandLoader label="Loading ticket…" /></Frame>;
+  const { to: back, onBack } = useBackTo("/inventory-bot/tickets");
+  if (error) return <Frame backTo={back} onBack={onBack} title="Ticket" eyebrow="Xpress ticket"><Failed error={error} retry={() => { setError(""); setTick((x) => x + 1); }} /></Frame>;
+  if (!d || !t) return <Frame backTo={back} onBack={onBack} title="Ticket" eyebrow="Xpress ticket"><BrandLoader label="Loading ticket…" /></Frame>;
   const well = d.well; const by = t.matchedBy;
   const lastRemoval = [...(t.history || [])].reverse().find((h) => h.action === "remove");
-  return <Frame backTo={back} title={t.ticketNumber} eyebrow={"Xpress ticket · " + t.typeLabel}>
+  return <Frame backTo={back} onBack={onBack} title={t.ticketNumber} eyebrow={"Xpress ticket · " + t.typeLabel}>
     <section className="ib-card ib-head">
       <dl className="ib-facts">
         <div><dt>Date</dt><dd>{fmtDate(t.date)}</dd></div>
@@ -276,6 +282,7 @@ export function MimInventoryPage() {
   const { data, error, retry } = useLoad<MimInventory>(loadMimInventory);
   const rows = useMemo(() => (data?.rows || []).filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase())), [data, q]);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
+  useRestoreScroll(!!data);
   return <Frame>
     <MainTabs on="mim" />
     {error ? <Failed error={error} retry={retry} /> : !data ? <BrandLoader label="Loading MIM inventory…" /> : <>
