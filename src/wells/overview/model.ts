@@ -208,6 +208,7 @@ export function buildModel(well: Doc | null, groups: { reports: DocMap | null; p
     .sort((a, b) => b.used - a.used);
   const docs = { mud: 0, auto: 0, tickets: 0, photos: 0, total: 0 };
   for (const page of Object.values(groups.documents || {})) for (const e of asList<Doc>((page as Doc).entries)) {
+    if (e.money) continue; // Cost Summary PDFs belong to the Pricing tab
     docs.total++; const s = String(e.source || "");
     if (s === "pdfs") docs.mud++; else if (s === "pdfsAutoReportSubmitted") docs.auto++; else if (s === "tickets") docs.tickets++; else if (s === "wellphotos") docs.photos++;
   }
