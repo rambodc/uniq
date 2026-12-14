@@ -25,7 +25,7 @@ function useGroup(id: string, group: string, version: string) {
 /** Products & Inventory: one tab, quantities only. Prices live on the Pricing tab (Show pricing users only). */
 export function ProductsInventoryPane({ id, version }: { id: string; version: string }) {
   const data = useTabsData(id, version);
-  if (!data) return <SkelCard label="Loading products and inventory…" cards={2} lines={4} />;
+  if (!data) return <SkelCard label="Loading inventory…" cards={2} lines={4} />;
   return <>
     <ProductsTab data={data} />
     <h2 className="wt-parthead">Inventory</h2>
