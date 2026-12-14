@@ -110,3 +110,11 @@
 .ib-rowbtn{position:relative;cursor:pointer}
 .ib-table tr.ib-rowbtn>td:first-child button::after,.ib-pcard.ib-rowbtn>.ib-pcard-h::after{content:"";position:absolute;inset:0;z-index:1}
 .ib-table tr.ib-rowbtn:hover>td{background:var(--portal-chip)}
+/* Sortable headers, phone sort picker (Dec 14, 2026) */
+.ib-table th .ib-sortbtn,.ix-wrow.head .ib-sortbtn{border:0;background:none;padding:0;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;font-weight:inherit;cursor:pointer;display:inline-flex;gap:5px;align-items:center}
+.ib-table th .ib-sortbtn:hover,.ix-wrow.head .ib-sortbtn:hover{color:var(--portal-text)}
+.ib-table th.n .ib-sortbtn{justify-content:flex-end}.ix-wrow.head .num .ib-sortbtn{justify-content:flex-end;width:100%}
+.ib-table th .ix-sort-arrow,.ix-wrow .ix-sort-arrow{color:var(--portal-teal,#12caa7);font-weight:800}
+.ib-msort{display:none}
+@media(max-width:760px){.ib-msort{display:flex;align-items:center;gap:8px;margin:0 0 10px}.ib-msort label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--portal-muted)}.ib-msort select{min-height:38px;padding:0 10px;border:1px solid var(--portal-line);border-radius:10px;background:var(--portal-input);color:var(--portal-text);font:inherit}}
+@media(max-width:720px){.ib .ib-msort{display:flex;align-items:center;gap:8px;margin:0 0 10px}}

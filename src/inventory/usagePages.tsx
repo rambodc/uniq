@@ -4,10 +4,12 @@ import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
 import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
 import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
-import { loadLowStock, loadOnRigs, loadUsage, type Ix, type LowData, type Lrow, type Pack, type Pu, type Status, type Urow } from "./usageData";
+import { loadLowStock, loadOnRigs, loadUsage, type Ix, type LowData, type Lrow, type Pack, type Prow, type Pu, type Status, type Urow, type Well } from "./usageData";
 import { ContainerIcon } from "./containers";
 import { warehouseLabel } from "./warehouseNames";
 import { compareProductName } from "./productOrder";
+import { matchScore, normSearch, searchRows } from "./smartSearch";
+import { MobileSort, ZeroChip, isZeroStock, nextSort, readSort, sortRows, SortTh as ColTh, type SortKind, type SortState } from "./tableTools";
 
 const nf = (n: number) => (Number(n) || 0).toLocaleString("en-US");
 const qty = (v: number) => { const n = Number(v) || 0; const t = Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 1 }); return n < 0 ? "−" + t : t; };
@@ -100,12 +102,19 @@ const WRANK: Record<string, number> = { out: 0, low: 1, soon: 2, ok: 3, high: 4,
 
 function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
   const wh = sp.get("wh") || "all"; const st = sp.get("st") || "attention"; const q = sp.get("q") || ""; const all = sp.get("all") === "1";
+  const hideZero = sp.get("z") === "1"; const sort = readSort(sp);
+  const onSort = (k: string, kind: SortKind) => set(k ? nextSort(sort, k, kind) : { sort: null, dir: null });
   const rows: Lrow[] = useMemo(() => [...low.rows, ...low.mim.rows].filter((r) => r.status !== "idle"), [low]);
   const whs = [...low.warehouses.filter((w) => rows.some((r) => r.wh === w.code)), { code: "MIM", name: "MIM (PR Premium)" }];
   const byWh = rows.filter((r) => wh === "all" || r.wh === wh);
   const bad = (r: Lrow) => ["out", "low", "soon"].includes(r.status);
-  const list = byWh.filter((r) => (st === "attention" ? bad(r) : st === "all" ? true : r.status === st) && (!q || (r.name + " " + r.pack).toLowerCase().includes(q.toLowerCase())))
-    .sort((a, b) => WRANK[a.status] - WRANK[b.status] || (a.cover ?? 99) - (b.cover ?? 99) || compareProductName(a.name, b.name));
+  const inFilter = byWh.filter((r) => (st === "attention" ? bad(r) : st === "all" ? true : r.status === st));
+  const zeros = inFilter.filter((r) => isZeroStock(r.inStock)).length;
+  const found = searchRows(inFilter.filter((r) => !hideZero || !isZeroStock(r.inStock)), q, (r) => [r.name, r.name + " " + r.pack]);
+  const list = sort ? sortRows(found, sort, {
+    wh: ["text", (r) => (r.wh === "MIM" ? "MIM" : warehouseLabel(r.wh, low.warehouses.find((w) => w.code === r.wh)?.name))], product: ["text", (r) => r.name], inStock: ["num", (r) => r.inStock],
+    pulled: ["num", (r) => (r.wh === "MIM" ? r.last6 : r.pulled6) ?? null], perMonth: ["num", (r) => r.perMonth], cover: ["num", (r) => r.cover], status: ["num", (r) => WRANK[r.status]],
+  }, (a, b) => compareProductName(a.name, b.name)) : q.trim() ? found : found.slice().sort((a, b) => WRANK[a.status] - WRANK[b.status] || (a.cover ?? 99) - (b.cover ?? 99) || compareProductName(a.name, b.name));
   const shown = all ? list : list.slice(0, 25);
   const cnt = (s: string) => byWh.filter((r) => (s === "attention" ? bad(r) : s === "all" ? true : r.status === s)).length;
   return <>
@@ -116,10 +125,12 @@ function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set
     </div>
     <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v || null, all: null })} placeholder="Search product" />
       <div className="ib-chips" role="group" aria-label="Status">
+        <ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1", all: null })} />
         {([["attention", "Needs attention"], ["out", "Out of stock"], ["low", "Under 1 month"], ["soon", "1 to 2 months"], ["high", "Over 6 months"], ["all", "Everything"]] as const).map(([id, label]) => <button key={id} type="button" className={"ib-chip" + (id === "out" || id === "low" ? " warn" : "") + (st === id ? " on" : "")} onClick={() => set({ st: id === "attention" ? null : id, all: null })}>{label}<b>{cnt(id)}</b></button>)}
       </div></div>
+    <MobileSort cols={[["wh", "Warehouse"], ["product", "Product"], ["inStock", "In stock", "num"], ["pulled", "Pulled, 6 mo", "num"], ["perMonth", "Per month", "num"], ["cover", "Months left", "num"], ["status", "Status", "num"]]} sort={sort} onSort={onSort} />
     <div className="ib-card ib-tablecard"><div className="ib-scroll"><table className="ib-table pu-table ls-table">
-      <thead><tr><th>Warehouse</th><th>Product</th><th className="n">In stock</th><th className="n">Pulled, 6 mo</th><th className="n">Per month</th><th className="n">Months left</th><th>Status</th></tr></thead>
+      <thead><tr><ColTh label="Warehouse" k="wh" sort={sort} onSort={onSort} /><ColTh label="Product" k="product" sort={sort} onSort={onSort} /><ColTh label="In stock" k="inStock" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Pulled, 6 mo" k="pulled" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Per month" k="perMonth" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Months left" k="cover" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Status" k="status" kind="num" sort={sort} onSort={onSort} /></tr></thead>
       <tbody>{shown.map((r) => <tr key={r.wh + r.key}>
         <td data-label="Warehouse"><b>{r.wh}</b>{r.wh !== "MIM" && <small>{warehouseLabel(r.wh, low.warehouses.find((w) => w.code === r.wh)?.name)}</small>}</td>
         <td data-label="Product"><span className="pu-name plain"><ContainerIcon type={r.container} /><span className="pu-title">{r.name} <span className="ix-pack">{r.pack}</span></span>{r.uniquem && <span className="pu-badge">Uniquem</span>}</span></td>
@@ -138,13 +149,17 @@ function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set
 function UsageList({ pu, sp, set }: { pu: Pu; sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
   const open = sp.get("open") || ""; const q = sp.get("q") || "";
   const chip = (sp.get("chip") || "all") as "all" | Status; const uq = sp.get("uniq") === "1";
-  const sort = { key: (sp.get("sort") || "name") as SK, dir: (sp.get("dir") || "asc") as "asc" | "desc" };
-  const onSort = (k: SK) => { const d = sort.key !== k ? (k === "name" || k === "status" ? "asc" : "desc") : sort.dir === "asc" ? "desc" : "asc"; set({ sort: k === "name" && d === "asc" ? null : k, dir: k === "name" && d === "asc" ? null : d }); };
+  const chosen = readSort(sp); const hideZero = sp.get("z") === "1";
+  const sort = { key: (chosen?.key || "name") as SK, dir: (chosen?.dir || "asc") as "asc" | "desc" };
+  const onSort = (k: SK) => { const d = sort.key !== k ? (k === "name" || k === "status" ? "asc" : "desc") : sort.dir === "asc" ? "desc" : "asc"; set({ sort: k, dir: d }); };
+  const mobileSort = (k: string, kind: SortKind) => set(k ? nextSort(chosen, k, kind) : { sort: null, dir: null });
   const toggle = (k: string) => { const opening = open !== k; if (opening) rememberScroll(); set({ open: opening ? k : null }, opening); };
   const units = pu.products.filter((r) => !r.litre), litres = pu.products.filter((r) => r.litre);
-  const needle = q.trim().toLowerCase();
-  const keep = (r: Urow) => (!uq || r.uniquem) && (chip === "all" || r.status === chip) && (!needle || (r.name + " " + r.pack + " " + r.uniquemLabel).toLowerCase().includes(needle));
-  const rows = units.filter(keep).sort((a, b) => cmp(a, b, sort.key, sort.dir)); const litreRows = litres.filter(keep).sort((a, b) => cmp(a, b, sort.key, sort.dir));
+  const needle = q.trim();
+  const zeros = pu.products.filter((r) => (!uq || r.uniquem) && (chip === "all" || r.status === chip) && isZeroStock(r.onHand)).length;
+  const keep = (r: Urow) => (!uq || r.uniquem) && (chip === "all" || r.status === chip) && (!hideZero || !isZeroStock(r.onHand));
+  const order = (list: Urow[]) => { const f = searchRows(list.filter(keep), q, (r) => [r.name, r.name + " " + r.pack]); return needle && !chosen ? f : f.sort((a, b) => cmp(a, b, sort.key, sort.dir)); };
+  const rows = order(units); const litreRows = order(litres);
   const c = (s: Status) => units.filter((r) => r.status === s).length;
   const lastM = pu.months[pu.months.length - 1]; const partial = pu.partial ? mon(lastM) + " is partial" : "The latest month is complete";
     return <>
@@ -161,7 +176,9 @@ function UsageList({ pu, sp, set }: { pu: Pu; sp: URLSearchParams; set: (p: Reco
       <div className="ib-chips" role="group" aria-label="Filter products">
         {([["all", "All", units.length], ["order", "Order now", c("order")], ["soon", "Order soon", c("soon")], ["ok", "Healthy", c("ok")], ["over", "Overstock", c("over")], ["unstocked", "Not stocked in Xpress", c("unstocked")], ["idle", "No usage", c("idle")]] as const).map(([id, label, n]) => <button key={id} type="button" className={"ib-chip" + (id === "order" ? " warn" : "") + (chip === id ? " on" : "")} aria-pressed={chip === id} onClick={() => set({ chip: id === "all" ? null : id })}>{label}<b>{n}</b></button>)}
         <button type="button" className={"ib-chip pu-uniq" + (uq ? " on" : "")} aria-pressed={uq} onClick={() => set({ uniq: uq ? null : "1" })}>Uniquem only<b>{units.filter((r) => r.uniquem).length}</b></button>
+        <ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1" })} />
       </div>
+      <MobileSort cols={[["name", "Product"], ["total", "12-month use", "num"], ["onHand", "On hand", "num"], ["forecast30", "Next 30 days", "num"], ["days", "Cover", "num"], ["status", "Status"]]} sort={chosen} onSort={mobileSort} />
       <UsageTable pu={pu} rows={rows} sort={sort} onSort={onSort} openKey={open} toggle={toggle} caption={partial + ". No prices are shown."} />
       {!rows.length && <p className="ib-foot">No products match.</p>}
       {litreRows.length > 0 && <section className="ix-litre"><h2>Litre products (not in the unit counts)</h2><p>Pack 1 L stays on its own lines. These litres are not added to the counts above.</p>
@@ -240,13 +257,19 @@ function CountView({ ix }: { ix: Ix }) {
   const [sp, set] = useParam();
   const q = sp.get("q") || ""; const chip = sp.get("chip") || "all"; const open = sp.get("open") || ""; const all = sp.get("all") === "1"; const names = sp.get("names") === "1";
   const rigsLink = useDetailLink();
-  const sort = { key: (sp.get("sort") || "name") as RK, dir: (sp.get("dir") || "asc") as "asc" | "desc" };
-  const onSort = (k: RK) => { const d = sort.key !== k ? (k === "name" ? "asc" : "desc") : sort.dir === "asc" ? "desc" : "asc"; set({ sort: k === "name" && d === "asc" ? null : k, dir: k === "name" && d === "asc" ? null : d }); };
+  const chosen = readSort(sp); const hideZero = sp.get("z") === "1";
+  const sort = { key: (chosen?.key || "name") as RK, dir: (chosen?.dir || "asc") as "asc" | "desc" };
+  const onSort = (k: RK) => { const d = sort.key !== k ? (k === "name" ? "asc" : "desc") : sort.dir === "asc" ? "desc" : "asc"; set({ sort: k, dir: d }); };
+  const mobileSort = (k: string, kind: SortKind) => set(k ? nextSort(chosen, k, kind) : { sort: null, dir: null });
   const units = ix.products.filter((r) => !r.litre), litres = ix.products.filter((r) => r.litre);
-  const inWh = (r: Pack) => r.byWarehouse.length > 0; const needle = q.trim().toLowerCase();
-  const filtered = units.filter((r) => { if (needle && !(r.name + " " + r.pack + " " + r.xpressNames.join(" ")).toLowerCase().includes(needle)) return false; if (chip === "both") return inWh(r) && r.wells > 0; if (chip === "warehouses") return inWh(r); if (chip === "wells") return r.wells > 0 && !inWh(r); return true; });
-  const ordered = filtered.slice().sort((a, b) => { const s = sort.dir === "asc" ? 1 : -1; const byName = compareProductName(a.name, b.name, a.pack, b.pack); if (sort.key === "name") return byName * s; const d = (a[sort.key] || 0) - (b[sort.key] || 0); return d !== 0 ? d * s : byName; });
-  const shown = all || needle ? ordered : ordered.slice(0, 12);
+  const inWh = (r: Pack) => r.byWarehouse.length > 0; const needle = q.trim();
+  const inChip = (r: Pack) => { if (chip === "both") return inWh(r) && r.wells > 0; if (chip === "warehouses") return inWh(r); if (chip === "wells") return r.wells > 0 && !inWh(r); return true; };
+  const zeros = units.filter((r) => inChip(r) && isZeroStock(r.total)).length;
+  const filtered = searchRows(units.filter((r) => inChip(r) && (!hideZero || !isZeroStock(r.total))), q, (r) => [r.name, r.name + " " + r.pack, ...r.xpressNames]);
+  const bySort = (a: Pack, b: Pack) => { const s = sort.dir === "asc" ? 1 : -1; const byName = compareProductName(a.name, b.name, a.pack, b.pack); if (sort.key === "name") return byName * s; const d = (a[sort.key] || 0) - (b[sort.key] || 0); return d !== 0 ? d * s : byName; };
+  const ordered = needle && !chosen ? filtered : filtered.slice().sort(bySort);
+  const shown = all || needle || chosen ? ordered : ordered.slice(0, 12);
+  const litreRows = searchRows(litres.filter((r) => !hideZero || !isZeroStock(r.total)), q, (r) => [r.name, r.name + " " + r.pack, ...r.xpressNames]);
   const { warehouses: wh, wells, total } = ix.summary;
   const both = units.filter((r) => inWh(r) && r.wells > 0).length, onlyWh = units.filter(inWh).length, onlyW = units.filter((r) => r.wells > 0 && !inWh(r)).length;
   const toggle = (k: string) => { const opening = open !== k; if (opening) rememberScroll(); set({ open: opening ? k : null }, opening); };
@@ -271,23 +294,43 @@ function CountView({ ix }: { ix: Ix }) {
     <div className="ix-bar"><div><h2>By product</h2><p>Units in each product’s pack size. Click a column title to sort.</p></div></div>
     <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v || null })} placeholder="Search product" /></div>
     <div className="ib-chips" role="group" aria-label="Filter products">
-      {([["all", "All", units.length], ["both", "In Warehouse & Wells", both], ["warehouses", "Only in warehouses", onlyWh], ["wells", "Only at wells", onlyW]] as const).map(([id, label, n]) => <button key={id} type="button" className={"ib-chip" + (chip === id ? " on" : "")} aria-pressed={chip === id} onClick={() => set({ chip: id === "all" ? null : id, sort: null, dir: null })}>{label}<b>{n}</b></button>)}</div>
+      {([["all", "All", units.length], ["both", "In Warehouse & Wells", both], ["warehouses", "Only in warehouses", onlyWh], ["wells", "Only at wells", onlyW]] as const).map(([id, label, n]) => <button key={id} type="button" className={"ib-chip" + (chip === id ? " on" : "")} aria-pressed={chip === id} onClick={() => set({ chip: id === "all" ? null : id, sort: null, dir: null })}>{label}<b>{n}</b></button>)}
+      <ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1" })} /></div>
+    <MobileSort cols={[["name", "Product"], ["warehouses", "Warehouses", "num"], ["wells", "Active wells", "num"], ["total", "Total", "num"]]} sort={chosen} onSort={mobileSort} />
     <PackTable rows={shown} showCommitted={chip === "warehouses"} sort={sort} onSort={onSort} openKey={open} toggle={toggle} />
-    {filtered.length > 12 && !needle && <button className="ix-more" type="button" onClick={() => set({ all: all ? null : "1" })}>{all ? "Show the first 12" : "Showing 12 of " + filtered.length + " · Show all"}</button>}
+    {filtered.length > 12 && !needle && !chosen && <button className="ix-more" type="button" onClick={() => set({ all: all ? null : "1" })}>{all ? "Show the first 12" : "Showing 12 of " + filtered.length + " · Show all"}</button>}
     {litres.length > 0 && <section className="ix-litre"><h2>Litre products (not in unit total)</h2><p>Pack 1 L stays on its own lines. These litres are not added to the unit headlines above.</p>
-      <PackTable rows={litres.slice().sort((a, b) => compareProductName(a.name, b.name))} showCommitted={false} sort={{ key: "name", dir: "asc" }} onSort={() => {}} openKey={open} toggle={toggle} litre /></section>}
+      <PackTable rows={needle && !chosen ? litreRows : litreRows.slice().sort(bySort)} showCommitted={false} sort={sort} onSort={onSort} openKey={open} toggle={toggle} litre /></section>}
     <div className="ix-quiet"><button type="button" aria-expanded={names} onClick={() => set({ names: names ? null : "1" })}>{ix.unlinked.length} Xpress names not linked to an app product <span>· they show as their own rows, so the same product can appear twice until linked</span></button><span>{names ? "Hide" : "Review"}</span></div>
     {names && <div className="ix-names">{ix.unlinked.slice().sort((a, b) => compareProductName(a.name, b.name, a.pack, b.pack)).map((r) => <div key={r.name + r.pack}><span>{r.name}</span><b className={neg(r.units)}>{qty(r.units)}</b></div>)}</div>}
   </>;
+}
+/** Clickable header for the rig list grid (divs, not a table). */
+function HeadBtn({ label, k, kind = "text", sort, onSort, cls = "" }: { label: string; k: string; kind?: SortKind; sort: SortState; onSort: (k: string, kind: SortKind) => void; cls?: string }) {
+  const on = sort?.key === k;
+  return <span className={cls} aria-sort={on ? (sort!.dir === "asc" ? "ascending" : "descending") : "none"}><button type="button" className="ib-sortbtn" onClick={() => onSort(k, kind)}>{label}{on && <span className="ix-sort-arrow" aria-hidden="true">{sort!.dir === "asc" ? "↑" : "↓"}</span>}</button></span>;
+}
+/** Products of one open rig, with sortable headers (kept while the page is open). */
+function RigProducts({ lst, hasLeft }: { lst: Prow[]; hasLeft: boolean }) {
+  const [sort, setSort] = useState<SortState>(null);
+  const onSort = (k: string, kind: SortKind) => { if (!k) { setSort(null); return; } const n = nextSort(sort, k, kind); setSort({ key: n.sort, dir: n.dir }); };
+  const rows = sort ? sortRows(lst, sort, { name: ["text", (p) => p.name], delivered: ["num", (p) => p.delivered], tin: ["num", (p) => p.transferredIn], returned: ["num", (p) => p.returned], movedOut: ["num", (p) => p.movedOut], counted: ["num", (p) => p.counted], left: ["num", (p) => p.left] }, (a, b) => compareProductName(a.name, b.name, a.pack, b.pack)) : lst;
+  return <div className="ib-scroll"><table className="ib-table pu-table rg-table"><thead><tr><ColTh label="Product" k="name" sort={sort} onSort={onSort} /><ColTh label="Delivered" k="delivered" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Transferred in" k="tin" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Returned" k="returned" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Moved out" k="movedOut" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Counted" k="counted" kind="num" cls="n" sort={sort} onSort={onSort} />{hasLeft && <ColTh label="Left on last report" k="left" kind="num" cls="n" sort={sort} onSort={onSort} />}</tr></thead>
+    <tbody>{rows.map((p) => <tr key={p.key}><td data-label="Product">{p.name} <span className="ix-pack">{p.pack}</span></td><td className="n" data-label="Delivered">{qty(p.delivered)}</td><td className={"n " + (p.transferredIn ? "" : "m0")} data-label="Transferred in">{qty(p.transferredIn)}</td><td className={"n " + (p.returned ? "" : "m0")} data-label="Returned">{qty(p.returned)}</td><td className={"n " + (p.movedOut ? "" : "m0")} data-label="Moved out">{qty(p.movedOut)}</td><td className="n strong tot" data-label="Counted">{qty(p.counted)}</td>{hasLeft && <td className="n m0" data-label="Left on last report">{p.left == null ? "—" : qty(p.left)}</td>}</tr>)}</tbody></table></div>;
 }
 function RigsView({ ix }: { ix: Ix }) {
   const [sp, set] = useParam(); const w = ix.summary.wells;
   const { to: countBack, onBack: onCountBack } = useBackTo("/inventory-bot/rigs", false);
   const q = sp.get("q") || ""; const chip = sp.get("chip") || "all"; const open = sp.get("rig") || ""; const all = sp.get("all") === "1"; const left = sp.get("finished") === "1"; const po = sp.get("products") === "1";
+  const sort = readSort(sp);
+  const onSort = (k: string, kind: SortKind) => set(k ? nextSort(sort, k, kind) : { sort: null, dir: null });
   const counted = ix.wells.filter((x) => x.role === "current"), finished = ix.wells.filter((x) => x.role === "finished");
-  const needle = q.trim().toLowerCase();
-  const filtered = counted.filter((x) => !(chip === "active" && x.paused) && !(chip === "paused" && !x.paused) && (!needle || (x.name + " " + x.rig + " " + x.operator).toLowerCase().includes(needle)));
-  const shown = all || needle ? filtered : filtered.slice(0, 8);
+  const needle = q.trim();
+  const words = q.split(/\s+/).map(normSearch).filter(Boolean);
+  const matches = (x: Well) => { if (!words.length) return true; const hay = normSearch(x.name + " " + x.rig + " " + x.operator); return words.every((wd) => hay.includes(wd)) || matchScore(q, [x.name, x.rig, x.operator]) != null; };
+  const found = counted.filter((x) => !(chip === "active" && x.paused) && !(chip === "paused" && !x.paused) && matches(x));
+  const filtered = sortRows(found, sort, { well: ["text", (x) => x.name], status: ["text", (x) => (x.paused ? "Paused" : "Active")], sentIn: ["num", (x) => x.sentIn], products: ["num", (x) => x.productCount], counted: ["num", (x) => x.counted] }, (a, b) => compareProductName(a.name, b.name));
+  const shown = all || needle || sort ? filtered : filtered.slice(0, 8);
   return <>
     <div className="ix-asof"><div><b>Active wells</b> · {w.groups} rig groups ({w.active} active, {w.paused} paused) · {w.finished} likely finished, included in the rig count · test and completed wells not shown</div><Link to={countBack} onClick={onCountBack}>← Back to all</Link></div>
     <div className="ix-stats">
@@ -299,9 +342,10 @@ function RigsView({ ix }: { ix: Ix }) {
     <p className="ix-note"><Info size={15} aria-hidden="true" /><span>The count sits on the newest well of each rig. Older wells whose product moved on are listed below and are not added again. A product line below zero is shown as zero, so delivered, transfers, returns, and moves can differ from the counted total by that amount.</span></p>
     <div className="ix-bar"><div><h2>Counted rigs</h2><p>Biggest count first. Open a rig to see its products.</p></div></div>
     <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v || null })} placeholder="Search well, rig or operator" /></div>
+    <MobileSort cols={[["well", "Well"], ["status", "Status"], ["sentIn", "Sent in", "num"], ["products", "Products", "num"], ["counted", "Counted", "num"]]} sort={sort} onSort={onSort} />
     <div className="ib-chips" role="group" aria-label="Filter rigs">{([["all", "All", counted.length], ["active", "Active", counted.filter((x) => !x.paused).length], ["paused", "Paused", counted.filter((x) => x.paused).length]] as const).map(([id, label, n]) => <button key={id} type="button" className={"ib-chip" + (chip === id ? " on" : "")} onClick={() => set({ chip: id === "all" ? null : id })}>{label}<b>{n}</b></button>)}</div>
     <div className="ib-card ix-wells">
-      <div className="ix-wrow head"><span /><span>Well</span><span>Status</span><span className="num">Sent in</span><span className="num">Products</span><span className="num">Counted</span></div>
+      <div className="ix-wrow head"><span /><HeadBtn label="Well" k="well" sort={sort} onSort={onSort} /><HeadBtn label="Status" k="status" sort={sort} onSort={onSort} /><HeadBtn label="Sent in" k="sentIn" kind="num" cls="num" sort={sort} onSort={onSort} /><HeadBtn label="Products" k="products" kind="num" cls="num" sort={sort} onSort={onSort} /><HeadBtn label="Counted" k="counted" kind="num" cls="num" sort={sort} onSort={onSort} /></div>
       {shown.map((x) => { const isOpen = open === x.id; const unit = x.products.filter((p) => !p.litre).sort((a, b) => compareProductName(a.name, b.name, a.pack, b.pack)); const lst = po ? unit : unit.slice(0, 8); const hasLeft = unit.some((p) => p.left != null);
         return <Fragment key={x.id}>
           <button type="button" className={"ix-wrow" + (isOpen ? " open" : "")} aria-expanded={isOpen} onClick={() => { if (!isOpen) rememberScroll(); set({ rig: isOpen ? null : x.id, products: null }, !isOpen); }}>
@@ -309,13 +353,12 @@ function RigsView({ ix }: { ix: Ix }) {
             <span className="ix-wn">{x.name}<small>{[x.rig && "Rig " + x.rig, x.operator, x.lastReport ? "last report " + day(x.lastReport) : "no report yet", x.alongside.length ? "also " + x.alongside.join(", ") : ""].filter(Boolean).join(" · ")}</small></span>
             <span><i className={x.paused ? "paused" : "active"}>{x.paused ? "Paused" : "Active"}</i></span>
             <span className="num">{qty(x.sentIn)}<small>sent in</small></span><span className="num">{x.productCount}<small>products</small></span><span className="num strong">{qty(x.counted)}<small>counted</small></span></button>
-          {isOpen && <div className="ix-well-detail">{x.noReports && !unit.length ? <p>No copied reports yet. Nothing is counted on this rig until a report arrives.</p> : <div className="ib-scroll"><table className="ib-table pu-table rg-table"><thead><tr><th>Product</th><th className="n">Delivered</th><th className="n">Transferred in</th><th className="n">Returned</th><th className="n">Moved out</th><th className="n">Counted</th>{hasLeft && <th className="n">Left on last report</th>}</tr></thead>
-            <tbody>{lst.map((p) => <tr key={p.key}><td data-label="Product">{p.name} <span className="ix-pack">{p.pack}</span></td><td className="n" data-label="Delivered">{qty(p.delivered)}</td><td className={"n " + (p.transferredIn ? "" : "m0")} data-label="Transferred in">{qty(p.transferredIn)}</td><td className={"n " + (p.returned ? "" : "m0")} data-label="Returned">{qty(p.returned)}</td><td className={"n " + (p.movedOut ? "" : "m0")} data-label="Moved out">{qty(p.movedOut)}</td><td className="n strong tot" data-label="Counted">{qty(p.counted)}</td>{hasLeft && <td className="n m0" data-label="Left on last report">{p.left == null ? "—" : qty(p.left)}</td>}</tr>)}</tbody></table></div>}
+          {isOpen && <div className="ix-well-detail">{x.noReports && !unit.length ? <p>No copied reports yet. Nothing is counted on this rig until a report arrives.</p> : <RigProducts lst={lst} hasLeft={hasLeft} />}
             {unit.length > 8 && <button className="ix-more" type="button" onClick={() => set({ products: po ? null : "1" })}>{po ? "Show the first 8" : "All " + unit.length + " products"}</button>}
             <p className="ix-note">These figures are the whole rig group. Transfers between its wells are not listed as transferred in or moved out.</p></div>}
         </Fragment>; })}
     </div>
-    {filtered.length > 8 && !needle && <button className="ix-more" type="button" onClick={() => set({ all: all ? null : "1" })}>{all ? "Show the first 8" : "Showing 8 of " + filtered.length}</button>}
+    {filtered.length > 8 && !needle && !sort && <button className="ix-more" type="button" onClick={() => set({ all: all ? null : "1" })}>{all ? "Show the first 8" : "Showing 8 of " + filtered.length}</button>}
     {w.noReports > 0 && <p className="ix-note">{w.noReports} active {w.noReports === 1 ? "well has" : "wells have"} no reports yet.</p>}
     <div className="ix-quiet warn"><button type="button" aria-expanded={left} onClick={() => set({ finished: left ? null : "1" })}>Likely finished, status still active <span>· {finished.length} wells · included in the rig group count</span></button><span>{left ? "Hide" : "Show"}</span></div>
     {left && <div className="ix-left">{finished.map((x) => <div key={x.id} className="ix-left-row"><div><b>{x.name}</b><small>{[x.rig && "Rig " + x.rig, x.operator, x.paused ? "Paused" : "Active", x.firstReport && x.lastReport ? "reports " + day(x.firstReport) + " to " + day(x.lastReport) : ""].filter(Boolean).join(" · ")}</small></div><p>{x.reason.replace(/(\d{4}-\d{2}-\d{2})/g, (m) => day(m))}</p><span>Included in {x.includedIn}</span></div>)}{!finished.length && <p className="ix-note">No older wells look finished.</p>}</div>}
