@@ -12,13 +12,16 @@ import {
 
 const PAGE = 25;
 
-function Frame({ children, backTo = "/dashboard", title = "Inventory Bot", eyebrow = "Mini app" }: { children: ReactNode; backTo?: string; title?: string; eyebrow?: string }) {
+export function Frame({ children, backTo = "/dashboard", title = "Inventory Bot", eyebrow = "Mini app" }: { children: ReactNode; backTo?: string; title?: string; eyebrow?: string }) {
   return <PageShell title={title} eyebrow={eyebrow} appId="inventoryBot" back backTo={backTo}><div className="ib">{children}</div></PageShell>;
 }
-function MainTabs({ on }: { on: "xpress" | "mim" }) {
+export function MainTabs({ on }: { on: "xpress" | "mim" | "usage" | "rigs" }) {
+  const tab = (id: typeof on, to: string, label: string) => <Link to={to} className={on === id ? "active" : ""} aria-current={on === id ? "page" : undefined}>{label}</Link>;
   return <nav className="inv-tabs ib-tabs" aria-label="Inventory Bot">
-    <Link to="/inventory-bot" className={on === "xpress" ? "active" : ""} aria-current={on === "xpress" ? "page" : undefined}>Xpress Inventory</Link>
-    <Link to="/inventory-bot/mim" className={on === "mim" ? "active" : ""} aria-current={on === "mim" ? "page" : undefined}>MIM Inventory</Link>
+    {tab("xpress", "/inventory-bot", "Xpress Inventory")}
+    {tab("mim", "/inventory-bot/mim", "MIM Inventory")}
+    {tab("usage", "/inventory-bot/usage", "Product Usage")}
+    {tab("rigs", "/inventory-bot/rigs", "On Rigs")}
   </nav>;
 }
 function SubTabs({ on, count }: { on: "inv" | "tickets"; count?: number }) {
@@ -27,7 +30,7 @@ function SubTabs({ on, count }: { on: "inv" | "tickets"; count?: number }) {
     <Link role="tab" aria-selected={on === "tickets"} to="/inventory-bot/tickets" className={on === "tickets" ? "on" : ""}>Tickets{count ? <b>{nf(count)}</b> : null}</Link>
   </div>;
 }
-function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return <label className="ib-search"><Search size={17} aria-hidden="true" /><input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} /></label>;
 }
 function Pager({ page, total, onPage }: { page: number; total: number; onPage: (p: number) => void }) {
@@ -37,11 +40,11 @@ function Pager({ page, total, onPage }: { page: number; total: number; onPage: (
     <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)}>Previous</button>
     <button type="button" disabled={to >= total} onClick={() => onPage(page + 1)}>Next</button></span></div>;
 }
-function Failed({ error, retry }: { error: string; retry: () => void }) {
+export function Failed({ error, retry }: { error: string; retry: () => void }) {
   return <div className="ib-card ib-failed"><p className="portal-status error" role="alert">{error}</p><button type="button" className="ib-btn" onClick={retry}><RefreshCw size={16} aria-hidden="true" />Try again</button></div>;
 }
 /** URL search params as page state, so Back returns to the same filter, search and page. */
-function useParam() {
+export function useParam() {
   const [sp, setSp] = useSearchParams();
   const set = (patch: Record<string, string | number | null>) => {
     const n = new URLSearchParams(sp);
@@ -50,7 +53,7 @@ function useParam() {
   };
   return [sp, set] as const;
 }
-function useLoad<T>(load: () => Promise<T | null>, deps: unknown[] = []) {
+export function useLoad<T>(load: () => Promise<T | null>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
