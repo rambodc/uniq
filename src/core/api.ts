@@ -149,6 +149,7 @@ export type BuilderArtifact = { available: false; name: string } | { available: 
 export const getBuilderArtifact = (conversationId: string, path: string) => invoke<{ conversationId: string; path: string }, BuilderArtifact>("getBuilderArtifact", { conversationId, path });
 
 export const requestWellDetail = (wellId: string) => invoke<{ wellId: string }, { status: string }>("requestWellDetail", { wellId });
+export const getWellPrices = () => invoke<undefined, { prices: { name: string; unit: string; price: number }[] }>("getWellPrices");
 
 export type AerStatus = { paused: boolean; enabled: boolean; limits: { perUserPerDay: number; inFlightPerUser: number; maxChars: number }; usage: { today: number; inFlight: number }; emailPref: boolean; unreadCount: number; canUseWells: boolean };
 export type AerAskInput = { chatId?: string; text: string; context?: { type: "well"; wellId: string }; emailOnDone: boolean; via?: "voice" };

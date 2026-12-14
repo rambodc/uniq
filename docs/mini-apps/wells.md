@@ -1,6 +1,6 @@
 # Wells (`wells`)
 
-Assigned staff and super admins. Routes under `/wells`, guarded by `RequireMiniApp app="wells"` and then the photo check gate (`PhotoGate`, below). No prices or dollar figures anywhere: the box drops every price, cost, invoice and tax field before it writes, and the screens have no money helper (a functions test checks this).
+Assigned staff and super admins. Routes under `/wells`, guarded by `RequireMiniApp app="wells"` and then the photo check gate (`PhotoGate`, below). No prices or dollar figures in the well data: the box drops every price, cost, invoice and tax field before it writes, and the screens have no money helper (a functions test checks this). The one exception is the Inventory tab's list prices for people whose per-user Show pricing switch (User Access, Wells) is on: they come from the `getWellPrices` callable (the Inventory Bot price list), never from Firestore or the well docs.
 
 ## Screens
 
@@ -65,10 +65,11 @@ One top-level collection, `wellsApp`. Browsers read (rules: `canOpenWells`, whic
 - Wells not migrated yet (no `layout`) still use the old subcollections `reports` (+ `reports/{id}/inventory`), `products`, `inventory`, `safety`, `notes`, `tracking`, `documents`; `data.ts` falls back to them automatically. An on-demand refresh (`requests`) writes the one-doc layout too (`detail.mjs` via `onedoc_write.mjs`, the same encoder as the bulk load): it checks the encoding round-trips losslessly, writes, reads it back, and only then removes that well's old subcollections.
 - `wellsApp/main/requests/{wellId}` — `status` pending | working | done | error, written by `requestWellDetail` and the box
 
-The old `wellsApp/main/olderWells/**` and `meta/olderWells` copy (it carried prices) is denied to browsers and no screen reads it. So are `photoCheck`, `accessLog`, `photoQr`, `faceRef` and `faceRequests`.
+`wellsApp/main/meta` holds only `index` for browsers (prices are not stored there any more: `getWellPrices` reads `inventoryBot/main/products` on the server). The old `wellsApp/main/olderWells/**` copy is denied to browsers and no screen reads it. So are `photoCheck`, `accessLog`, `photoQr`, `faceRef` and `faceRequests`.
 
 ## Callables
 
+- `getWellPrices()` — `requireCheckedMiniApp("wells")` plus the person's `showPricing` (User Access → Wells; permission-denied otherwise). Returns `{ prices: [{ name, unit, price }] }` from `inventoryBot/main/products` (name and price above 0, rounded to cents, sorted): nothing else. `loadPrices()` in `src/wells/data.ts` calls it only when Show pricing is on and returns [] on any error.
 - `requestWellDetail({ wellId })` — `requireCheckedMiniApp("wells")` (mini app plus a valid photo check); checks the well is in the list (via `meta/index.bounds`), then sets `requests/{wellId}` to pending unless a request is already pending/working or finished in the last 10 minutes.
 
 ## Box side (not in this repo)
@@ -83,7 +84,7 @@ The old `wellsApp/main/olderWells/**` and `meta/olderWells` copy (it carried pri
 ## Code
 
 - Frontend: `src/wells/WellsApp.tsx`, `WellsList.tsx`, `WellView.tsx`, `ReportPage.tsx`, `chrome.tsx`, `data.ts`, `onedoc.ts`, `listState.ts`, `wells.css`; Overview and 3D in `src/wells/overview/` (`model.ts` builds legs, sections, casing and steps from the well doc and is tested in `model.test.ts`; `Overview.tsx`, `charts.tsx`, `MapTile.tsx`, `Well3D.tsx`, `Well3DPage.tsx`, `useOverview.ts`, `overview.css`); AER tab in `src/wells/aer/` (`model.ts` + `model.test.ts`, `AerTab.tsx`, `aer.css`); Reports tab and report page parts in `src/wells/reports/` (`model.ts` + `model.test.ts`, `ReportsTab.tsx`, `icons.tsx`, `charts.tsx`, `Report3D.tsx` (lazy three.js tanks, casing and drill string), `reports.css`).
-- Functions: `functions/wells-functions.js` (`requestWellDetail`), `functions/wells.js` (helpers). `functions/scripts/product-usage.mjs` (Inventory Bot) reads `wellsApp` report history with the Admin SDK.
+- Functions: `functions/wells-functions.js` (`requestWellDetail`, `getWellPrices`), `functions/wells.js` (helpers). `functions/scripts/product-usage.mjs` (Inventory Bot) reads `wellsApp` report history with the Admin SDK.
 
 ## Connections
 

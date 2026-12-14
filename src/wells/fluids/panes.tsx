@@ -27,16 +27,16 @@ export function ProductsPane({ id, version }: { id: string; version: string }) {
   const data = useTabsData(id, version);
   return data ? <ProductsTab data={data} /> : <SkelCard label="Loading products…" cards={2} lines={4} />;
 }
-/** Current list prices for the Cost & pricing section; [] (and its "no pricing data yet" note) when the box has not copied them. */
-function usePrices(): Price[] | null {
+/** Current list prices for the Cost & pricing section, fetched only when this person's Show pricing switch is on; [] when there are none. */
+function usePrices(enabled: boolean): Price[] | null {
   const [list, setList] = useState<Price[] | null>(null);
-  useEffect(() => { let active = true; loadPrices().then((l) => { if (active) setList(l); }).catch(() => { if (active) setList([]); }); return () => { active = false; }; }, []);
+  useEffect(() => { if (!enabled) return; let active = true; loadPrices().then((l) => { if (active) setList(l); }).catch(() => { if (active) setList([]); }); return () => { active = false; }; }, [enabled]);
   return list;
 }
 export function InventoryPane({ id, version }: { id: string; version: string }) {
   const data = useTabsData(id, version);
-  const prices = usePrices();
   const { showPricing } = useAuth();
+  const prices = usePrices(showPricing);
   return data ? <InventoryTab data={data} prices={prices} showPricing={showPricing} /> : <SkelCard label="Loading inventory…" cards={2} lines={5} />;
 }
 
