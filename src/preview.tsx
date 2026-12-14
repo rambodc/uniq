@@ -46,7 +46,9 @@ const users: UserRecord[] = [
   { uid: "you", firstName: "Rambod", lastName: "Admin", photo: null, email: "rambodr@uniquem.ca", type: "super_admin", miniApps: [], disabled: false, createdAt: null, updatedAt: null, createdBy: "wipe-script", invite: null, lastSignInAt: "2026-11-02T18:00:00.000Z", you: true },
   { uid: "ann", firstName: "Ann", lastName: "Nguyen", photo: null, email: "ann@uniqenergy.com", type: "staff", miniApps: ["contact", "wells"], wellsPricing: pricingOn, disabled: false, createdAt: null, updatedAt: null, createdBy: "rambodr@uniquem.ca", invite: { status: "delivered", at: "2026-11-01T12:00:00.000Z", by: "rambodr@uniquem.ca", error: null, checkedAt: null }, lastSignInAt: null, you: false },
 ];
-Object.assign(globalThis, { __UNIQ_PREVIEW__: true, __UNIQ_PREVIEW_AUTH__: authState, __UNIQ_PREVIEW_DATA__: { inquiries, users, inventory: inventoryPreview } });
+/** Optional Wells fixture (real wells for local screenshots). Not in the repo: the screenshot script answers /__wells-preview.json. */
+const wells = await fetch("/__wells-preview.json").then((r) => (r.ok && /json/.test(r.headers.get("content-type") || "") ? r.json() : null)).catch(() => null);
+Object.assign(globalThis, { __UNIQ_PREVIEW__: true, __UNIQ_PREVIEW_AUTH__: authState, __UNIQ_PREVIEW_DATA__: { inquiries, users, inventory: inventoryPreview, wells } });
 
 createRoot(document.getElementById("root")!).render(<StrictMode><HashRouter><AuthProvider><ThemeProvider><Routes>
   <Route path="/" element={<Dashboard />} />

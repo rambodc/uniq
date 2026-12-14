@@ -37,7 +37,7 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   const asked = useRef("");
   const [aer, setAer] = useState<{ id: string; doc: WellAer | null } | null>(null);
   const [askError, setAskError] = useState("");
-  const { user } = useAuth();
+  const { user, showPricing } = useAuth();
   const uid = user?.uid;
   // Opening a well (from the map, a link or the address bar) puts it at the top of Recently viewed.
   useEffect(() => { touchRecent(uid, id, true); }, [uid, id]);
@@ -71,10 +71,12 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   const model = useOverview(id, well, version);
   const refresh = () => { setAskError(""); requestWellDetail(id).catch((error) => setAskError(messageOf(error, "The well could not be refreshed."))); };
   const aerState = { loaded: aer?.id === id, doc: aer?.id === id ? aer.doc : null };
-  const ctx: SectionCtx = { id, row, rows: rows || [], well, model, version, request, busy, refresh, aer: aerState };
+  const ctx: SectionCtx = { id, row, rows: rows || [], well, model, version, request, busy, refresh, aer: aerState, showPricing };
   // Tabs that do not exist for this well (AER without AER data) are not listed.
   const sections = SECTIONS.filter((section) => !section.exists || section.exists(ctx));
-  const { section, sub } = here;
+  const { section } = here;
+  const subs = section.subs ? section.subs.filter((s) => !s.exists || s.exists(ctx)) : null;
+  const sub = subs ? (here.sub && subs.includes(here.sub) ? here.sub : subs[0]) : null;
   const pageUrl = (path: string) => keepFrom(`/wells/${encodeURIComponent(id)}/${path}`);
   const go = panel ? panel.onTab : undefined;
   // In the panel, "Open 3D view" shows the 3D page right there (its Back returns to this well) instead of leaving the map.
@@ -94,13 +96,14 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   const head = <header className="wt-head">
     <AppIcon icon={WellsIcon} />
     <div className="wt-id"><h1>{name}</h1>{place && <p className="wt-loc"><MapPin size={14} aria-hidden="true" />{place}</p>}</div>
+    {typeof well?.operatorLogo === "string" && /^https:\/\//.test(well.operatorLogo) && <img className="wt-oplogo" src={well.operatorLogo} alt={`${row?.operator || String(well.operator_name || "Operator")} logo`} loading="lazy" />}
     {row && <span className="wt-status" style={{ "--c": STATUS_COLORS[sk] } as React.CSSProperties}><pill.Icon size={15} aria-hidden="true" />{pill.label}</span>}
   </header>;
   return frame(name, row?.status, head, <>
     {askError && <p className="portal-empty" role="alert">{askError}</p>}
     {request?.status === "error" && <p className="portal-empty" role="alert">The last refresh failed: {request.error || "unknown error"}. Try again in a minute.</p>}
     <SectionNav label="Well sections" id={id} panel={go} to={pageUrl} items={sections.map((item) => ({ path: item.key, label: item.label, on: item === section }))} />
-    {section.subs && <SectionNav sub label={`${section.label} sections`} id={id} panel={go} to={pageUrl} items={section.subs.map((item) => ({ path: `${section.key}/${item.key}`, label: item.label, on: item === sub, count: item.count?.(ctx) }))} />}
+    {section.subs && <SectionNav sub label={`${section.label} sections`} id={id} panel={go} to={pageUrl} items={(subs || []).map((item) => ({ path: `${section.key}/${item.key}`, label: item.label, on: item === sub, count: item.count?.(ctx) }))} />}
     {section.needsDetail && !well ? <DetailWaiting well={well} request={request} /> : (sub ? sub.render(ctx) : section.render?.(ctx))}
   </>);
 }

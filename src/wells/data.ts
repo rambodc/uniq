@@ -1,5 +1,6 @@
 import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, onSnapshot, type DocumentData } from "firebase/firestore";
-import { getWellPrices } from "../core/api";
+import { getWellPrices, getWellPricing, type WellPricing } from "../core/api";
+import { previewWells } from "../auth/preview";
 import { db } from "../core/firebase";
 import { expandWell, isOneDoc, type Expanded } from "./onedoc";
 
@@ -63,6 +64,8 @@ let indexLoad: Promise<{ meta: IndexMeta | null; rows: WellRow[] }> | null = nul
 export function loadIndex(): Promise<{ meta: IndexMeta | null; rows: WellRow[] }> {
   if (!indexLoad) {
     indexLoad = (async () => {
+      const pv = previewWells();
+      if (pv) return { meta: pv.meta as IndexMeta, rows: pv.rows as WellRow[] };
       const metaSnap = await retried(() => withTimeout(getDocFromServer(doc(root(), "meta", "index")), 15_000));
       const meta = metaSnap.exists() ? (metaSnap.data() as IndexMeta) : null;
       if (!meta) return { meta: null, rows: [] };
@@ -86,6 +89,14 @@ type Loaded = { root: DocumentData | null; packed: Expanded | null };
 const wellLoads = new Map<string, Promise<Loaded>>();
 function fetchWell(id: string): Promise<Loaded> {
   const promise = (async (): Promise<Loaded> => {
+    const pv = previewWells();
+    if (pv) {
+      const w = pv.wells[id];
+      if (!w) return { root: null, packed: null };
+      if (!isOneDoc(w.main)) return { root: { id, ...w.main }, packed: null };
+      const packed = expandWell(w.main, w.parts || []);
+      return { root: { id, ...packed.root }, packed };
+    }
     const snap = await getDoc(doc(root(), "wells", id));
     if (!snap.exists()) return { root: null, packed: null };
     const data = snap.data();
@@ -106,6 +117,8 @@ export async function loadWell(id: string): Promise<DocumentData | null> {
 }
 /** The well's AER/Petrinex doc (wellsApp/main/wells/{id}/aer/data), written monthly by the box; null when the well has none. */
 export async function loadWellAer(wellId: string): Promise<DocumentData | null> {
+  const pv = previewWells();
+  if (pv) return pv.wells[wellId]?.aer ?? null;
   const snap = await getDoc(doc(root(), "wells", wellId, "aer", "data"));
   return snap.exists() ? snap.data() : null;
 }
@@ -133,7 +146,19 @@ export async function loadInventories(wellId: string): Promise<Record<string, Do
 export async function loadPrices(): Promise<{ name: string; unit: string; price: number }[]> {
   try { return (await getWellPrices()).prices; } catch { return []; }
 }
+/** This well's own prices (its mud man price list, per-report costs, service charges, Cost Summary PDFs) through the getWellPricing
+ *  callable, Show pricing users only. null when the well has no pricing copy yet or on any error: the page then shows no prices
+ *  (it never falls back to the shared Inventory Bot list, which can differ from the well's own price list). */
+const pricingLoads = new Map<string, Promise<WellPricing | null>>();
+export function loadWellPricing(wellId: string): Promise<WellPricing | null> {
+  const pv = previewWells();
+  if (pv) return Promise.resolve((pv.pricing?.[wellId] as WellPricing | undefined) ?? null);
+  let p = pricingLoads.get(wellId);
+  if (!p) { p = getWellPricing(wellId).then((r) => r.pricing).catch(() => null); pricingLoads.set(wellId, p); p.then((v) => { if (!v) pricingLoads.delete(wellId); }); }
+  return p;
+}
 export function watchRequest(wellId: string, onChange: (request: DetailRequest | null) => void) {
+  if (previewWells()) { onChange(null); return () => {}; }
   return onSnapshot(doc(root(), "requests", wellId), (snap) => onChange(snap.exists() ? (snap.data() as DetailRequest) : null), () => onChange(null));
 }
 

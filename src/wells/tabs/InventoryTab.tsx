@@ -11,7 +11,7 @@ const KIND: Record<string, { label: string; color: string }> = { received: { lab
 
 /** `showPricing` is the per-user "Show pricing" switch (User Access, Wells). Off: quantities only. On: the real list price sits right next
  *  to each product's quantity, only where the product and pack size match the price list; nothing is estimated or filled in. */
-export default function InventoryTab({ data, prices, showPricing }: { data: TabsData; prices: Price[] | null; showPricing: boolean }) {
+export default function InventoryTab({ data, prices, showPricing, priceList = null, noPricing = false }: { data: TabsData; prices: Price[] | null; showPricing: boolean; priceList?: string | null; noPricing?: boolean }) {
   const { reps, prods, days } = data.model;
   const priced = showPricing && prices?.length ? priceProds(prods, prices) : [];
   const unitPrice = new Map(priced.filter((p) => p.unitPrice != null).map((p) => [p.name + "|" + p.unit, p.unitPrice as number]));
@@ -39,7 +39,7 @@ export default function InventoryTab({ data, prices, showPricing }: { data: Tabs
       <Fact color="#6f8dff" label="Received" value={<>{fmt(recv, 0)} <small className="wt-of">packs</small></>} sub={`${data.tickets.filter((t) => t.kind === "received").length} tickets`} icon={<ArrowDownToLine size={22} />} />
       <Fact color="#1ce7be" label="Used" value={<>{fmt(used, 0)} <small className="wt-of">packs</small></>} sub={`${fmt(perDay, 1)} per active day`} icon={<Flame size={22} />} />
       <Fact color="#fb7185" label="Returned" value={<>{fmt(ret, 0)} <small className="wt-of">packs</small></>} sub={`${data.tickets.filter((t) => t.kind === "returned").length} tickets`} icon={<ArrowUpFromLine size={22} />} />
-      {showPricing && priced.length > 0 && <Fact color="#f5b942" label="Used, at list price" value={money(usedTotal)} sub={`${usedOk.length} of ${usedCount} used products priced`} icon={<Coins size={22} />} />}
+      {showPricing && priced.length > 0 && <Fact color="#f5b942" label="Used, at the well's prices" value={money(usedTotal)} sub={`${usedOk.length} of ${usedCount} used products priced${priceList ? ` · ${priceList.replace(/_/g, " ")}` : ""}`} icon={<Coins size={22} />} />}
       <Fact color="#a78bfa" label="Transfers" value={data.tickets.filter((t) => /transfer/i.test(t.kind)).length} sub="in / out of this well" icon={<ArrowLeftRight size={22} />} />
     </div>
     <Card span="wo-s8" color="#f5b942" title="Stock on hand over time" icon={<TrendingDown size={15} />} hint="Packs after each daily report · amber = delivery">
@@ -64,6 +64,12 @@ export default function InventoryTab({ data, prices, showPricing }: { data: Tabs
     <Card span="wo-s6" color="#1ce7be" title="Top items consumed" icon={<Flame size={15} />} hint="Packs used · daily pattern">
       <Bars rows={prods.filter((p) => p.used > 0).slice(0, 8).map((p, i) => ({ label: p.name, sub: `${p.unit}${tag(p)}`, value: p.used, color: PALETTE[i % PALETTE.length], icon: <PackTile pack={p.pack} size={28} />, extra: <Mini v={p.perRep} color={PALETTE[i % PALETTE.length]} w={70} /> }))} />
     </Card>
+    {showPricing && priced.length > 0 && <Card span="wo-s12" color="#f5b942" title="Product prices" icon={<Coins size={15} />} hint={`This well's own prices${priceList ? ` · ${priceList.replace(/_/g, " ")} price list` : ""} · ${priced.filter((p) => p.unitPrice != null).length} of ${priced.length} products priced`}>
+      <div className="wx-scroll"><table className="wx-table wt-table"><thead><tr><th>Product</th><th>Pack</th><th className="r">Price each</th><th className="r">Used</th><th className="r">Left</th><th className="r">Used value</th></tr></thead><tbody>
+        {[...priced].sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1) || a.name.localeCompare(b.name)).map((p) => <tr key={p.name + "|" + p.unit}><td><b>{p.name}</b></td><td>{p.unit || "—"}</td><td className="r">{p.unitPrice != null ? money(p.unitPrice, 2) : <small className="wo-hint">no price</small>}</td><td className="r">{fmt(p.used, 0)}</td><td className="r">{fmt(p.left, 0)}</td><td className="r"><b>{p.cost != null ? money(p.cost, 2) : "—"}</b></td></tr>)}
+      </tbody></table></div>
+    </Card>}
+    {noPricing && <p className="wx-note wo-s12">No prices have been copied for this well yet, so quantities only are shown.</p>}
     <Card span="wo-s12" color="#6f8dff" title="Tickets" icon={<TicketIcon size={15} />} hint={`${data.tickets.length} received, returned and transfer tickets`}>
       <div className="wx-scroll"><table className="wx-table wt-table"><thead><tr><th>Date</th><th>Ticket</th><th>Kind</th><th>Report</th><th className="r">Lines</th><th className="r">Packs</th><th>Biggest lines</th></tr></thead><tbody>
         {data.tickets.map((t, i) => { const k = KIND[t.kind] || { label: t.kind, color: "#94a3b8" }; return <tr key={i}><td>{dayLabel(t.date)}</td><td className="wt-mono">{t.ticket.length > 34 ? `${t.ticket.slice(0, 31)}…` : t.ticket}</td><td><span className="rp-secchip" style={{ "--c": k.color } as React.CSSProperties}><i />{k.label}</span></td><td>#{t.reportNumber}</td><td className="r">{t.products.length}</td><td className="r"><b>{fmt(t.products.reduce((a, p) => a + p.qty, 0), 0)}</b></td><td>{[...t.products].sort((a, b) => b.qty - a.qty).slice(0, 3).map((p) => `${p.name} ${fmt(p.qty, 0)}`).join(" · ")}</td></tr>; })}
