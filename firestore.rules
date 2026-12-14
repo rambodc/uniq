@@ -118,6 +118,11 @@ service cloud.firestore {
       allow read: if canReadInventoryBot();
       allow write: if false;
     }
+    // Inventory Bot v2: the site reads only the two published inventory lists. Tickets, stock, pulls and runs go through callables.
+    match /inventoryBot/v2/views/{viewId} {
+      allow read: if canReadInventoryBot() && viewId in ["xpressInventory", "mimInventory"];
+      allow write: if false;
+    }
 
     // Builder conversations. Super admins may read them. The browser cannot write them; Cloud Functions use the Admin SDK.
     function isSuperAdmin() {
