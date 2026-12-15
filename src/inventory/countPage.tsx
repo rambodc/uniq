@@ -1,11 +1,12 @@
 import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronRight, Info } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Info } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
 import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
 import { rememberScroll, useDetailLink, useRestoreScroll } from "./navState";
 import { loadInventoryCount, loadLowStock, type CountData, type CountRow } from "./usageData";
 import { RowThumb } from "./Thumb";
+import { SplitBar, SplitLegend, SplitPanel, TotalCell } from "./stockSplit";
 import { warehouseLabel } from "./warehouseNames";
 import { compareProductName } from "./productOrder";
 import { searchRows } from "./smartSearch";
@@ -37,8 +38,8 @@ function CountTable({ rows, sort, onSort, open, toggle }: { rows: CountRow[]; so
       <tbody>{rows.map((r) => { const isOpen = open === r.key; return <Fragment key={r.key}>
         <tr className={"ib-rowbtn ic-row" + (isOpen ? " is-open" : "")}>
           <td className="ib-pn"><button type="button" className="pu-name ic-name" aria-expanded={isOpen} onClick={() => toggle(r.key)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<RowThumb name={r.name} pack={r.pack} /><span className="pu-title">{r.name} <span className="ix-pack">{r.pack}</span></span></button></td>
-          <td className={"n " + neg(r.xpress)}>{qty(r.xpress)}</td><td className={"n " + neg(r.mim)}>{qty(r.mim)}</td><td className={"n " + neg(r.rigs)}>{qty(r.rigs)}</td>
-          <td className="n"><span className="ib-tot"><b className={neg(r.total)}>{qty(r.total)}</b></span></td>
+          <td className={"n " + neg(r.xpress)}>{qty(r.xpress)}</td><td className={"n " + neg(r.mim)}>{qty(r.mim)}{r.mimNegative && <span className="ic-negflag" title="MIM shows a negative quantity"><AlertTriangle size={14} aria-label="MIM shows a negative quantity" /></span>}</td><td className={"n " + neg(r.rigs)}>{qty(r.rigs)}</td>
+          <td className="n"><TotalCell s={r} /></td>
         </tr>
         {isOpen && <tr className="ib-expand"><td colSpan={5}><Detail r={r} /></td></tr>}
       </Fragment>; })}</tbody>
@@ -46,7 +47,7 @@ function CountTable({ rows, sort, onSort, open, toggle }: { rows: CountRow[]; so
     <div className="ib-cards">{rows.map((r) => { const isOpen = open === r.key; return <article className={"ib-pcard" + (isOpen ? " is-open" : "")} key={r.key}>
       <button type="button" className="ib-pcard-h ic-cardh" aria-expanded={isOpen} onClick={() => toggle(r.key)}><RowThumb name={r.name} pack={r.pack} /><div className="ib-ptext"><h3>{r.name} <span className="ix-pack">{r.pack}</span></h3></div>{isOpen ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</button>
       <dl><div><dt>Xpress</dt><dd className={neg(r.xpress)}>{qty(r.xpress)}</dd></div><div><dt>MIM</dt><dd className={neg(r.mim)}>{qty(r.mim)}</dd></div><div><dt>On Rigs</dt><dd className={neg(r.rigs)}>{qty(r.rigs)}</dd></div></dl>
-      <div className="ic-cardtot"><span>Total</span><b className={neg(r.total)}>{qty(r.total)}</b></div>
+      <div className="ic-cardtot"><span>Total</span><b className={neg(r.total)}>{qty(r.total)}</b></div><SplitBar s={r} />
       {isOpen && <Detail r={r} />}
     </article>; })}</div>
     {!rows.length && <p className="ib-empty">No products match.</p>}
@@ -54,7 +55,8 @@ function CountTable({ rows, sort, onSort, open, toggle }: { rows: CountRow[]; so
 }
 function Detail({ r }: { r: CountRow }) {
   const dl = useDetailLink();
-  return <div className="ic-detail">
+  return <><SplitPanel s={r} title="On hand · same total as Product Usage" mimNegative={r.mimNegative} note={r.mergedFrom?.length ? "Counted together: " + r.mergedFrom.join(", ") + "." : undefined} />
+  <div className="ic-detail">
     <div><h4>Xpress warehouses · {qty(r.xpress)}</h4>
       {r.byWarehouse.map((h) => { const v = h.signedInStock ?? h.units; return <div key={h.code} className="ix-li"><span>{warehouseLabel(h.code)}</span><b className={v < 0 ? "ix-neg" : ""}>{qty(v)}</b></div>; })}
       {!r.byWarehouse.length && <div className="ix-li"><span className="m">None in stock</span><span className="m">0</span></div>}</div>
@@ -65,7 +67,7 @@ function Detail({ r }: { r: CountRow }) {
       {r.byWell.map((w) => <div key={w.id} className="ix-li"><span className="wl">{w.name} {w.rig && <span className="m">· rig {w.rig}</span>}</span><b>{qty(w.units)}</b></div>)}
       {!r.byWell.length && <div className="ix-li"><span className="m">None at active wells</span><span className="m">0</span></div>}
       {r.wellCount > r.byWell.length && <Link className="ib-link" to="/inventory-bot/rigs" state={dl.state} onClick={dl.onClick}>See all rigs<ChevronRight size={14} aria-hidden="true" /></Link>}</div>
-  </div>;
+  </div></>;
 }
 
 function ByProduct({ data }: { data: CountData }) {
@@ -89,14 +91,14 @@ function ByProduct({ data }: { data: CountData }) {
   const x = sum((r) => r.xpress), m = sum((r) => r.mim), g = sum((r) => r.rigs);
   const cnt = (f: (r: CountRow) => boolean) => units.filter(f).length;
   return <>
-    <p className="ib-pull">Full UniqEnergy inventory per product: Xpress + MIM + On Rigs. Count as of <b>{day(data.stockDate)}</b>. Units = packs (sacks, pails, drums, totes).</p>
+    <p className="ib-pull">Full UniqEnergy inventory per product: Xpress + MIM + On Rigs. Xpress <b>{day(data.places?.xpress || data.stockDate)}</b> · MIM <b>{day(data.places?.mim || data.stockDate)}</b> · rigs <b>{day(data.places?.rigs || data.stockDate)}</b>. Units = packs (sacks, pails, drums, totes).</p>
     <div className="ib-statrow ic-stats">
       <div className="ib-stat"><span>Xpress</span><b className={neg(x)}>{qty(x)}</b><small>{cnt((r) => r.xpress !== 0)} products · {data.summary.warehouseCount} warehouses</small></div>
       <div className="ib-stat"><span>MIM</span><b className={neg(m)}>{qty(m)}</b><small>{cnt((r) => r.mim !== 0)} products · PR Premium</small></div>
       <div className="ib-stat"><span>On Rigs</span><b className={neg(g)}>{qty(g)}</b><small>{cnt((r) => r.rigs !== 0)} products · {data.summary.rigGroups} rigs</small></div>
-      <div className="ib-stat ic-total"><span>Total inventory</span><b className={neg(x + m + g)}>{qty(x + m + g)}</b><small>Xpress + MIM + On Rigs · {units.length} products</small></div>
+      <div className="ib-stat ic-total"><span>Total inventory</span><b className={neg(x + m + g)}>{qty(x + m + g)}</b><small>Xpress + MIM + On Rigs · {units.length} products</small><SplitBar s={{ xpress: x, mim: m, rigs: g, total: x + m + g }} /></div>
     </div>
-    <p className="ix-note"><Info size={15} aria-hidden="true" /><span>Each product is counted per pack size. 40 kg Barite and 25 kg Barite stay separate. 18 L pails count as 19 L. Counted on a rig = delivered from Xpress + transfers in − returns − moved out. Usage is not subtracted. Click a product to see where it is.</span></p>
+    <p className="ix-note"><Info size={15} aria-hidden="true" /><span>Each product is counted per pack size: 40 kg and 25 kg Barite stay separate. Names that differ only in wording (19 L, 19 Liters, 19LTR, case, punctuation) are one product, and packs within 6 % are one pack (22.7 kg = 22.68 kg, 18 L = 19 L). Pallets, empty pails and other packaging are listed below and are not in any total. On a rig = delivered from Xpress + transfers in − returns − moved out; usage is not subtracted. Click a product to see where it is.</span><SplitLegend /></p>
     <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v || null })} placeholder="Search product" /></div>
     <div className="ib-chips" role="group" aria-label="Filter products">
       {([["all", "All", units.length], ["xpress", "In Xpress", cnt((r) => r.xpress !== 0)], ["mim", "In MIM", cnt((r) => r.mim !== 0)], ["rigs", "On rigs", cnt((r) => r.rigs !== 0)], ["multi", "In more than one place", cnt((r) => [r.xpress, r.mim, r.rigs].filter((v) => v !== 0).length > 1)]] as const).map(([id, label, n]) => <button key={id} type="button" className={"ib-chip" + (chip === id ? " on" : "")} aria-pressed={chip === id} onClick={() => set({ chip: id === "all" ? null : id })}>{label}<b>{n}</b></button>)}
@@ -106,6 +108,9 @@ function ByProduct({ data }: { data: CountData }) {
     <CountTable rows={rows} sort={sort} onSort={onSort} open={open} toggle={toggle} />
     {litreRows.length > 0 && <section className="ix-litre"><h2>Litre products (not in unit total)</h2><p>Pack 1 L stays on its own lines. These litres are not added to the totals above.</p>
       <CountTable rows={litreRows} sort={sort} onSort={onSort} open={open} toggle={toggle} /></section>}
+    {(data.packaging || []).length > 0 && <section className="ix-litre"><h2>Packaging (not in any total)</h2><p>Pallets, empty pails, drums and totes, and fee lines. Listed so nothing is hidden; they are not products.</p>
+      <div className="ib-card ib-tablecard"><table className="ib-table ib-inv ic-table"><thead><tr><th>Item</th><th className="n">Xpress</th><th className="n">MIM</th><th className="n">On Rigs</th><th className="n">Count</th></tr></thead>
+        <tbody>{(data.packaging || []).map((p) => <tr key={p.key}><td>{p.name} <span className="ix-pack">{p.pack}</span></td><td className="n">{qty(p.xpress)}</td><td className="n">{qty(p.mim)}</td><td className="n">{qty(p.rigs)}</td><td className="n"><b>{qty(p.total)}</b></td></tr>)}</tbody></table></div></section>}
   </>;
 }
 

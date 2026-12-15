@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { loadProductCatalog } from "./usageData";
+import { loadProductCatalog, loadProductImages } from "./usageData";
 import { pickPallet, type Pick } from "./packaging";
 
 export type Product = import("./usageData").CatProduct;
@@ -8,17 +8,27 @@ export type Recent = import("./usageData").ProductCatalog["recent"];
 export const nameKey = (s: string) => (s || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9]+/g, "");
 const fullKey = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 
-export type Catalog = { ready: boolean; products: Product[]; recent: Recent; byId: Map<string, Product>; byName: Map<string, Product> };
-const empty: Catalog = { ready: false, products: [], recent: {}, byId: new Map(), byName: new Map() };
+/** Same rule as the box (lib/invXpress.js looseName): drop case, spaces, punctuation, sizes ("19 L", "19 Liters", "19LTR") and package words. */
+const LOOSE_SIZE = /\b\d+(?:\.\d+)?\s*(?:kg|kgs|g|lb|lbs|l|lt|ltr|litre|liter|litres|liters|ml|m3)\b|\b\d+(?:\.\d+)?\s*l(?=pails?\b)/g;
+const LOOSE_NOISE = /\b(?:pails?|drums?|totes?|bags?|sacks?|jugs?|buckets?)\b/g;
+export const looseName = (raw: string) => (raw || "").toLowerCase().replace(/\(([^)]*)\)/g, (_m, inner: string) => (/[a-z]{3,}/.test(inner.replace(LOOSE_SIZE, " ").replace(LOOSE_NOISE, " ")) ? " " + inner + " " : " ")).replace(LOOSE_SIZE, " ").replace(LOOSE_NOISE, " ").replace(/[^a-z0-9]+/g, "");
+const PACKAGING = /\bempty\s+(drums?|totes?|pails?|bags?)\b|\bpallets?\b|\bmsds\b|\bsds\s+books?\b/i;
+
+export type Catalog = { ready: boolean; products: Product[]; recent: Recent; byId: Map<string, Product>; byName: Map<string, Product>; byLoose: Map<string, Product | null>; images: Map<string, string> };
+const empty: Catalog = { ready: false, products: [], recent: {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map() };
 let cache: Catalog | null = null;
 let pending: Promise<Catalog> | null = null;
 export function loadCatalog(): Promise<Catalog> {
   if (cache) return Promise.resolve(cache);
-  return (pending ||= loadProductCatalog().then((res) => {
-    const c: Catalog = { ready: true, products: res?.data.products || [], recent: res?.data.recent || {}, byId: new Map(), byName: new Map() };
+  return (pending ||= Promise.all([loadProductCatalog(), loadProductImages().catch(() => ({}))]).then(([res, images]) => {
+    const c: Catalog = { ready: true, products: res?.data.products || [], recent: res?.data.recent || {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map(Object.entries(images)) };
     for (const p of c.products) {
       c.byId.set(p.id, p);
-      for (const n of [p.name, ...(p.xpressNames || []), ...(p.mimNames || []), ...(p.appNames || [])]) { c.byName.set(fullKey(n), p); }
+      for (const n of [p.name, ...(p.xpressNames || []), ...(p.mimNames || []), ...(p.appNames || [])]) {
+        c.byName.set(fullKey(n), p);
+        const lk = looseName(n); if (lk.length < 4 || PACKAGING.test(n)) continue;
+        const had = c.byLoose.get(lk); if (had === undefined) c.byLoose.set(lk, p); else if (had && had.id !== p.id) c.byLoose.set(lk, null);
+      }
     }
     return (cache = c);
   }).catch(() => { pending = null; return { ...empty, ready: true }; }));
@@ -29,10 +39,13 @@ export function useCatalog(): Catalog {
   return c;
 }
 /** The product a stock row belongs to, by any of its names. */
-export const productFor = (c: Catalog, name: string): Product | undefined => c.byName.get(fullKey(name));
+export const productFor = (c: Catalog, name: string): Product | undefined => c.byName.get(fullKey(name)) || (PACKAGING.test(name) ? undefined : c.byLoose.get(looseName(name)) || undefined);
+/** The picture key of a product: the merged product's key from the box (views/productImages), else its product id, else its loose name.
+ *  So Xpress, MIM, rigs, Usage, Count and the product page all show the same picture for the same product. */
+export const imageKeyFor = (c: Catalog, name: string) => c.images.get(fullKey(name)) || productFor(c, name)?.id || looseName(name) || nameKey(name) || name;
 /** Address of a product page: the product id when we know it, else the cleaned name. */
 export const productKey = (c: Catalog, name: string) => productFor(c, name)?.id || "n-" + (nameKey(name) || fullKey(name));
 export const productHref = (c: Catalog, name: string) => "/inventory-bot/product/" + encodeURIComponent(productKey(c, name));
 /** The pallet picture for one stock row. */
-export const palletFor = (c: Catalog, name: string, unit: string): Pick => { const p = productFor(c, name); return pickPallet(p?.id || nameKey(name) || name, name, (unit || "").trim() ? unit : p?.unit || ""); };
+export const palletFor = (c: Catalog, name: string, unit: string): Pick => { const p = productFor(c, name); return pickPallet(imageKeyFor(c, name), name, (unit || "").trim() ? unit : p?.unit || ""); };
 

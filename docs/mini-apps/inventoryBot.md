@@ -1,4 +1,6 @@
-# Inventory Bot (`inventoryBot`)
+# Inventory (`inventoryBot`)
+
+Shown to people as **Inventory** since Dec 15, 2026 (was "Inventory Bot"). The id, route and Firestore paths keep the name inventoryBot.
 
 Assigned staff and super admins. Routes under `/inventory-bot`. Do not change stored Inventory Bot documents from a pull request. Collectors and the count scripts write them. Field-level shapes for the published counts and the collector inputs are in [docs/inventory-bot.md](../inventory-bot.md).
 
@@ -60,3 +62,13 @@ Other paths the functions and scripts use (closed to the browser):
 ## Connections
 
 Wells (`wellsApp`) is the completed-well copy the Product Usage script reads. The rig board uses `appWells`, not `wellsApp`. User Access grants `inventoryBot`. Grok sorting and AER (including AER voice) share the xAI secret; AER never reads Inventory Bot data.
+
+
+## One on-hand total (Dec 15, 2026)
+
+- The box count script builds one stock row per product and pack: Xpress + MIM + active rigs = total. Product Usage, Inventory Count, the product page and Low stock ("All places") all read the same rows from `inventoryBot/v2/views/inventoryCount`, with the date of each place in `places` (year shown).
+- Names that differ only in wording (19 L / 19 Liters / 19LTR, case, spacing, punctuation) are one product, and packs of the same product within 6 % are one pack (22.7 kg = 22.68 kg). When unsure, rows stay separate; no quantity is dropped (the script checks totals before publishing).
+- Pallets, empty pails/drums/totes and fees are listed under Packaging and are not in any total. Negative MIM quantities are shown as MIM reports them, with a warning.
+- One picture per product: `views/productImages` maps every name a product goes by to its image key.
+- Bars: blue = Xpress, amber = MIM, green = rigs.
+- Run notes (`views/runNotes`, written by `run_note.mjs` on the box) show the latest collection result under the page title, closed by default.
