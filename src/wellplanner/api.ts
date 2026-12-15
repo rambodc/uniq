@@ -56,6 +56,12 @@ export const startDraft = (licence: string, templateId: string) => call<Program>
 export const act = (licence: string, action: string, data: Record<string, unknown> = {}) => call<Program>("wpProgramAct", { ...data, licence, action });
 export const grok = (licence: string, action: "proposeMud" | "preparePage" | "chat", data: Record<string, unknown> = {}) => call<{ program: Program }>("wpGrok", { ...data, licence, action }, 290_000).then((r) => r.program);
 
+export const markReady = (licence: string) => call<Program>("wpMarkReady", { licence });
+export const makeChanges = (licence: string) => call<Program>("wpMakeChanges", { licence });
+export const exportPdf = (licence: string) => call<{ url: string; rev: number }>("wpExportPdf", { licence }, 170_000);
+export type HistoryData = { status: Status; rev: number; revisions: { rev: number; at: string; by: string; pdf: string | null }[]; changeLog: LogEntry[] };
+export const loadHistory = (licence: string) => call<HistoryData>("wpHistory", { licence });
+export const restoreRev = (licence: string, rev: number) => call<Program>("wpRestore", { licence, rev });
 export function errorText(error: unknown, fallback = "Something went wrong. Try again.") {
   const code = String((error as { code?: string })?.code ?? "");
   const message = error instanceof Error ? error.message.replace(/\s*\[\d{3}\]$/, "") : "";

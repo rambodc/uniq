@@ -240,7 +240,7 @@ async function askGrok(apiKey, system, user, timeoutMs = 150_000) {
 const WRITING_RULES = [
   "You help UniqEnergy drilling fluid staff write a customer-facing drilling fluid (mud) program, page by page, for a newly licensed Alberta well.",
   "Everything you put in a value is printed in the customer document. In values: write as UniqEnergy, in plain professional English, metric units (m, mm, kg/m³, m³).",
-  "In values never mention AI, Grok, an assistant, databases, AER, AGS, BigQuery, 'data', 'records' or where any information came from. Do not add source lines.",
+  "In values never mention AI, Grok, an assistant, databases, BigQuery, AGS, 'AER data', 'records' or where any information came from. Do not add source lines. Citing a regulation (for example AER Directive 050) is fine.",
   "Call UniqEnergy's own offset wells 'UniqEnergy wells' (never 'Uniq Wells'). Do not name other operators' wells unless they are in the nearby list.",
   "Planned depths and volumes are estimates: prefix estimated numbers with ≈ in text. Keep paragraphs short (2–4 sentences). Do not invent prices.",
   "Do not invent a warehouse or supply point that you were not given; leave unknown route values empty.",

@@ -5,7 +5,7 @@ import PageShell from "../auth/Shell";
 import { BrandLoader } from "../core/loaders";
 import { FIELDS, TEMPLATE_1, columnLabel, productKey } from "../../functions/wellplanner.js";
 import { renderProgram } from "../../functions/wellplanner-report.js";
-import { act, errorText, grok, loadProgram, type MudSystem, type Program, type ProgramData, type Proposal } from "./api";
+import { act, errorText, exportPdf, grok, loadProgram, makeChanges, markReady, type MudSystem, type Program, type ProgramData, type Proposal } from "./api";
 import { BASE, DesktopNote, ExampleBadge, Head, InlineConfirm, StatusChip, fmtDate, money, qty, useBack, useIsDesktop } from "./ui";
 
 type Field = { id: string; label: string; kind: "text" | "textarea" | "list" | "rows" | "object"; columns?: string[]; keys?: string[]; page: number };
@@ -65,9 +65,10 @@ export default function ProgramPage() {
       {!data && !error && <BrandLoader label="Loading the program…" />}
       {data && program && l && <>
         <Head eyebrow={"Well Planner · Licence " + l.licence} title={l.name} chip={<StatusChip status={program.status} />}
-          actions={<Link className="wp-btn" to={BASE + "/licence/" + l.licence}>Licence</Link>} />
+          actions={<><Link className="wp-btn" to={BASE + "/licence/" + l.licence}>Licence</Link><Link className="wp-btn" to={BASE + "/p/" + l.licence + "/history"}>History</Link></>} />
         <p className="wp-muted">{[l.operator, l.field, l.zone, "Rev " + program.rev, "Updated " + fmtDate(program.updatedAt) + (program.updatedBy ? " by " + program.updatedBy.name : "")].filter(Boolean).join(" · ")}</p>
         {actError && <p className="wp-error">{actError}</p>}
+        <ReadyBar program={program} licence={licence} busy={busy} run={run} desk={desk} />
         {!desk ? <MobileSummary program={program} mud={mud} /> :
           <div className="wp-review">
             <aside className="wp-side">
@@ -228,7 +229,7 @@ function PageReview({ data, n, busy, run, licence, prepare, onNext }: { data: Pr
     {n === 9 && data.showPricing && mud && <ProgramPrices p={p} rows={(p.values.products as Record<string, unknown>[] | undefined) || []} busy={busy} run={run} licence={licence} example={mud.example} />}
     <div className="wp-bar">
       {pend.length > 0 && <span className="wp-muted">Resolve {pend.length} proposal{pend.length > 1 ? "s" : ""} first</span>}
-      {allApproved(p) && isApproved ? <span className="wp-saved">All {PAGES.length} pages approved</span> :
+      {allApproved(p) && isApproved ? (p.status === "draft" ? <button type="button" className="wp-btn is-green" disabled={!!busy} onClick={() => run("ready", () => markReady(licence))}>{busy === "ready" ? "Saving…" : "Mark Ready"}</button> : <span className="wp-saved">Ready</span>) :
         <button type="button" className="wp-btn is-primary" disabled={!!busy || pend.length > 0} onClick={() => run("approve", () => act(licence, "approvePage", { page: n }), onNext)}>{busy === "approve" ? "Saving…" : isApproved ? "Next page" : "Approve and next"}</button>}
     </div>
   </div>;
@@ -333,5 +334,29 @@ function ProgramPrices({ p, rows, busy, run, licence, example }: { p: Program; r
           : confirm === key ? <InlineConfirm question="Go back to the template price?" yes="Yes" busy={!!busy} onYes={() => run("price", () => act(licence, "setPrice", { key, price: null }), () => setConfirm(null))} onNo={() => setConfirm(null)} />
           : <><button type="button" className="wp-btn is-small" onClick={() => setEdit({ key, value: prices[key] != null ? String(prices[key]) : "" })}>Change</button>{over[key] && <> <button type="button" className="wp-btn is-small" onClick={() => setConfirm(key)}>Reset</button></>}</>}</td></tr>; })}</tbody>
     </table></div>
+  </section>;
+}
+
+/** Draft with every page approved: Mark Ready. Ready: Export PDF and Make changes (back to Draft as the next revision). */
+function ReadyBar({ program, licence, busy, run, desk }: { program: Program; licence: string; busy: string; run: Run; desk: boolean }) {
+  const [pdf, setPdf] = useState<string | null>(null), [pdfError, setPdfError] = useState(""), [making, setMaking] = useState(false), [ask, setAsk] = useState(false);
+  if (program.status === "draft") {
+    if (!allApproved(program) || program.mudSystem?.state !== "approved") return null;
+    return <section className="wp-card wp-ready-card"><div className="wp-actions"><span className="wp-grow"><b>All {PAGES.length} pages approved.</b> Mark the program Ready to export the PDF.</span>
+      <button type="button" className="wp-btn is-green" disabled={!!busy} onClick={() => run("ready", () => markReady(licence))}>{busy === "ready" ? "Saving…" : "Mark Ready"}</button></div></section>;
+  }
+  const exp = async () => {
+    setMaking(true); setPdfError("");
+    try { const r = await exportPdf(licence); setPdf(r.url); window.open(r.url, "_blank", "noopener"); } catch (e) { setPdfError(errorText(e)); } finally { setMaking(false); }
+  };
+  return <section className="wp-card wp-ready-card is-ready">
+    <div className="wp-actions"><span className="wp-grow"><b>Ready · Rev {program.rev}</b>{program.readyAt ? " · " + fmtDate(program.readyAt) + (program.readyBy ? " by " + program.readyBy.name : "") : ""}</span>
+      <button type="button" className="wp-btn is-primary" disabled={making} onClick={exp}>{making ? "Making the PDF…" : "Export PDF"}</button>
+      {desk && !ask && <button type="button" className="wp-btn" disabled={!!busy} onClick={() => setAsk(true)}>Make changes</button>}
+    </div>
+    {making && <BrandLoader label="Making the PDF…" />}
+    {pdf && !making && <p className="wp-muted">PDF ready: <a href={pdf} target="_blank" rel="noopener noreferrer">open Rev {program.rev} PDF</a></p>}
+    {pdfError && <p className="wp-error">{pdfError}</p>}
+    {ask && <InlineConfirm question={"This goes back to Draft as Rev " + (program.rev + 1) + ". Rev " + program.rev + " stays in History."} yes="Make changes" busy={busy === "changes"} onYes={() => run("changes", () => makeChanges(licence), () => setAsk(false))} onNo={() => setAsk(false)} />}
   </section>;
 }
