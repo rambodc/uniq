@@ -3,10 +3,9 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import PageShell from "../auth/Shell";
 import { useAuth } from "../auth/AuthContext";
-import { BrandLoader } from "../core/loaders";
 import { MUD_TYPES, mudTotals, productQty } from "../../functions/wellplanner.js";
 import { applyPriceChange, deleteMudSystem, errorText, loadMudSystem, saveMudSystem, type MudProduct, type MudSystem } from "./api";
-import { BASE, DesktopNote, ExampleBadge, Head, InlineConfirm, money, qty, useBack, useIsDesktop } from "./ui";
+import { BASE, DesktopNote, ExampleBadge, Head, InlineConfirm, money, qty, useBack, useIsDesktop, WpLoader } from "./ui";
 
 type Draft = Omit<MudSystem, "id">;
 const blank: Draft = { name: "", type: "Water-based", description: "", example: false, intervals: [{ id: "well", name: "Per well" }], products: [{ name: "", unit: "", use: "", qty: {}, price: null }] };
@@ -14,7 +13,7 @@ const blank: Draft = { name: "", type: "Water-based", description: "", example: 
 export default function MudSystemPage() {
   const { id = "new" } = useParams();
   const isNew = id === "new";
-  const back = useBack(BASE + "/settings");
+  const back = useBack(BASE + "/settings?tab=mud");
   const navigate = useNavigate();
   const desk = useIsDesktop();
   const [ms, setMs] = useState<MudSystem | null>(null);
@@ -62,7 +61,7 @@ export default function MudSystemPage() {
   const num = (s: string) => (s.trim() === "" ? undefined : Number(s));
 
   if (error && !view) return <PageShell title="Mud system" appId="wellPlanner" back onBack={back} hideHead><div className="wp"><p className="wp-error">{error}</p></div></PageShell>;
-  if (!view) return <PageShell title="Mud system" appId="wellPlanner" back onBack={back} hideHead><div className="wp"><BrandLoader label="Loading…" /></div></PageShell>;
+  if (!view) return <PageShell title="Mud system" appId="wellPlanner" back onBack={back} hideHead><div className="wp"><WpLoader block label="Loading…" /></div></PageShell>;
   const editing = !!draft;
   return <PageShell title={view.name || "New mud system template"} appId="wellPlanner" back onBack={back} hideHead>
     <div className="wp">

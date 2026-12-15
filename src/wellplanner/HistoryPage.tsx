@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { FileDown, History } from "lucide-react";
 import PageShell from "../auth/Shell";
-import { BrandLoader } from "../core/loaders";
 import { errorText, loadHistory, restoreRev, type HistoryData } from "./api";
-import { BASE, Head, InlineConfirm, StatusChip, fmtDate, useBack, useScrollMemory } from "./ui";
+import { BASE, Head, InlineConfirm, StatusChip, fmtDate, useBack, useScrollMemory, WpLoader } from "./ui";
 
 const when = (iso: string) => { const d = new Date(iso); return fmtDate(iso) + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
 
@@ -25,7 +24,7 @@ export default function HistoryPage() {
       <Head eyebrow={"Well Planner · Licence " + licence} title="Version history" chip={data ? <StatusChip status={data.status} /> : undefined} />
       {error && <p className="wp-error">{error}</p>}
       {done && <p className="wp-saved">{done}</p>}
-      {!data && !error && <BrandLoader label="Loading…" />}
+      {!data && !error && <WpLoader block label="Loading…" />}
       {data && <>
         <section className="wp-card is-list">
           <h2 className="wp-card-title">Ready revisions</h2>

@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ChevronDown } from "lucide-react";
 import PageShell from "../auth/Shell";
-import { BrandLoader } from "../core/loaders";
 import { TEMPLATE_1 } from "../../functions/wellplanner.js";
 import { errorText, loadTemplates, type TemplateItem } from "./api";
-import { BASE, Head, useBack } from "./ui";
+import { BASE, Head, useBack, WpLoader } from "./ui";
 
 export default function TemplatePage() {
   const { id = "" } = useParams();
@@ -16,7 +15,7 @@ export default function TemplatePage() {
   return <PageShell title={t ? t.name : "Template"} appId="wellPlanner" back onBack={back} hideHead>
     <div className="wp">
       {error && <p className="wp-error">{error}</p>}
-      {!t && !error && <BrandLoader label="Loading…" />}
+      {!t && !error && <WpLoader block label="Loading…" />}
       {t && <>
         <Head eyebrow="Well Planner · Settings · Templates" title={t.name + " · " + t.title} chip={<span className="wp-tag">Version {t.version}</span>} />
         <section className="wp-card is-list">

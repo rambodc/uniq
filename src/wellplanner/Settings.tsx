@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChevronRight, FlaskConical, LayoutTemplate, Plus } from "lucide-react";
 import PageShell from "../auth/Shell";
-import { BrandLoader } from "../core/loaders";
 import { errorText, loadMudSystems, loadSettings, loadTemplates, saveSettings, type MudListItem, type TemplateItem } from "./api";
-import { BASE, DesktopNote, ExampleBadge, Head, money, useIsDesktop, useScrollMemory } from "./ui";
+import { BASE, DesktopNote, ExampleBadge, Head, money, useIsDesktop, useScrollMemory, WpLoader, useBack } from "./ui";
 
 const TABS = [{ id: "mud", label: "Mud System Templates" }, { id: "templates", label: "Templates" }, { id: "review", label: "Review & approvals" }, { id: "map", label: "Map & licences" }] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -13,8 +12,9 @@ let tplMemo: TemplateItem[] | null = null;
 
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
+  const back = useBack(BASE);
   const tab = (TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : "mud") as TabId;
-  return <PageShell title="Settings" appId="wellPlanner" back backTo={BASE} hideHead>
+  return <PageShell title="Settings" appId="wellPlanner" back onBack={back} hideHead>
     <div className="wp">
       <Head eyebrow="Well Planner" title="Settings" />
       <div className="wp-tabs is-scroll" role="tablist">{TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? "is-on" : ""} onClick={() => setParams(t.id === "mud" ? {} : { tab: t.id }, { replace: true })}>{t.label}</button>)}</div>
@@ -33,7 +33,7 @@ function MudTab() {
   useScrollMemory("settings.mud", !!data);
   useEffect(() => { loadMudSystems().then((d) => { mudMemo = d; setData(d); }).catch((e) => setError(errorText(e))); }, []);
   if (error) return <p className="wp-error">{error}</p>;
-  if (!data) return <BrandLoader label="Loading mud systems…" />;
+  if (!data) return <WpLoader block label="Loading mud systems…" />;
   return <>
     <div className="wp-bar">{desk ? <Link className="wp-btn is-primary" to={BASE + "/settings/mud/new"}><Plus size={17} aria-hidden="true" />New mud system template</Link> : <DesktopNote what="edit or build mud systems" />}</div>
     <section className="wp-card is-list">
@@ -53,7 +53,7 @@ function TemplatesTab() {
   const [error, setError] = useState("");
   useEffect(() => { loadTemplates().then((d) => { tplMemo = d.list; setList(d.list); }).catch((e) => setError(errorText(e))); }, []);
   if (error) return <p className="wp-error">{error}</p>;
-  if (!list) return <BrandLoader label="Loading templates…" />;
+  if (!list) return <WpLoader block label="Loading templates…" />;
   return <section className="wp-card is-list">
     {list.map((t) => <Link key={t.id} className="wp-row is-tall" to={BASE + "/settings/templates/" + t.id}>
       <span className="wp-row-icon"><LayoutTemplate size={18} aria-hidden="true" /></span>
@@ -80,7 +80,7 @@ function MapTab() {
     setDays(n); setState("saving");
     try { await saveSettings(n); setState("saved"); } catch (e) { setState(errorText(e)); }
   };
-  if (days == null && !state) return <BrandLoader label="Loading…" />;
+  if (days == null && !state) return <WpLoader block label="Loading…" />;
   return <section className="wp-card wp-facts"><dl>
     <div className="wp-fact"><dt>Licences shown</dt><dd><div className="wp-seg">{[30, 45, 60, 90].map((n) => <button key={n} type="button" className={days === n ? "is-on" : ""} onClick={() => pick(n)}>{n} days</button>)}</div></dd></div>
     <div className="wp-fact"><dt>Map opens</dt><dd>Around UniqEnergy wells</dd></div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { Monitor } from "lucide-react";
 import { AppIcon } from "../auth/AppIcon";
 import { ICONS, miniAppById } from "../auth/miniApps";
@@ -35,14 +35,42 @@ export function DesktopNote({ what = "finish the review" }: { what?: string }) {
 export const money = (n: number | null | undefined, cents = false) => (n == null || !Number.isFinite(n) ? "—" : "$" + n.toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 }));
 export const qty = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: 1 }));
 
-/** Back: one step back in the app's own history when there is one (so filters and scroll come back), else the fallback. */
-export function useBack(fallback: string) {
-  const navigate = useNavigate();
+// The pages visited inside Well Planner (path + query). Tabs and page steps replace their entry, so Back skips them.
+const navStack: string[] = [];
+const HOME_SEARCH = "wp.home.search";
+/** Keeps navStack in step with the router. Mounted once in WellPlannerApp. */
+export function useNavTrack() {
   const location = useLocation();
+  const type = useNavigationType();
+  useEffect(() => {
+    const here = location.pathname + location.search;
+    if (type === "REPLACE" && navStack.length) navStack[navStack.length - 1] = here;
+    else if (type === "POP") { const i = navStack.lastIndexOf(here); if (i >= 0) navStack.length = i + 1; else navStack.push(here); }
+    else navStack.push(here);
+    if (location.pathname === BASE || location.pathname === BASE + "/") { try { sessionStorage.setItem(HOME_SEARCH, location.search); } catch { /* private */ } }
+  }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+/** Home with the tab and search it had last time. */
+export const homeHref = () => { try { return BASE + (sessionStorage.getItem(HOME_SEARCH) || ""); } catch { return BASE; } };
+/** Back goes to the parent page (licence -> home, program -> licence, ...). When the page before this one is that parent it steps
+ *  back in history (so scroll and filters come back exactly); otherwise it opens the parent in place of this page. */
+export function useBack(parent: string) {
+  const navigate = useNavigate();
   return useCallback((e?: { preventDefault: () => void }) => {
     e?.preventDefault();
-    if (location.key !== "default" && window.history.length > 1) navigate(-1); else navigate(fallback);
-  }, [navigate, location.key, fallback]);
+    const want = parent.split("?")[0];
+    const prev = navStack[navStack.length - 2];
+    if (prev && prev.split("?")[0] === want) { navigate(-1); return; }
+    navigate(want === BASE ? homeHref() : parent, { replace: true });
+  }, [navigate, parent]);
+}
+
+/** Small loader: the UniqEnergy globe inside a turning ring, with a short label. No backdrop. */
+export function WpLoader({ label = "Loading…", block = false }: { label?: string; block?: boolean }) {
+  return <span className={"wp-loader" + (block ? " is-block" : "")} role="status" aria-live="polite">
+    <span className="wp-loader-ring" aria-hidden="true"><img src="/brand/logo-globe-centered.png" alt="" width={14} height={14} /></span>
+    <span>{label}</span>
+  </span>;
 }
 
 export function useIsDesktop() {
