@@ -4,7 +4,7 @@ Assigned staff and super admins. One route, `/3d`, with the chosen model in `?mo
 
 ## Screens
 
-One full-page viewer. Desktop: a left panel (Models, then the open model's tabs) and the 3D stage filling the rest of the window. Phones (up to 800px): the panel becomes one compact bar above the stage: row 1 is the model and its tabs, row 2 is the open tab's options scrolling sideways (no drawer, no modal). The panel and top bar follow the light/dark theme; the stage stays dark.
+One full-screen viewer (Rambod, Dec 15, 2026). The 3D stage fills the whole window edge to edge. The only chrome over it is top left: a small Back link to the dashboard and the UniqEnergy logo, and top right: the light/dark switch. All controls (Models, then the open model's tabs) are in one panel docked on the right, beside the canvas on desktop. On phones and narrow windows (up to 800px) the stage stays full screen and the right panel slides in from the right over it (86vw wide, at most 340 px) when the Options button at the top right is tapped; the panel's X closes it. It starts closed, and the open/closed state is saved in `localStorage` key `uniqenergy-3d-panel`. The stage resizes with a ResizeObserver when the panel opens, closes or the window changes. No drawers or modals. The panel follows the light/dark theme; the stage stays dark.
 
 Tabs are per model (`tabs` in `src/viewer3d/models.ts`). Rig has:
 

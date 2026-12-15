@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
-import { Crosshair, Pause, Play, RotateCcw, Sparkles, Tag, Waves, ArrowDownToLine, LogOut } from "lucide-react";
-import PageShell from "../auth/Shell";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Crosshair, Pause, Play, RotateCcw, Sparkles, Tag, Waves, ArrowDownToLine, LogOut, SlidersHorizontal, X } from "lucide-react";
+import { ThemeToggle } from "../auth/Theme";
+import { miniAppById } from "../auth/miniApps";
 import { BrandLoader } from "../core/loaders";
 import { MODELS, TAB_LABELS, modelById, type ModelTab, type ViewerModel } from "./models";
 import type { EngineStatus, ModelScene } from "./modelScene";
@@ -10,7 +11,7 @@ import "./viewer3d.css";
 
 function canRenderWebGL() { try { const c = document.createElement("canvas"); return Boolean(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
 
-/** Full-page 3D viewer: the model list and that model's tabs on the left (a top bar on phones), the scene filling the rest. */
+/** Full-screen 3D viewer: the scene fills the window; all controls live in one panel docked on the right. */
 export default function Viewer3DApp() {
   const [params, setParams] = useSearchParams();
   const model = modelById(params.get("model"));
@@ -18,6 +19,7 @@ export default function Viewer3DApp() {
   return <ModelViewer key={model.id} model={model} onPick={pickModel} />;
 }
 
+const PANEL_KEY = "uniqenergy-3d-panel";
 const NO_STATUS: EngineStatus = { fps: 0, trace: { state: "off", pct: 0 }, follow: { active: false, playing: false, md: 0, tvd: 0, length: 0 } };
 
 function Chip({ on, onClick, disabled, children, title }: { on?: boolean; onClick: () => void; disabled?: boolean; children: ReactNode; title?: string }) {
@@ -38,6 +40,9 @@ function ModelViewer({ model, onPick: pickModel }: { model: ViewerModel; onPick:
   const [status, setStatus] = useState<EngineStatus>(NO_STATUS);
   const [notice, setNotice] = useState<string | null>(null);
   const settingsRef = useRef(settings);
+  const [panelOpen, setPanelOpen] = useState(() => { try { return localStorage.getItem(PANEL_KEY) === "open"; } catch { return false; } });
+  const togglePanel = () => setPanelOpen((v) => { try { localStorage.setItem(PANEL_KEY, v ? "closed" : "open"); } catch { /* private mode */ } return !v; });
+  const panelToggle = useRef<HTMLButtonElement>(null);
 
   useEffect(() => { document.documentElement.classList.add("v3d-on"); return () => document.documentElement.classList.remove("v3d-on"); }, []);
   useEffect(() => { settingsRef.current = settings; saveSettings(settings); sceneRef.current?.apply(settings); }, [settings]);
@@ -132,9 +137,32 @@ function ModelViewer({ model, onPick: pickModel }: { model: ViewerModel; onPick:
   };
 
   const trace = status.trace;
-  return <PageShell title="3D" appId="viewer3d" back hideHead>
-    <div className="v3d">
-      <aside className="v3d-panel" aria-label="3D viewer controls">
+  return <div className={panelOpen ? "v3d is-open" : "v3d"} style={{ "--accent": miniAppById("viewer3d").accent } as CSSProperties}>
+      <div className="v3d-stage" ref={stage}>
+        {webgl ? <canvas ref={canvas} className={ready ? "v3d-canvas is-ready" : "v3d-canvas"} role="img" aria-label={model.name + " in 3D. Drag to turn the view; double-click a part to fly to it."} />
+          : <p className="v3d-msg">This device cannot show 3D (WebGL is off or not supported).</p>}
+        <div className="v3d-label-host" ref={labelHost} />
+        {webgl && !ready && !error && <div className="v3d-loading"><BrandLoader label={"Loading " + model.name + "…"} sub={progress ? progress + "%" : undefined} /></div>}
+        {error && <p className="v3d-msg">The {model.name} model did not load. Reload the page to try again. ({error})</p>}
+        {ready && trace.state !== "off" && <div className="v3d-badge" role="status">
+          <Sparkles size={13} aria-hidden="true" />
+          {trace.state === "preparing" ? "Preparing ray tracing…" : trace.state === "failed" ? "Ray tracing is not available here" : trace.state === "waiting" ? "Ray-traced: hold still" : trace.state === "done" ? "Ray-traced" : "Ray tracing " + trace.pct + "%"}
+          {(trace.state === "tracing" || trace.state === "done") && <span className="v3d-bar"><span style={{ width: trace.pct + "%" }} /></span>}
+        </div>}
+        {ready && f.active && <div className="v3d-badge is-depth" role="status">MD {Math.round(f.md)} m · TVD {Math.round(f.tvd)} m</div>}
+        {notice && <div className="v3d-badge is-note" role="status">{notice}</div>}
+        <div className="v3d-topleft">
+          <Link className="v3d-back" to="/dashboard"><ArrowLeft size={17} aria-hidden="true" /><span>Back</span></Link>
+          <Link className="v3d-brand" to="/dashboard" aria-label="UniqEnergy dashboard"><img src="/brand/uniqenergy-mark-64.png" alt="" width={26} height={26} /><span>UniqEnergy</span></Link>
+        </div>
+        <div className="v3d-topright">
+          <span className="v3d-theme"><ThemeToggle /></span>
+          <button ref={panelToggle} type="button" className="v3d-panelbtn" aria-expanded={panelOpen} aria-controls="v3d-panel" onClick={togglePanel}>
+            {panelOpen ? <X size={17} aria-hidden="true" /> : <SlidersHorizontal size={17} aria-hidden="true" />}<span>{panelOpen ? "Close" : "Options"}</span>
+          </button>
+        </div>
+      </div>
+      <aside id="v3d-panel" className="v3d-panel" aria-label="3D viewer controls">
         <div className="v3d-top">
           <section className="v3d-models" aria-label="Models">
             <h2>Models</h2>
@@ -149,21 +177,8 @@ function ModelViewer({ model, onPick: pickModel }: { model: ViewerModel; onPick:
           </div>
         </div>
         <div className="v3d-pane" role="tabpanel" aria-label={TAB_LABELS[tab]}>{panes[tab]}</div>
+        <button type="button" className="v3d-pclose" aria-label="Close the options panel" onClick={() => { togglePanel(); panelToggle.current?.focus(); }}><X size={18} aria-hidden="true" /></button>
       </aside>
-      <div className="v3d-stage" ref={stage}>
-        {webgl ? <canvas ref={canvas} className={ready ? "v3d-canvas is-ready" : "v3d-canvas"} role="img" aria-label={model.name + " in 3D. Drag to turn the view; double-click a part to fly to it."} />
-          : <p className="v3d-msg">This device cannot show 3D (WebGL is off or not supported).</p>}
-        <div className="v3d-label-host" ref={labelHost} />
-        {webgl && !ready && !error && <div className="v3d-loading"><BrandLoader label={"Loading " + model.name + "…"} sub={progress ? progress + "%" : undefined} /></div>}
-        {error && <p className="v3d-msg">The {model.name} model did not load. Reload the page to try again. ({error})</p>}
-        {ready && trace.state !== "off" && <div className="v3d-badge" role="status">
-          <Sparkles size={13} aria-hidden="true" />
-          {trace.state === "preparing" ? "Preparing ray tracing…" : trace.state === "failed" ? "Ray tracing is not available here" : trace.state === "waiting" ? "Ray-traced: hold still" : trace.state === "done" ? "Ray-traced" : "Ray tracing " + trace.pct + "%"}
-          {(trace.state === "tracing" || trace.state === "done") && <span className="v3d-bar"><span style={{ width: trace.pct + "%" }} /></span>}
-        </div>}
-        {ready && f.active && <div className="v3d-badge is-depth" role="status">MD {Math.round(f.md)} m · TVD {Math.round(f.tvd)} m</div>}
-        {notice && <div className="v3d-badge is-note" role="status">{notice}</div>}
-      </div>
-    </div>
-  </PageShell>;
+  </div>;
+
 }
