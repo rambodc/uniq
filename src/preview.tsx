@@ -9,6 +9,7 @@ import ContactInbox from "./contact/ContactInbox";
 import ContactDetail from "./contact/ContactDetail";
 import UsersApp from "./users/UsersApp";
 import ProfileApp from "./profile/ProfileApp";
+import Viewer3DApp from "./viewer3d/Viewer3DApp";
 import type { Inquiry, UserRecord } from "./core/api";
 import InventoryApp from "./inventory/InventoryApp";
 import WellsApp from "./wells/WellsApp";
@@ -25,7 +26,7 @@ const authState = {
   user: { uid: "preview", emailVerified: true },
   loading: false,
   type: "super_admin",
-  miniApps: ["profile", "contact", "inventoryBot", "wells", "aer", "uniqGroupLogo", "users"],
+  miniApps: ["profile", "contact", "inventoryBot", "wells", "aer", "uniqGroupLogo", "viewer3d", "users"],
   profile,
   refreshAccess: async () => {},
   accessError: null,
@@ -61,4 +62,5 @@ createRoot(document.getElementById("root")!).render(<StrictMode><HashRouter><Aut
   <Route path="/wells/*" element={<WellsApp />} />
   <Route path="/aer/*" element={<AerApp />} />
   <Route path="/uniqgroup-logo" element={<UniqGroupLogoApp />} />
+  <Route path="/3d" element={<Viewer3DApp />} />
 </Routes></ThemeProvider></AuthProvider></HashRouter></StrictMode>);
