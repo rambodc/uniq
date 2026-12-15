@@ -31,6 +31,11 @@ No modals, overlays, drawers or browser alerts. Loaders are the shared `BrandLoa
 - Make changes (or any edit) puts it back to Draft as Rev N+1; Rev N stays in History.
 - History (`/well-planner/p/:licence/history`): Ready revisions with their PDFs and Restore (brings that revision's pages back as a new Draft revision), plus the change log with dates and times.
 
+### Navigation and layout (Dec 15, 2026)
+- Back goes to the parent page: licence to home, program to licence, history to program, Settings to home, a mud system or template to its Settings tab. Tabs, filters and review page steps replace the history entry, so Back never steps through them. Returning home keeps the tab, search and list scroll.
+- The home list always shows every Draft and Ready program. The map area only narrows New licences, so every device shows the same drafts.
+- Links to wells open in a new tab. Pages use the full window width. Loaders are the small globe spinner.
+
 ## Data
 
 One collection, `wellPlanner`:

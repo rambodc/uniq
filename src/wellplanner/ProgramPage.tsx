@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Check, ChevronDown, CircleDot, MessageSquare, Pencil, RefreshCw, Send, X } from "lucide-react";
+import { Check, ChevronDown, CircleDot, MessageSquare, Pencil, Send, X } from "lucide-react";
 import PageShell from "../auth/Shell";
-import { BrandLoader } from "../core/loaders";
 import { FIELDS, TEMPLATE_1, columnLabel, productKey } from "../../functions/wellplanner.js";
 import { renderProgram } from "../../functions/wellplanner-report.js";
 import { act, errorText, exportPdf, grok, loadProgram, makeChanges, markReady, type MudSystem, type Program, type ProgramData, type Proposal } from "./api";
-import { BASE, DesktopNote, ExampleBadge, Head, InlineConfirm, StatusChip, fmtDate, money, qty, useBack, useIsDesktop } from "./ui";
+import { BASE, DesktopNote, ExampleBadge, Head, InlineConfirm, StatusChip, fmtDate, money, qty, useBack, useIsDesktop, WpLoader } from "./ui";
 
 type Field = { id: string; label: string; kind: "text" | "textarea" | "list" | "rows" | "object"; columns?: string[]; keys?: string[]; page: number };
 const FIELD = FIELDS as Record<string, Field>;
@@ -20,7 +19,7 @@ const allApproved = (p: Program) => PAGES.every((pg) => approved(p, pg.n));
 export default function ProgramPage() {
   const { licence = "" } = useParams();
   const [params, setParams] = useSearchParams();
-  const back = useBack(BASE);
+  const back = useBack(BASE + "/licence/" + licence);
   const desk = useIsDesktop();
   const [data, setData] = useState<ProgramData | null>(() => memo.get(licence) || null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(""), [actError, setActError] = useState("");
@@ -48,7 +47,7 @@ export default function ProgramPage() {
   }, [licence]);
 
   const goTo = (n: number) => {
-    setParams(n ? { page: String(n) } : { page: "0" });
+    setParams({ page: String(n) }, { replace: true });
     window.scrollTo(0, 0);
     if (program) void prepare(program, n);
   };
@@ -62,7 +61,7 @@ export default function ProgramPage() {
   return <PageShell title={l?.name || "Program"} appId="wellPlanner" back onBack={back} hideHead>
     <div className="wp">
       {error && <p className="wp-error">{error}</p>}
-      {!data && !error && <BrandLoader label="Loading the program…" />}
+      {!data && !error && <WpLoader block label="Loading the program…" />}
       {data && program && l && <>
         <Head eyebrow={"Well Planner · Licence " + l.licence} title={l.name} chip={<StatusChip status={program.status} />}
           actions={<><Link className="wp-btn" to={BASE + "/licence/" + l.licence}>Licence</Link><Link className="wp-btn" to={BASE + "/p/" + l.licence + "/history"}>History</Link></>} />
@@ -79,7 +78,7 @@ export default function ProgramPage() {
             <main className="wp-main">
               {pageN === 0
                 ? <MudStep data={data} busy={busy} run={run} licence={licence} onApproved={(p) => goTo(p.review.step || 1)} />
-                : <PageReview key={pageN} data={data} n={pageN} busy={busy} run={run} licence={licence} prepare={(again) => prepare(program, pageN, again)} onNext={(p) => goTo(p.review.step)} />}
+                : <PageReview key={pageN} data={data} n={pageN} busy={busy} run={run} licence={licence} onNext={(p) => goTo(p.review.step)} />}
             </main>
           </div>}
       </>}
@@ -131,11 +130,11 @@ function Chat({ program, page, busy, onSend }: { program: Program; page: number 
   useEffect(() => { box.current?.scrollTo(0, box.current.scrollHeight); }, [program.chat.length]);
   const send = () => { const t = text.trim(); if (!t || busy) return; onSend(t); setText(""); };
   return <section className="wp-card wp-side-card wp-chatbox">
-    <h2 className="wp-card-title"><MessageSquare size={13} aria-hidden="true" /> Ask Grok</h2>
+    <h2 className="wp-card-title"><MessageSquare size={13} aria-hidden="true" /> Ask</h2>
     <div className="wp-chat" ref={box}>
       {!program.chat.length && <p className="wp-muted">Ask a question or ask for a change{page ? " on this page" : ""}. Changes come back as proposals to accept or reject.</p>}
       {program.chat.map((c, i) => <div key={i} className={"wp-msg is-" + c.role}><p>{c.text}</p>{c.proposals?.length ? <small>{c.proposals.length} proposal{c.proposals.length > 1 ? "s" : ""} added</small> : null}</div>)}
-      {busy && <div className="wp-msg is-assistant"><BrandLoader label="Thinking…" /></div>}
+      {busy && <div className="wp-msg is-assistant"><WpLoader label="Thinking…" /></div>}
     </div>
     <textarea rows={3} value={text} placeholder={page ? "e.g. Make the lateral density 1,080–1,120" : "Ask about this program"} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
     <button type="button" className="wp-btn is-small is-primary" disabled={busy || !text.trim()} onClick={send}><Send size={14} aria-hidden="true" />Send</button>
@@ -153,11 +152,11 @@ function MudStep({ data, busy, run, licence, onApproved }: { data: ProgramData; 
   const pending = p.mudSystem?.state === "pending" ? p.mudSystem : null;
   return <div className="wp-col">
     <div className="wp-step-head"><div><p className="portal-eyebrow">Step 1</p><h2>Mud system</h2></div>
-      {!pending && <button type="button" className="wp-btn" disabled={!!busy} onClick={() => run("propose", () => grok(licence, "proposeMud"))}>{busy === "propose" ? "Thinking…" : "Ask Grok to propose"}</button>}
+      {!pending && <button type="button" className="wp-btn" disabled={!!busy} onClick={() => run("propose", () => grok(licence, "proposeMud"))}>{busy === "propose" ? "Thinking…" : "Propose one"}</button>}
     </div>
-    {busy === "propose" && <BrandLoader label="Looking at the well and the nearby UniqEnergy wells…" />}
+    {busy === "propose" && <WpLoader block label="Looking at the well and the nearby UniqEnergy wells…" />}
     {pending && <section className="wp-card wp-follow-card">
-      <p className="portal-eyebrow">{pending.by === "proposal" ? "Grok proposes" : "Picked"}</p>
+      <p className="portal-eyebrow">{pending.by === "proposal" ? "Proposed" : "Picked"}</p>
       <h3 className="wp-big">{pending.name}</h3>
       {pending.reason && <p className="wp-desc">{pending.reason}</p>}
       <p className="wp-muted">{cur ? "Switch from " + cur.name + " to this system? Pages 1 and 6–11 go back to review." : "Use this mud system for the program?"}</p>
@@ -200,7 +199,7 @@ function Compare({ a, b, showPricing }: { a: MudSystem | null; b: MudSystem; sho
 }
 
 // ---------- one page ----------
-function PageReview({ data, n, busy, run, licence, prepare, onNext }: { data: ProgramData; n: number; busy: string; run: Run; licence: string; prepare: (again?: boolean) => void; onNext: (p: Program) => void }) {
+function PageReview({ data, n, busy, run, licence, onNext }: { data: ProgramData; n: number; busy: string; run: Run; licence: string; onNext: (p: Program) => void }) {
   const p = data.program;
   const pg = PAGES[n - 1];
   const pend = pendingOn(p, n);
@@ -212,11 +211,10 @@ function PageReview({ data, n, busy, run, licence, prepare, onNext }: { data: Pr
     <div className="wp-step-head"><div><p className="portal-eyebrow">Page {n} of {PAGES.length}</p><h2>{pg.title}</h2></div>
       <div className="wp-actions">
         {isApproved && <span className="wp-tag wp-ok-tag"><Check size={14} aria-hidden="true" />Approved</span>}
-        <button type="button" className="wp-btn is-small" disabled={!!busy} onClick={() => prepare(true)}><RefreshCw size={14} aria-hidden="true" />Redo proposals</button>
         <button type="button" className="wp-btn is-small" aria-pressed={editing} onClick={() => setEditing(!editing)}><Pencil size={14} aria-hidden="true" />{editing ? "Done editing" : "Edit page"}</button>
       </div>
     </div>
-    {busy === "prepare" && <BrandLoader label={"Writing proposals for " + pg.title.toLowerCase() + "…"} />}
+    {busy === "prepare" && <WpLoader block label={"Writing proposals for " + pg.title.toLowerCase() + "…"} />}
     <div className="wp-page-grid">
       <Preview data={data} n={n} />
       <div className="wp-col">
@@ -354,7 +352,7 @@ function ReadyBar({ program, licence, busy, run, desk }: { program: Program; lic
       <button type="button" className="wp-btn is-primary" disabled={making} onClick={exp}>{making ? "Making the PDF…" : "Export PDF"}</button>
       {desk && !ask && <button type="button" className="wp-btn" disabled={!!busy} onClick={() => setAsk(true)}>Make changes</button>}
     </div>
-    {making && <BrandLoader label="Making the PDF…" />}
+    {making && <WpLoader block label="Making the PDF…" />}
     {pdf && !making && <p className="wp-muted">PDF ready: <a href={pdf} target="_blank" rel="noopener noreferrer">open Rev {program.rev} PDF</a></p>}
     {pdfError && <p className="wp-error">{pdfError}</p>}
     {ask && <InlineConfirm question={"This goes back to Draft as Rev " + (program.rev + 1) + ". Rev " + program.rev + " stays in History."} yes="Make changes" busy={busy === "changes"} onYes={() => run("changes", () => makeChanges(licence), () => setAsk(false))} onNo={() => setAsk(false)} />}

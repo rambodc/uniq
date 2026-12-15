@@ -3,9 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 import PageShell from "../auth/Shell";
 import { useAuth } from "../auth/AuthContext";
-import { BrandLoader } from "../core/loaders";
 import { errorText, loadLicence, startDraft, type LicenceData } from "./api";
-import { BASE, Head, StatusChip, fmtDate, qty, useBack, useScrollMemory } from "./ui";
+import { BASE, Head, StatusChip, fmtDate, qty, useBack, useScrollMemory, WpLoader } from "./ui";
 import MiniMap from "./MiniMap";
 
 const memo = new Map<string, LicenceData>();
@@ -41,7 +40,7 @@ export default function LicencePage() {
   return <PageShell title={l?.name || "Licence"} appId="wellPlanner" back onBack={back} hideHead>
     <div className="wp">
       {error && <p className="wp-error">{error}</p>}
-      {!data && !error && <BrandLoader label="Loading licence…" />}
+      {!data && !error && <WpLoader block label="Loading licence…" />}
       {l && data && <>
         <Head eyebrow={"Well Planner · Licence " + l.licence} title={l.name} chip={<StatusChip status={status} />} />
         <div className="wp-two">
@@ -85,7 +84,7 @@ export default function LicencePage() {
               {!data.nearby.length && <p className="wp-muted">None within 5 km.</p>}
               {data.nearby.map((w) => {
                 const inner = <><span className="wp-row-text"><b>{w.name}</b></span><span className="wp-km">{w.km.toFixed(2)} km</span>{can("wells") && <ChevronRight size={17} aria-hidden="true" />}</>;
-                return can("wells") ? <Link key={w.id} className="wp-row" to={"/wells/" + encodeURIComponent(w.id)}>{inner}</Link> : <div key={w.id} className="wp-row">{inner}</div>;
+                return can("wells") ? <a key={w.id} className="wp-row" href={"/wells/" + encodeURIComponent(w.id)} target="_blank" rel="noopener noreferrer">{inner}</a> : <div key={w.id} className="wp-row">{inner}</div>;
               })}
               {basis.length > 0 && <>
                 <button type="button" className="wp-expand is-row" aria-expanded={ran} onClick={() => setRan(!ran)}>What the {basis.length} closest ran<ChevronDown size={16} aria-hidden="true" /></button>

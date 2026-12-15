@@ -3,10 +3,9 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { Crosshair, Search, Settings } from "lucide-react";
 import PageShell from "../auth/Shell";
-import { BrandLoader } from "../core/loaders";
 import { loadMaplibre } from "../core/maplibre";
 import { errorText, loadHome, type HomeData, type LicenceRow, type Status } from "./api";
-import { BASE, Head, StatusChip, useIsDesktop } from "./ui";
+import { BASE, Head, StatusChip, useIsDesktop, WpLoader } from "./ui";
 import { SAT_STYLE, wellsArea } from "./map";
 
 type Tab = "all" | Status;
@@ -37,7 +36,7 @@ export default function Home() {
 
   const statusOf = (l: string): Status => data?.status[l]?.status || "new";
   const needle = q.trim().toLowerCase();
-  const inArea = useMemo(() => (data?.licences || []).filter((r) => inside(r, bounds) && (!needle || (r.name + " " + r.operator + " " + r.licence + " " + r.field + " " + r.zone).toLowerCase().includes(needle))), [data, bounds, needle]);
+  const inArea = useMemo(() => (data?.licences || []).filter((r) => (data?.status[r.licence] || inside(r, bounds)) && (!needle || (r.name + " " + r.operator + " " + r.licence + " " + r.field + " " + r.zone).toLowerCase().includes(needle))), [data, bounds, needle]);
   const counts = useMemo(() => { const c = { all: inArea.length, new: 0, draft: 0, ready: 0 }; for (const r of inArea) c[statusOf(r.licence)]++; return c; }, [inArea, data]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = inArea.filter((r) => tab === "all" || statusOf(r.licence) === tab);
 
@@ -67,7 +66,7 @@ export default function Home() {
     <div className="wp">
       <Head eyebrow="Mini app" title="Well Planner" actions={<Link className="wp-btn" to={BASE + "/settings"}><Settings size={17} aria-hidden="true" />Settings</Link>} />
       {error && <p className="wp-error">{error}</p>}
-      {!data && !error && <div className="wp-home-wait"><BrandLoader label="Loading licences…" /></div>}
+      {!data && !error && <div className="wp-home-wait"><WpLoader block label="Loading licences…" /></div>}
       {data && <div className="wp-home">
         <div className="wp-home-list">
           <div className="wp-home-tools">
@@ -76,7 +75,7 @@ export default function Home() {
           </div>
           {!desk && <HomeMap data={data} statusOf={statusOf} onBounds={setBounds} onOpen={(l) => { const r = data.licences.find((x) => x.licence === l); if (r) open(r); }} />}
           <div className="wp-rows" ref={listRef}>
-            {bounds && !rows.length && <p className="wp-empty">No licences here. Move the map or change the tab.</p>}
+            {bounds && !rows.length && <p className="wp-empty">{tab === "new" || tab === "all" ? "No new licences here. Move the map or change the tab." : "None yet."}</p>}
             {rows.map((r, i) => {
               const head = dayHead(r.issued), show = i === 0 || dayHead(rows[i - 1].issued) !== head;
               return <div key={r.licence}>

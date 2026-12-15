@@ -111,7 +111,7 @@ div.wp-row{cursor:default}
 .wp-fieldlist{margin:0;padding:0 18px 12px 54px;color:var(--portal-muted);font-size:14px;display:grid;gap:4px}
 
 /* Home */
-.wp-home{display:grid;grid-template-columns:340px minmax(0,1fr);height:min(640px,calc(100vh - 220px));min-height:460px;border:1px solid var(--portal-line);border-radius:22px;overflow:hidden;background:var(--portal-panel);box-shadow:var(--portal-shadow)}
+.wp-home{display:grid;grid-template-columns:380px minmax(0,1fr);height:max(520px,calc(100vh - 230px));min-height:460px;border:1px solid var(--portal-line);border-radius:22px;overflow:hidden;background:var(--portal-panel);box-shadow:var(--portal-shadow)}
 .wp-home-list{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--portal-line)}
 .wp-home-tools{display:grid;gap:10px;padding:14px}
 .wp-search{display:flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border:1px solid var(--portal-line);border-radius:12px;background:var(--portal-input);color:var(--portal-muted)}
@@ -131,8 +131,18 @@ div.wp-row{cursor:default}
 .wp-legend .is-well{background:#1ce7be;width:7px;height:7px}
 .wp-home-wait{min-height:360px;display:grid;place-items:center}
 
+/* Full width on Well Planner pages */
+.portal-main:has(.wp){width:calc(100% - 48px);max-width:none}
+.portal-shell:has(.wp) .portal-bar{width:calc(100% - 48px);max-width:none}
+.wp-loader{display:inline-flex;align-items:center;gap:8px;color:var(--portal-muted);font-size:13px;font-weight:600}
+.wp-loader.is-block{display:flex;justify-content:center;padding:18px 0}
+.wp-loader-ring{position:relative;display:grid;place-items:center;width:22px;height:22px;flex:none}
+.wp-loader-ring::before{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid color-mix(in srgb,var(--portal-muted) 25%,transparent);border-top-color:var(--wp-coral);animation:wp-spin .8s linear infinite}
+.wp-loader-ring img{width:14px;height:14px;display:block}
+@keyframes wp-spin{to{transform:rotate(360deg)}}
+
 /* Program review */
-.wp-review{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+.wp-review{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}
 .wp-side{display:grid;gap:12px;position:sticky;top:12px}
 .wp-side-card{gap:10px;padding:14px}
 .wp-side-mud{display:grid;gap:4px}.wp-side-mud b{font-size:15px}.wp-side-mud small{color:var(--portal-muted);font-size:12px}
@@ -155,7 +165,7 @@ div.wp-row{cursor:default}
 .wp-big{margin:0;font-size:22px;letter-spacing:-.02em}
 .wp-radio{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--portal-line)}
 .wp-radio.is-on{border:5px solid var(--wp-coral)}
-.wp-page-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(280px,1fr);gap:16px;align-items:start}
+.wp-page-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,1fr);gap:16px;align-items:start}
 .wp-preview{position:relative;width:100%;overflow:hidden;border-radius:10px;border:1px solid var(--portal-line);background:#f4f2ee;box-shadow:var(--portal-shadow)}
 .wp-preview iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#f4f2ee}
 .wp-proposal{gap:10px;padding:14px}
@@ -178,6 +188,7 @@ div.wp-row{cursor:default}
 @media (max-width:1199px){.wp-page-grid{grid-template-columns:1fr}}
 
 @media (max-width:899px){
+  .portal-main:has(.wp),.portal-shell:has(.wp) .portal-bar{width:calc(100% - 28px)}
   .wp-two,.wp-two.is-wide-left{grid-template-columns:1fr}
   .wp-home{display:block;height:auto;min-height:0;border-radius:18px}
   .wp-home-list{border-right:0}
