@@ -65,7 +65,7 @@ export async function bq(sql, params = {}, { maxRows = 5000 } = {}) {
 
 // ---------- live data (cached per instance) ----------
 const cache = new Map();
-async function cached(key, ttlMs, load) {
+export async function cached(key, ttlMs, load) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.value;
   const value = await load();

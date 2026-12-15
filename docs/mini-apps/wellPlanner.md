@@ -16,6 +16,15 @@ All pages use `PageShell` (same top bar, logo and Back below the logo). Back goe
 
 No modals, overlays, drawers or browser alerts. Loaders are the shared `BrandLoader`.
 
+### Program review (`/well-planner/p/:licence?page=N`)
+- Start draft on the licence page creates `programs/{licence}` (status Draft, Rev 0).
+- Step 1 (page=0) is the mud system: pick one from the templates, or "Ask Grok to propose" (Grok reads the licence, nearby UniqEnergy wells and the templates and gives a reason). Staff answer Yes or No; No goes back to the pick list and marks the system "Said No". Switch picks another system and needs a new Yes; a switch reopens pages 1 and 6-11 and resets page 6 and 9 proposals. Compare shows product quantities per well side by side (cost only with Show pricing).
+- Pages 1-12 (Template 1): on first open Grok writes proposals for every field on the page. Each one is Accept, Edit or Reject; "Approve and next" stays off until none are pending. "Redo proposals" asks again. "Edit page" changes any field directly (reopens the page). The page preview is the real report page (`functions/wellplanner-report.js`) with pending proposals outlined and numbered.
+- Ask Grok (side panel) answers questions and turns requested changes into proposals on any page (those pages reopen).
+- Page 9 has Program prices for Show pricing users: a program price overrides the template price for this program only (Reset goes back).
+- Any edit to a Ready program puts it back to Draft as the next revision.
+- Phones show a summary and "Open on desktop to finish the review".
+
 ## Data
 
 One collection, `wellPlanner`:
@@ -41,6 +50,11 @@ Five mud system templates marked Example: Floc water → Polymer (the 19 product
 - `wpTemplates`, `wpSettings`, `wpSaveSettings({ licenceDays })`.
 
 Shared helpers (browser and functions): `functions/wellplanner.js` (Template 1 fields, value checks, mud system maths, distances, names, dates with the year).
+
+### Program callables (`functions/wellplanner-program.js`)
+- `wpProgram({licence})` returns the program (prices only with Show pricing), live licence facts, nearby UniqEnergy wells, AGS formation tops within 5 km, mud systems and Esri image URLs.
+- `wpProgramAct({licence, action})`: `start`, `pickMud {id, reason}`, `answerMud {answer: yes|no}`, `cancelSwitch`, `resolve {id, decision, value}`, `approvePage {page}`, `editValue {field, value}`, `setPrice {key, price|null}`. All in transactions; every change adds a change log entry (capped at 400).
+- `wpGrok({licence, action})` (xAI grok-4.3, secret XAI_API_KEY, JSON mode): `proposeMud`, `preparePage {page, again}`, `chat {text, page}`. The prompt keeps values customer-ready: no mention of Grok, AI or sources, "UniqEnergy wells", approx signs on estimates, no invented prices or warehouses. Values are validated with `cleanValue` before they are stored as proposals.
 
 ## Code
 
