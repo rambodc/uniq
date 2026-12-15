@@ -1,10 +1,9 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
 import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
-import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
-import { loadLowStock, loadOnRigs, loadUsage, type Ix, type LowData, type Lrow, type Pack, type Prow, type Pu, type Status, type Urow, type Well } from "./usageData";
+import { rememberScroll, useRestoreScroll } from "./navState";
+import { loadLowStock, loadOnRigs, loadUsage, type Ix, type LowData, type Lrow, type Prow, type Pu, type Status, type Urow, type Well } from "./usageData";
 import { ContainerIcon } from "./containers";
 import { RowThumb } from "./Thumb";
 import { warehouseLabel } from "./warehouseNames";
@@ -101,7 +100,7 @@ function UsageTable({ pu, rows, sort, onSort, openKey, toggle, caption }: { pu: 
 const WSTAT: Record<string, string> = { out: "Out of stock", low: "Under 1 month", soon: "1 to 2 months", ok: "OK", high: "Over 6 months", idle: "No pulls" };
 const WRANK: Record<string, number> = { out: 0, low: 1, soon: 2, ok: 3, high: 4, idle: 5 };
 
-function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
+export function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
   const wh = sp.get("wh") || "all"; const st = sp.get("st") || "attention"; const q = sp.get("q") || ""; const all = sp.get("all") === "1";
   const hideZero = sp.get("z") === "1"; const sort = readSort(sp);
   const onSort = (k: string, kind: SortKind) => set(k ? nextSort(sort, k, kind) : { sort: null, dir: null });
@@ -189,21 +188,15 @@ function UsageList({ pu, sp, set }: { pu: Pu; sp: URLSearchParams; set: (p: Reco
 
 export function UsagePage() {
   const [sp, set] = useParam();
-  const view = sp.get("view") === "low" ? "low" : "list";
   const { data: loaded, error, retry } = useLoad(loadUsage);
-  useRestoreScroll(view === "list" && !!loaded);
-  const lowCount = loaded?.meta.attention;
+  useRestoreScroll(!!loaded);
   return <Frame>
     <MainTabs on="usage" />
-    <div className="ib-sub" role="tablist" aria-label="Product Usage">
-      <Link role="tab" aria-selected={view === "list"} to="/inventory-bot/usage" className={view === "list" ? "on" : ""}>By product</Link>
-      <Link role="tab" aria-selected={view === "low"} to="/inventory-bot/usage?view=low" className={view === "low" ? "on" : ""}>Low stock by warehouse{lowCount != null && <b>{nf(lowCount)}</b>}</Link>
-    </div>
-    {view === "low" ? <LowStock sp={sp} set={set} /> : error ? <Failed error={error} retry={retry} /> : !loaded ? <BrandLoader label="Loading product usage…" /> : <UsageList pu={loaded.data} sp={sp} set={set} />}
+    {error ? <Failed error={error} retry={retry} /> : !loaded ? <BrandLoader label="Loading product usage…" /> : <UsageList pu={loaded.data} sp={sp} set={set} />}
   </Frame>;
 }
 
-function LowStock({ sp, set }: { sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
+export function LowStock({ sp, set }: { sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
   const { data, error, retry } = useLoad(loadLowStock);
   useRestoreScroll(!!data);
   if (error) return <Failed error={error} retry={retry} />;
@@ -212,100 +205,7 @@ function LowStock({ sp, set }: { sp: URLSearchParams; set: (p: Record<string, st
 }
 
 /* ================= On Rigs ================= */
-const Svg = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
-const WarehouseIcon = () => <Svg><path d="M3 21V8l9-5 9 5v13" /><path d="M7 21v-8h10v8" /><path d="M7 17h10" /></Svg>;
-const DerrickIcon = () => <Svg><path d="M12 2 7 22" /><path d="M12 2l5 20" /><path d="M8.6 15h6.8" /><path d="M9.8 10h4.4" /><path d="M4 22h16" /></Svg>;
-const StackIcon = () => <Svg><path d="m12 2 9 5-9 5-9-5 9-5z" /><path d="m3 12 9 5 9-5" /><path d="m3 17 9 5 9-5" /></Svg>;
-const TruckIcon = () => <Svg><path d="M3 6h11v10H3z" /><path d="M14 9h4l3 3v4h-7" /><circle cx="7" cy="17.5" r="1.8" /><circle cx="17" cy="17.5" r="1.8" /></Svg>;
-type RK = "name" | "warehouses" | "wells" | "total" | "committed" | "available";
 
-function RigsTabs({ on, groups }: { on: "count" | "rigs"; groups?: number }) {
-  const rigsTab = useDetailLink();
-  return <div className="ib-sub" role="tablist" aria-label="On Rigs">
-    <Link role="tab" aria-selected={on === "count"} to="/inventory-bot/rigs" className={on === "count" ? "on" : ""}>Inventory count</Link>
-    <Link role="tab" aria-selected={on === "rigs"} to="/inventory-bot/rigs/list" state={on === "count" ? rigsTab.state : undefined} onClick={on === "count" ? rigsTab.onClick : undefined} className={on === "rigs" ? "on" : ""}>Rigs{groups != null && <b>{groups}</b>}</Link>
-  </div>;
-}
-function ProductRows({ row, open, wellsOpen, showCommitted, onToggle, onWells }: { row: Pack; open: boolean; wellsOpen: boolean; showCommitted: boolean; onToggle: () => void; onWells: () => void }) {
-  const wells = wellsOpen ? row.byWell : row.byWell.slice(0, 5);
-  return <>
-    <tr className={"ib-rowbtn" + (open ? " is-open" : "")}>
-      <td data-label="Product"><button type="button" className="pu-name" aria-expanded={open} onClick={onToggle}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<RowThumb name={row.name} pack={row.pack} /><span className="pu-title">{row.name} <span className="ix-pack">{row.pack}</span></span></button></td>
-      <td className={"n strong " + neg(row.warehouses)} data-label="Warehouses">{qty(row.warehouses)}</td>
-      {showCommitted && <td className="n" data-label="Committed">{qty(row.committed)}</td>}{showCommitted && <td className={"n " + neg(row.available)} data-label="Available">{qty(row.available)}</td>}
-      <td className="n strong" data-label="Active wells">{qty(row.wells)}</td><td className={"n strong tot " + neg(row.total)} data-label="Total">{qty(row.total)}</td></tr>
-    {open && <tr className="ix-detail"><td colSpan={showCommitted ? 6 : 4}><div className="ix-split">
-      <div><h4><WarehouseIcon /> In Xpress warehouses · <span className={neg(row.warehouses)}>{qty(row.warehouses)}</span></h4>
-        {row.byWarehouse.map((h) => { const v = h.signedInStock ?? h.units; return <div key={h.code} className="ix-li"><span>{warehouseLabel(h.code)}</span><b className={v < 0 ? "ix-neg" : ""}>{qty(v)}</b></div>; })}
-        {!row.byWarehouse.length && <div className="ix-li"><span className="m">None in stock</span><span className="m">0</span></div>}
-        <div className="ix-li"><span className="m">Committed to orders (still in the warehouse)</span><span className="m">{qty(row.committed)}</span></div>
-        <div className="ix-li"><span className="m">On the way in (not counted)</span><span className="m">{qty(row.inTransit)}</span></div>
-        {row.xpressNames.length > 0 && <div className="ix-li"><span className="m">Xpress name</span><span className="m">{row.xpressNames.join(", ")}</span></div>}</div>
-      <div><h4><DerrickIcon /> At active wells · {qty(row.wells)} on {row.byWell.length} {row.byWell.length === 1 ? "rig" : "rigs"}</h4>
-        {wells.map((w) => <div key={w.id} className="ix-li"><span className="wl">{w.name} {w.rig && <span className="m">· rig {w.rig}</span>}</span><b>{qty(w.units)}</b></div>)}
-        {!row.byWell.length && <div className="ix-li"><span className="m">None at active wells</span><span className="m">0</span></div>}
-        {row.byWell.length > 5 && <button className="ix-more" type="button" onClick={onWells}>{wellsOpen ? "Show the first 5" : "Show all " + row.byWell.length + " rigs"}</button>}</div>
-    </div></td></tr>}
-  </>;
-}
-function PackTable({ rows, showCommitted, sort, onSort, openKey, toggle, litre }: { rows: Pack[]; showCommitted: boolean; sort: { key: RK; dir: "asc" | "desc" }; onSort: (k: RK) => void; openKey: string; toggle: (k: string) => void; litre?: boolean }) {
-  const [wo, setWo] = useState<Record<string, boolean>>({});
-  const th = (label: string, k: RK, icon?: ReactNode) => { const on = sort.key === k; return <th key={k} className={k === "name" ? "" : "n"} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}><button type="button" onClick={() => onSort(k)}>{icon}{label}{on && <span className="ix-sort-arrow">{sort.dir === "asc" ? "↑" : "↓"}</span>}</button></th>; };
-  return <div className="ib-card ib-tablecard"><div className="ib-scroll"><table className="ib-table pu-table"><thead><tr>{th("Product", "name")}{th("Warehouses", "warehouses", <WarehouseIcon />)}{showCommitted && th("Committed", "committed")}{showCommitted && th("Available", "available")}{th("Active wells", "wells", <DerrickIcon />)}{th(litre ? "Litres" : "Total", "total", <StackIcon />)}</tr></thead>
-    <tbody>{rows.map((r) => <ProductRows key={r.key} row={r} open={openKey === r.key} showCommitted={showCommitted} wellsOpen={Boolean(wo[r.key])} onToggle={() => toggle(r.key)} onWells={() => setWo((v) => ({ ...v, [r.key]: !v[r.key] }))} />)}</tbody></table></div></div>;
-}
-function CountView({ ix }: { ix: Ix }) {
-  const [sp, set] = useParam();
-  const q = sp.get("q") || ""; const chip = sp.get("chip") || "all"; const open = sp.get("open") || ""; const all = sp.get("all") === "1"; const names = sp.get("names") === "1";
-  const rigsLink = useDetailLink();
-  const chosen = readSort(sp); const hideZero = sp.get("z") === "1";
-  const sort = { key: (chosen?.key || "name") as RK, dir: (chosen?.dir || "asc") as "asc" | "desc" };
-  const onSort = (k: RK) => { const d = sort.key !== k ? (k === "name" ? "asc" : "desc") : sort.dir === "asc" ? "desc" : "asc"; set({ sort: k, dir: d }); };
-  const mobileSort = (k: string, kind: SortKind) => set(k ? nextSort(chosen, k, kind) : { sort: null, dir: null });
-  const units = ix.products.filter((r) => !r.litre), litres = ix.products.filter((r) => r.litre);
-  const inWh = (r: Pack) => r.byWarehouse.length > 0; const needle = q.trim();
-  const inChip = (r: Pack) => { if (chip === "both") return inWh(r) && r.wells > 0; if (chip === "warehouses") return inWh(r); if (chip === "wells") return r.wells > 0 && !inWh(r); return true; };
-  const zeros = units.filter((r) => inChip(r) && isZeroStock(r.total)).length;
-  const filtered = searchRows(units.filter((r) => inChip(r) && (!hideZero || !isZeroStock(r.total))), q, (r) => [r.name, r.name + " " + r.pack, ...r.xpressNames]);
-  const bySort = (a: Pack, b: Pack) => { const s = sort.dir === "asc" ? 1 : -1; const byName = compareProductName(a.name, b.name, a.pack, b.pack); if (sort.key === "name") return byName * s; const d = (a[sort.key] || 0) - (b[sort.key] || 0); return d !== 0 ? d * s : byName; };
-  const ordered = needle && !chosen ? filtered : filtered.slice().sort(bySort);
-  const shown = all || needle || chosen ? ordered : ordered.slice(0, 12);
-  const litreRows = searchRows(litres.filter((r) => !hideZero || !isZeroStock(r.total)), q, (r) => [r.name, r.name + " " + r.pack, ...r.xpressNames]);
-  const { warehouses: wh, wells, total } = ix.summary;
-  const both = units.filter((r) => inWh(r) && r.wells > 0).length, onlyWh = units.filter(inWh).length, onlyW = units.filter((r) => r.wells > 0 && !inWh(r)).length;
-  const toggle = (k: string) => { const opening = open !== k; if (opening) rememberScroll(); set({ open: opening ? k : null }, opening); };
-  const clock = (v: string) => { const d = new Date(v); return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-US", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }); };
-  return <>
-    <div className="ix-asof"><div>Chemical inventory count as of <b>{day(ix.stockDate)}</b>{clock(ix.stockAsOf) ? <> · Xpress stock {clock(ix.stockAsOf)} MT</> : null} · rigs counted from the main wells, {day(ix.computedAt)}</div><div>Units = packs (sacks, pails, drums, totes)</div></div>
-    <div className="ix-cards">
-      <section className="ix-card c1"><div className="ix-hd"><span className="ix-bub"><WarehouseIcon /></span> Xpress warehouses</div>
-        <div className="ix-big"><span className={neg(wh.units)}>{qty(wh.units)}</span><span> units</span></div><div className="ix-sub">In stock · {wh.productCount} products · {wh.warehouseCount} warehouses</div>
-        <div className="ix-kv"><div>In stock<b>{qty(wh.units)}</b></div><div>Committed<b>{qty(wh.committed)}</b></div><div>Available<b>{qty(wh.available)}</b></div></div>
-        <div className="ix-transit"><TruckIcon /><div>On the way in (In Transit): <b>{qty(wh.inTransit)} units</b> · not counted until it arrives</div></div></section>
-      <section className="ix-card c2"><Link className="ix-go" to="/inventory-bot/rigs/list" {...rigsLink}>Rigs <ChevronRight size={14} aria-hidden="true" /></Link><div className="ix-hd"><span className="ix-bub"><DerrickIcon /></span> Active wells</div>
-        <div className="ix-big">{qty(wells.units)}<span> units</span></div><div className="ix-sub">Sent to location, used or not · {wells.productCount} products</div>
-        <div className="ix-kv"><div>Rig groups<b>{wells.groups}</b></div><div>Active / paused<b>{wells.active} / {wells.paused}</b></div><div>Likely finished<b>{wells.finished}</b></div></div>
-        <div className="ix-transit warn"><Info size={16} aria-hidden="true" /><div>{wells.finished} older wells look finished (rig moved on). Their deliveries stay in the rig group count.</div></div></section>
-      <section className="ix-card c3"><div className="ix-hd"><span className="ix-bub"><StackIcon /></span> Total chemical inventory</div>
-        <div className="ix-big"><span className={neg(total.units)}>{qty(total.units)}</span><span> units</span></div><div className="ix-sub">Warehouses + active wells · {total.productCount} products</div>
-        <div className="ix-eq"><span>{qty(wh.units)} in warehouses</span>+<span>{qty(wells.units)} at wells</span></div>
-        <p className="ib-foot">Each product is counted per pack size. 40 kg Barite and 25 kg Barite stay separate. 18 L pails count as 19 L.</p></section>
-    </div>
-    <p className="ix-note"><Info size={15} aria-hidden="true" /><span>Counted at a well = Xpress deliveries to that rig’s active wells + transfers in from outside the rig − returns to Xpress − transfers out to other rigs. Usage is not subtracted. Transfers between wells on the same rig cancel. A product line below zero is shown as zero. A warehouse below zero is listed in red and is subtracted from the warehouse total.</span></p>
-    <div className="ix-bar"><div><h2>By product</h2><p>Units in each product’s pack size. Click a column title to sort.</p></div></div>
-    <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v || null })} placeholder="Search product" /></div>
-    <div className="ib-chips" role="group" aria-label="Filter products">
-      {([["all", "All", units.length], ["both", "In Warehouse & Wells", both], ["warehouses", "Only in warehouses", onlyWh], ["wells", "Only at wells", onlyW]] as const).map(([id, label, n]) => <button key={id} type="button" className={"ib-chip" + (chip === id ? " on" : "")} aria-pressed={chip === id} onClick={() => set({ chip: id === "all" ? null : id, sort: null, dir: null })}>{label}<b>{n}</b></button>)}
-      <ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1" })} /></div>
-    <MobileSort cols={[["name", "Product"], ["warehouses", "Warehouses", "num"], ["wells", "Active wells", "num"], ["total", "Total", "num"]]} sort={chosen} onSort={mobileSort} />
-    <PackTable rows={shown} showCommitted={chip === "warehouses"} sort={sort} onSort={onSort} openKey={open} toggle={toggle} />
-    {filtered.length > 12 && !needle && !chosen && <button className="ix-more" type="button" onClick={() => set({ all: all ? null : "1" })}>{all ? "Show the first 12" : "Showing 12 of " + filtered.length + " · Show all"}</button>}
-    {litres.length > 0 && <section className="ix-litre"><h2>Litre products (not in unit total)</h2><p>Pack 1 L stays on its own lines. These litres are not added to the unit headlines above.</p>
-      <PackTable rows={needle && !chosen ? litreRows : litreRows.slice().sort(bySort)} showCommitted={false} sort={sort} onSort={onSort} openKey={open} toggle={toggle} litre /></section>}
-    <div className="ix-quiet"><button type="button" aria-expanded={names} onClick={() => set({ names: names ? null : "1" })}>{ix.unlinked.length} Xpress names not linked to an app product <span>· they show as their own rows, so the same product can appear twice until linked</span></button><span>{names ? "Hide" : "Review"}</span></div>
-    {names && <div className="ix-names">{ix.unlinked.slice().sort((a, b) => compareProductName(a.name, b.name, a.pack, b.pack)).map((r) => <div key={r.name + r.pack}><span>{r.name}</span><b className={neg(r.units)}>{qty(r.units)}</b></div>)}</div>}
-  </>;
-}
 /** Clickable header for the rig list grid (divs, not a table). */
 function HeadBtn({ label, k, kind = "text", sort, onSort, cls = "" }: { label: string; k: string; kind?: SortKind; sort: SortState; onSort: (k: string, kind: SortKind) => void; cls?: string }) {
   const on = sort?.key === k;
@@ -321,7 +221,6 @@ function RigProducts({ lst, hasLeft }: { lst: Prow[]; hasLeft: boolean }) {
 }
 function RigsView({ ix }: { ix: Ix }) {
   const [sp, set] = useParam(); const w = ix.summary.wells;
-  const { to: countBack, onBack: onCountBack } = useBackTo("/inventory-bot/rigs", false);
   const q = sp.get("q") || ""; const chip = sp.get("chip") || "all"; const open = sp.get("rig") || ""; const all = sp.get("all") === "1"; const left = sp.get("finished") === "1"; const po = sp.get("products") === "1";
   const sort = readSort(sp);
   const onSort = (k: string, kind: SortKind) => set(k ? nextSort(sort, k, kind) : { sort: null, dir: null });
@@ -333,7 +232,7 @@ function RigsView({ ix }: { ix: Ix }) {
   const filtered = sortRows(found, sort, { well: ["text", (x) => x.name], status: ["text", (x) => (x.paused ? "Paused" : "Active")], sentIn: ["num", (x) => x.sentIn], products: ["num", (x) => x.productCount], counted: ["num", (x) => x.counted] }, (a, b) => compareProductName(a.name, b.name));
   const shown = all || needle || sort ? filtered : filtered.slice(0, 8);
   return <>
-    <div className="ix-asof"><div><b>Active wells</b> · {w.groups} rig groups ({w.active} active, {w.paused} paused) · {w.finished} likely finished, included in the rig count · test and completed wells not shown</div><Link to={countBack} onClick={onCountBack}>← Back to all</Link></div>
+    <div className="ix-asof"><div>What is on the rigs now · <b>Active wells</b> · {w.groups} rig groups ({w.active} active, {w.paused} paused) · {w.finished} likely finished, included in the rig count · test and completed wells not shown</div></div>
     <div className="ix-stats">
       <section><div className="ix-sub">Delivered from Xpress</div><div className="ix-big">{qty(w.delivered)}</div></section>
       <section><div className="ix-sub">Transferred in</div><div className="ix-big">{qty(w.transferredIn)}</div></section>
@@ -365,11 +264,11 @@ function RigsView({ ix }: { ix: Ix }) {
     {left && <div className="ix-left">{finished.map((x) => <div key={x.id} className="ix-left-row"><div><b>{x.name}</b><small>{[x.rig && "Rig " + x.rig, x.operator, x.paused ? "Paused" : "Active", x.firstReport && x.lastReport ? "reports " + day(x.firstReport) + " to " + day(x.lastReport) : ""].filter(Boolean).join(" · ")}</small></div><p>{x.reason.replace(/(\d{4}-\d{2}-\d{2})/g, (m) => day(m))}</p><span>Included in {x.includedIn}</span></div>)}{!finished.length && <p className="ix-note">No older wells look finished.</p>}</div>}
   </>;
 }
-export function OnRigsPage({ view }: { view: "count" | "rigs" }) {
+export function OnRigsPage() {
   const { data, error, retry } = useLoad(loadOnRigs);
   const ix = data?.data;
   useRestoreScroll(!!ix);
-  return <Frame><MainTabs on="rigs" /><RigsTabs on={view} groups={ix?.summary.wells.groups} />
-    {error ? <Failed error={error} retry={retry} /> : !ix ? <BrandLoader label="Loading rigs…" /> : view === "rigs" ? <RigsView ix={ix} /> : <CountView ix={ix} />}
+  return <Frame><MainTabs on="rigs" />
+    {error ? <Failed error={error} retry={retry} /> : !ix ? <BrandLoader label="Loading rigs…" /> : <RigsView ix={ix} />}
   </Frame>;
 }

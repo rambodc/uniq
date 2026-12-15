@@ -120,7 +120,7 @@ service cloud.firestore {
     }
     // Inventory Bot v2: the site reads only the published inventory lists and the usage / on-rigs / low-stock views (JSON text in chunks). Tickets, stock, pulls and runs go through callables.
     match /inventoryBot/v2/views/{viewId} {
-      allow read: if canReadInventoryBot() && (viewId in ["xpressInventory", "mimInventory", "usage", "onRigs", "lowStock", "productCatalog"] || viewId.matches("(usage|onRigs|lowStock|productCatalog)_p[0-9]+"));
+      allow read: if canReadInventoryBot() && (viewId in ["xpressInventory", "mimInventory", "usage", "onRigs", "lowStock", "productCatalog", "inventoryCount"] || viewId.matches("(usage|onRigs|lowStock|productCatalog|inventoryCount)_p[0-9]+"));
       allow write: if false;
     }
 

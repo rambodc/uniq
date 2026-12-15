@@ -1,0 +1,23 @@
+/* Inventory Count (mockup, Dec 14, 2026) */
+.ic-stats .ib-stat small{display:block;margin-top:3px;font-size:12px;color:var(--portal-muted)}
+.ic-stats .ib-stat.ic-total{border-color:color-mix(in srgb,var(--portal-teal) 50%,var(--portal-line));background:color-mix(in srgb,var(--portal-teal) 8%,var(--portal-panel))}
+.ic-stats .ib-stat.ic-total b{color:var(--portal-teal)}
+.ic-table .ib-pn{width:44%}
+.ic-table td.n{font-variant-numeric:tabular-nums}
+.ic-table .ib-tot>b{font-size:17px}
+.ic-table .ic-zero,.ic-zero{color:var(--portal-muted)}
+.ic-name{gap:12px}
+.ic-row.is-open>td{background:color-mix(in srgb,var(--portal-teal) 7%,transparent);border-bottom-color:transparent}
+.ic-detail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.ic-detail>div{border:1px solid var(--portal-line);border-radius:12px;background:var(--portal-panel-solid);padding:10px 14px;min-width:0}
+.ic-detail h4{margin:0 0 6px;font-size:13px;font-weight:700;color:var(--portal-text)}
+.ic-detail .ix-li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--portal-line);font-size:13.5px}
+.ic-detail .ix-li:first-of-type{border-top:0}
+.ic-detail .ix-li .m{color:var(--portal-muted)}
+.ic-detail .ib-link{margin-top:6px}
+.ic-cardh{align-items:center!important}
+.ic-cardh h3 .ix-pack{font-weight:500}
+.ic-cardtot{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;padding:8px 12px;border-radius:12px;background:color-mix(in srgb,var(--portal-teal) 9%,transparent)}
+.ic-cardtot span{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--portal-muted)}
+.ic-cardtot b{font-size:22px;color:var(--portal-teal);font-variant-numeric:tabular-nums}
+@media(max-width:900px){.ic-detail{grid-template-columns:1fr}}
