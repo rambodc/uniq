@@ -32,6 +32,12 @@ export const loadUsage = () => chunked<Pu>("usage");
 export const loadOnRigs = () => chunked<Ix>("onRigs");
 export const loadLowStock = () => chunked<LowData>("lowStock");
 
+/** Product names and each product's newest Xpress tickets, built by the box (v2_sync.mjs) into views/productCatalog. No prices. */
+export type CatProduct = { id: string; name: string; unit: string; xpressNames: string[]; mimNames: string[]; appNames: string[] };
+export type RecentTicket = { id: string; number: string; typeLabel: string; date: string; customer: string; warehouseCode: string; warehouseName: string; hasPdf: boolean; lines: { qty: number | null; unit: string }[] };
+export type ProductCatalog = { generatedAt: string; products: CatProduct[]; recent: Record<string, { total: number; tickets: RecentTicket[] }> };
+export const loadProductCatalog = () => chunked<ProductCatalog>("productCatalog");
+
 const TZ = "America/Edmonton";
 export function fmtDate(value: string | null | undefined) {
   if (!value) return "—";

@@ -1,17 +1,19 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, FileText, Link2, RefreshCw, Search, Unlink } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronRight, FileText, Link2, RefreshCw, Search, Unlink } from "lucide-react";
 import { PageShell } from "../auth/Shell";
 import { BrandLoader, Spinner } from "../core/loaders";
 import { messageOf } from "../core/api";
 import { openTicketPdf } from "./ticketPdf";
 import { warehouseLabel } from "./warehouseNames";
+import { palletFor, productHref, useCatalog } from "./catalog";
+import { Thumb, packLabel } from "./Thumb";
 import { matchScore, normSearch, searchRows } from "./smartSearch";
 import { MobileSort, SortTh, ZeroChip, isZeroStock, nextSort, readSort, sortRows, type SortKind } from "./tableTools";
 import {
   cachedTickets, fetchTicket, fmtDate, fmtDateTime, forgetTickets, loadMimInventory, loadTickets, loadXpressInventory, nf, qty, reasonText, searchWells, setTicketWell, statusLabel,
-  type MimInventory, type TicketDetail as Detail, type TicketList, type Well, type XpressInventory,
+  type InvRow, type MimInventory, type TicketDetail as Detail, type TicketList, type Well, type XpressInventory,
 } from "./data";
 
 const PAGE = 25;
@@ -71,11 +73,24 @@ export function useLoad<T>(load: () => Promise<T | null>, deps: unknown[] = []) 
 }
 
 /* ---------- Xpress · Inventory ---------- */
+function Stats({ items }: { items: [string, string, string?][] }) {
+  return <div className="ib-statrow">{items.map(([l, v, t]) => <div key={l} className={"ib-stat " + (t || "")}><span>{l}</span><b>{v}</b></div>)}</div>;
+}
+const cityOf = (code: string, name: string) => warehouseLabel(code, name).split(" – ")[0];
+const tone = (v: number) => (v < 0 ? "neg" : v === 0 ? "zero" : "");
+function ProductLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+  const dl = useDetailLink();
+  return <Link to={href} state={dl.state} onClick={dl.onClick} className={className}>{children}</Link>;
+}
+function StockCell({ v, max }: { v: number; max: number }) {
+  return <span className="ib-tot"><b className={tone(v)}>{qty(v)}</b><i className="ib-bar" aria-hidden="true"><b style={{ width: v > 0 ? Math.max(4, (v / max) * 100) + "%" : "0" }} /></i></span>;
+}
 export function XpressInventoryPage() {
   const [sp, set] = useParam();
   const q = sp.get("q") || "", open = sp.get("open") || "", page = Number(sp.get("p") || 0);
   const hideZero = sp.get("z") === "1";
   const sort = readSort(sp);
+  const cat = useCatalog();
   const onSort = (k: string, kind: SortKind) => set(k ? { ...nextSort(sort, k, kind), p: null } : { sort: null, dir: null, p: null });
   const { data, error, retry } = useLoad<XpressInventory>(loadXpressInventory);
   const zeros = (data?.rows || []).filter((p) => isZeroStock(p.total)).length;
@@ -84,42 +99,55 @@ export function XpressInventoryPage() {
     wells: ["num", (p) => p.activeWells || null], total: ["num", (p) => p.total],
   }), [data, q, hideZero, sort]);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
+  const max = Math.max(1, ...shown.map((p) => p.total));
   useRestoreScroll(!!data);
   const toggleOpen = (name: string, isOpen: boolean) => { if (!isOpen) rememberScroll(); set({ open: isOpen ? null : name }, !isOpen); };
+  const meta = (p: InvRow) => <span className="ib-meta"><span className="ib-pack">{packLabel(palletFor(cat, p.name, p.unit), p.unit)}</span>{p.wh.length > 0 && <span className="ib-cities">{cityOf(p.wh[0].code, p.wh[0].name)}{p.wh.length > 1 ? " +" + (p.wh.length - 1) : ""}</span>}</span>;
   return <Frame>
     <MainTabs on="xpress" />
     <SubTabs on="inv" count={cachedTickets()?.counts.all} />
     {error ? <Failed error={error} retry={retry} /> : !data ? <BrandLoader label="Loading Xpress inventory…" /> : <>
-      <p className="ib-pull">Xpress warehouse stock, pulled {fmtDateTime(data.collectedAt)}. {data.warehouses.length} warehouses with stock · {nf(data.rows.length)} products.</p>
+      <p className="ib-pull">Xpress warehouse stock, pulled {fmtDateTime(data.collectedAt)}.</p>
+      <Stats items={[["Products", nf(data.rows.length)], ["In stock", nf(data.rows.length - zeros)], ["Zero stock", nf(zeros), zeros ? "warn" : ""], ["Warehouses", nf(data.warehouses.length)]]} />
       <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v, p: null })} placeholder="Search products" /></div>
       <div className="ib-chips ib-zerochips" role="group" aria-label="Filter products"><ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1", p: null })} /></div>
       <MobileSort cols={[["name", "Product"], ["wh", "Warehouses", "num"], ["committed", "Committed", "num"], ["available", "Available", "num"], ["wells", "Active wells", "num"], ["total", "Total", "num"]]} sort={sort} onSort={onSort} />
       <div className="ib-card ib-tablecard">
         <table className="ib-table ib-inv">
           <thead><tr><SortTh label="Product" k="name" sort={sort} onSort={onSort} /><SortTh label="Warehouses" k="wh" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Committed" k="committed" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Available" k="available" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Active wells" k="wells" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Total" k="total" kind="num" cls="n" sort={sort} onSort={onSort} /></tr></thead>
-          <tbody>{shown.map((p) => { const isOpen = open === p.name; return <Fragment key={p.name}>
-            <tr className={"ib-rowbtn" + (isOpen ? " is-open" : "")}>
-              <td className="ib-pn"><button type="button" aria-expanded={isOpen} onClick={() => toggleOpen(p.name, isOpen)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<span>{p.name}</span></button></td>
-              <td className="n">{p.wh.length}</td><td className="n">{qty(p.committed)}</td><td className="n">{qty(p.available)}</td><td className="n">{p.activeWells || "—"}</td><td className="n strong">{qty(p.total)}</td>
+          <tbody>{shown.map((p) => { const isOpen = open === p.name; const pick = palletFor(cat, p.name, p.unit); const href = productHref(cat, p.name); return <Fragment key={p.name}>
+            <tr className={"ib-prow" + (isOpen ? " is-open" : "")}>
+              <td className="ib-pn"><div className="ib-pcell">
+                <button type="button" className="ib-exp" aria-expanded={isOpen} aria-label={(isOpen ? "Hide" : "Show") + " warehouses for " + p.name} onClick={() => toggleOpen(p.name, isOpen)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button>
+                <ProductLink href={href} className="ib-thumblink"><Thumb pick={pick} name={p.name} /></ProductLink>
+                <div className="ib-ptext"><ProductLink href={href} className="ib-plink">{p.name}</ProductLink>{meta(p)}</div>
+              </div></td>
+              <td className="n">{p.wh.length}</td><td className="n">{qty(p.committed)}</td><td className={"n " + tone(p.available)}>{qty(p.available)}</td><td className="n">{p.activeWells || "—"}</td><td className="n"><StockCell v={p.total} max={max} /></td>
             </tr>
-            {isOpen && <tr className="ib-expand"><td colSpan={6}><WhList p={p} /></td></tr>}
+            {isOpen && <tr className="ib-expand"><td colSpan={6}><WhList p={p} href={href} /></td></tr>}
           </Fragment>; })}</tbody>
         </table>
-        <div className="ib-cards">{shown.map((p) => { const isOpen = open === p.name; return <article className="ib-pcard ib-rowbtn" key={p.name}>
-          <button type="button" className="ib-pcard-h" aria-expanded={isOpen} onClick={() => toggleOpen(p.name, isOpen)}><h3>{p.name}</h3>{isOpen ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</button>
-          <dl><div><dt>Warehouses</dt><dd>{p.wh.length}</dd></div><div><dt>Committed</dt><dd>{qty(p.committed)}</dd></div><div><dt>Available</dt><dd>{qty(p.available)}</dd></div><div><dt>Active wells</dt><dd>{p.activeWells || "—"}</dd></div><div className="tot"><dt>Total</dt><dd>{qty(p.total)}</dd></div></dl>
-          {isOpen && <WhList p={p} />}
+        <div className="ib-cards">{shown.map((p) => { const isOpen = open === p.name; const pick = palletFor(cat, p.name, p.unit); const href = productHref(cat, p.name); return <article className={"ib-pcard" + (isOpen ? " is-open" : "")} key={p.name}>
+          <div className="ib-pcard-h">
+            <ProductLink href={href} className="ib-thumblink"><Thumb pick={pick} name={p.name} size="md" /></ProductLink>
+            <div className="ib-ptext"><h3><ProductLink href={href} className="ib-plink">{p.name}</ProductLink></h3>{meta(p)}</div>
+            <button type="button" className="ib-exp" aria-expanded={isOpen} aria-label={(isOpen ? "Hide" : "Show") + " warehouses for " + p.name} onClick={() => toggleOpen(p.name, isOpen)}>{isOpen ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</button>
+          </div>
+          <dl><div className="tot"><dt>Total</dt><dd className={tone(p.total)}>{qty(p.total)}</dd></div><div><dt>Available</dt><dd className={tone(p.available)}>{qty(p.available)}</dd></div><div><dt>Committed</dt><dd>{qty(p.committed)}</dd></div><div><dt>Warehouses</dt><dd>{p.wh.length}</dd></div><div><dt>Active wells</dt><dd>{p.activeWells || "—"}</dd></div></dl>
+          {isOpen && <WhList p={p} href={href} />}
         </article>; })}</div>
         {!rows.length && <p className="ib-empty">{q ? "No products match “" + q + "”." : "No stock in the latest pull."}</p>}
         <Pager page={page} total={rows.length} onPage={(n) => set({ p: n })} />
       </div>
-      <p className="ib-foot">Active wells = main wells (active, or reported in the last 90 days) with a linked Xpress ticket for the product.</p>
+      <p className="ib-foot">Pictures show the package type, not the exact product. Active wells = main wells (active, or reported in the last 90 days) with a linked Xpress ticket for the product.</p>
     </>}
   </Frame>;
 }
-function WhList({ p }: { p: XpressInventory["rows"][number] }) {
+function WhList({ p, href }: { p: XpressInventory["rows"][number]; href: string }) {
+  const dl = useDetailLink();
   return <div className="ib-whlist"><div className="ib-whh"><span>Warehouse</span><span className="n">Committed</span><span className="n">Available</span><span className="n">Total</span></div>
-    {p.wh.map((w) => <div className="ib-whr" key={w.code}><span>{warehouseLabel(w.code, w.name)}</span><span className="n">{qty(w.committed)}</span><span className="n">{qty(w.available)}</span><span className="n strong">{qty(w.onHand)}</span></div>)}</div>;
+    {p.wh.map((w) => <div className="ib-whr" key={w.code}><Link className="ib-whlink" to={"/inventory-bot/usage?view=low&wh=" + encodeURIComponent(w.code)} state={dl.state} onClick={dl.onClick}>{warehouseLabel(w.code, w.name)}<ArrowUpRight size={13} aria-hidden="true" /></Link><span className="n">{qty(w.committed)}</span><span className="n">{qty(w.available)}</span><span className="n strong">{qty(w.onHand)}</span></div>)}
+    <div className="ib-whfoot"><Link className="ib-link" to={href} state={dl.state} onClick={dl.onClick}>Open product page<ArrowUpRight size={14} aria-hidden="true" /></Link></div></div>;
 }
 
 /* ---------- Xpress · Tickets ---------- */
@@ -301,6 +329,7 @@ export function MimInventoryPage() {
   const q = sp.get("q") || "", page = Number(sp.get("p") || 0);
   const hideZero = sp.get("z") === "1";
   const sort = readSort(sp);
+  const cat = useCatalog();
   const onSort = (k: string, kind: SortKind) => set(k ? { ...nextSort(sort, k, kind), p: null } : { sort: null, dir: null, p: null });
   const { data, error, retry } = useLoad<MimInventory>(loadMimInventory);
   const zeros = (data?.rows || []).filter((p) => isZeroStock(p.total)).length;
@@ -308,11 +337,13 @@ export function MimInventoryPage() {
     name: ["text", (p) => p.name], committed: ["num", (p) => p.committed], available: ["num", (p) => p.available], total: ["num", (p) => p.total],
   }), [data, q, hideZero, sort]);
   const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
+  const max = Math.max(1, ...shown.map((p) => p.total));
   useRestoreScroll(!!data);
   return <Frame>
     <MainTabs on="mim" />
     {error ? <Failed error={error} retry={retry} /> : !data ? <BrandLoader label="Loading MIM inventory…" /> : <>
-      <p className="ib-pull">{data.warehouse} warehouse, last pulled {fmtDateTime(data.collectedAt)}. {nf(data.rows.length)} products.</p>
+      <p className="ib-pull">{data.warehouse} warehouse, last pulled {fmtDateTime(data.collectedAt)}.</p>
+      <Stats items={[["Products", nf(data.rows.length)], ["In stock", nf(data.rows.length - zeros)], ["Zero stock", nf(zeros), zeros ? "warn" : ""], ["Warehouse", shortWh(data.warehouse)]]} />
       <p className="ib-soon"><b>MIM tickets come later.</b> Today this tab shows warehouse stock only, so Active wells fills in once MIM tickets are pulled.</p>
       <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v, p: null })} placeholder="Search products" /></div>
       <div className="ib-chips ib-zerochips" role="group" aria-label="Filter products"><ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1", p: null })} /></div>
@@ -320,13 +351,23 @@ export function MimInventoryPage() {
       <div className="ib-card ib-tablecard">
         <table className="ib-table ib-inv">
           <thead><tr><SortTh label="Product" k="name" sort={sort} onSort={onSort} /><th className="n">Warehouse</th><SortTh label="Committed" k="committed" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Available" k="available" kind="num" cls="n" sort={sort} onSort={onSort} /><th className="n">Active wells</th><SortTh label="Total" k="total" kind="num" cls="n" sort={sort} onSort={onSort} /></tr></thead>
-          <tbody>{shown.map((p, i) => <tr key={p.name + i}><td className="ib-pn"><span className="plain">{p.name}</span></td><td className="n">{shortWh(data.warehouse)}</td><td className="n">{qty(p.committed)}</td><td className="n">{qty(p.available)}</td><td className="n dim">—</td><td className="n strong">{qty(p.total)}</td></tr>)}</tbody>
+          <tbody>{shown.map((p, i) => { const pick = palletFor(cat, p.name, p.pack); const href = productHref(cat, p.name); return <tr className="ib-prow" key={p.name + i}>
+            <td className="ib-pn"><div className="ib-pcell">
+              <ProductLink href={href} className="ib-thumblink"><Thumb pick={pick} name={p.name} /></ProductLink>
+              <div className="ib-ptext"><ProductLink href={href} className="ib-plink">{p.name}</ProductLink><span className="ib-meta"><span className="ib-pack">{packLabel(pick, p.pack)}</span></span></div>
+            </div></td>
+            <td className="n"><span className="ib-whchip">{shortWh(data.warehouse)}</span></td><td className="n">{qty(p.committed)}</td><td className={"n " + tone(p.available)}>{qty(p.available)}</td><td className="n dim">—</td><td className="n"><StockCell v={p.total} max={max} /></td></tr>; })}</tbody>
         </table>
-        <div className="ib-cards">{shown.map((p, i) => <article className="ib-pcard" key={p.name + i}><h3>{p.name}</h3>
-          <dl><div><dt>Warehouse</dt><dd className="sm">{shortWh(data.warehouse)}</dd></div><div><dt>Committed</dt><dd>{qty(p.committed)}</dd></div><div><dt>Available</dt><dd>{qty(p.available)}</dd></div><div><dt>Active wells</dt><dd>—</dd></div><div className="tot"><dt>Total</dt><dd>{qty(p.total)}</dd></div></dl></article>)}</div>
+        <div className="ib-cards">{shown.map((p, i) => { const pick = palletFor(cat, p.name, p.pack); const href = productHref(cat, p.name); return <article className="ib-pcard" key={p.name + i}>
+          <div className="ib-pcard-h">
+            <ProductLink href={href} className="ib-thumblink"><Thumb pick={pick} name={p.name} size="md" /></ProductLink>
+            <div className="ib-ptext"><h3><ProductLink href={href} className="ib-plink">{p.name}</ProductLink></h3><span className="ib-meta"><span className="ib-pack">{packLabel(pick, p.pack)}</span><span className="ib-cities">{shortWh(data.warehouse)}</span></span></div>
+          </div>
+          <dl><div className="tot"><dt>Total</dt><dd className={tone(p.total)}>{qty(p.total)}</dd></div><div><dt>Available</dt><dd className={tone(p.available)}>{qty(p.available)}</dd></div><div><dt>Committed</dt><dd>{qty(p.committed)}</dd></div></dl></article>; })}</div>
         {!rows.length && <p className="ib-empty">{q ? "No products match “" + q + "”." : "No stock in the latest pull."}</p>}
         <Pager page={page} total={rows.length} onPage={(n) => set({ p: n })} />
       </div>
+      <p className="ib-foot">Pictures show the package type, not the exact product.</p>
     </>}
   </Frame>;
 }
