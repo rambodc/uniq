@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 import PageShell from "../auth/Shell";
 import { useAuth } from "../auth/AuthContext";
 import { BrandLoader } from "../core/loaders";
-import { errorText, loadLicence, type LicenceData } from "./api";
+import { errorText, loadLicence, startDraft, type LicenceData } from "./api";
 import { BASE, Head, StatusChip, fmtDate, qty, useBack, useScrollMemory } from "./ui";
 import MiniMap from "./MiniMap";
 
@@ -15,7 +15,9 @@ export default function LicencePage() {
   const [data, setData] = useState<LicenceData | null>(memo.get(licence) || null);
   const [error, setError] = useState("");
   const [more, setMore] = useState(false), [ran, setRan] = useState(false);
+  const [starting, setStarting] = useState(false), [startError, setStartError] = useState("");
   const back = useBack(BASE);
+  const navigate = useNavigate();
   const { can } = useAuth();
   useScrollMemory("licence." + licence, !!data);
 
@@ -25,6 +27,11 @@ export default function LicencePage() {
     return () => { live = false; };
   }, [licence]);
 
+  const start = async () => {
+    setStarting(true); setStartError("");
+    try { await startDraft(licence, data?.templates[0]?.id || "t1"); memo.delete(licence); navigate(BASE + "/p/" + licence, { replace: false }); }
+    catch (e) { setStartError(errorText(e)); setStarting(false); }
+  };
 
   const l = data?.licence;
   const status = data?.program?.status || "new";
@@ -42,6 +49,10 @@ export default function LicencePage() {
             <section className="wp-card">
               <p className="wp-card-title">Drilling fluid program</p>
               {data.templates.slice(0, 1).map((t) => <Link key={t.id} className="wp-pick" to={BASE + "/settings/templates/" + t.id}><span className="wp-pick-icon"><FileText size={16} aria-hidden="true" /></span><span>{t.name} · {t.title}</span><ChevronRight size={17} aria-hidden="true" /></Link>)}
+              {status === "new"
+                ? <button type="button" className="wp-btn is-primary is-big" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start draft"}</button>
+                : <Link className="wp-btn is-primary is-big" to={BASE + "/p/" + l.licence}>Open program</Link>}
+              {startError && <p className="wp-error">{startError}</p>}
             </section>
             <section className="wp-card wp-facts">
               <dl>

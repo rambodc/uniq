@@ -4,13 +4,15 @@ import LicencePage from "./LicencePage";
 import SettingsPage from "./Settings";
 import MudSystemPage from "./MudSystemPage";
 import TemplatePage from "./TemplatePage";
+import ProgramPage from "./ProgramPage";
 import "./wellplanner.css";
 
-/** Well Planner: /well-planner (map + licences), /licence/:licence, /settings (tabs), /settings/mud/:id, /settings/templates/:id. */
+/** Well Planner: /well-planner (map + licences), /licence/:licence, /p/:licence (program review), /settings (tabs), /settings/mud/:id, /settings/templates/:id. */
 export default function WellPlannerApp() {
   return <Routes>
     <Route index element={<Home />} />
     <Route path="licence/:licence" element={<LicencePage />} />
+    <Route path="p/:licence" element={<ProgramPage />} />
     <Route path="settings" element={<SettingsPage />} />
     <Route path="settings/mud/:id" element={<MudSystemPage />} />
     <Route path="settings/templates/:id" element={<TemplatePage />} />

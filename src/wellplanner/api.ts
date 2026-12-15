@@ -35,6 +35,27 @@ export const loadTemplates = () => call<{ list: TemplateItem[] }>("wpTemplates")
 export const loadSettings = () => call<{ settings: { licenceDays: number } }>("wpSettings");
 export const saveSettings = (licenceDays: number) => call<{ settings: { licenceDays: number } }>("wpSaveSettings", { licenceDays });
 
+// ---------- programs ----------
+export type ProposalState = "pending" | "accepted" | "edited" | "rejected" | "replaced";
+export type Proposal = { id: string; page: number; field: string; proposed: unknown; reason: string; state: ProposalState; final?: unknown; at: string; by?: string; source: "page" | "chat" };
+export type Person = { uid: string; name: string };
+export type ProgramMud = { id: string; name: string; reason: string; by: string; state: "pending" | "approved"; approvedAt?: string; approvedBy?: Person; pickedBy?: Person };
+export type PageReview = { state: "open" | "approved"; prepared?: boolean; at?: string; by?: string; reopened?: string };
+export type ChatMessage = { role: "user" | "assistant"; text: string; at: string; by?: string; page: number | null; proposals?: string[] };
+export type LogEntry = { at: string; by: string; name: string; type: string; note: string; page?: number; field?: string };
+export type Revision = { rev: number; at: string; by: string; json: string; pdf?: string | null };
+export type Program = {
+  licence: string; templateId: string; status: Status; rev: number; createdAt: string; createdBy: Person | null; updatedAt: string; updatedBy: Person | null;
+  mudSystem: ProgramMud | null; mudProposal: { id: string; name: string; reason: string; at: string } | null; declined: string[];
+  values: Record<string, unknown>; review: { step: number; pages: Record<string, PageReview> }; proposals: Proposal[]; chat: ChatMessage[]; changeLog: LogEntry[];
+  prices?: Record<string, number>; priceOverrides?: Record<string, boolean>; readyAt: string | null; readyBy: Person | null; revisions: Revision[];
+};
+export type ProgramData = { program: Program; licence: LicenceFacts; nearby: NearbyWell[]; tops: { name: string; tvd: number; n: number }[]; mudSystems: MudSystem[]; images: Record<string, string>; showPricing: boolean };
+export const loadProgram = (licence: string) => call<ProgramData>("wpProgram", { licence }, 90_000);
+export const startDraft = (licence: string, templateId: string) => call<Program>("wpProgramAct", { licence, action: "start", templateId });
+export const act = (licence: string, action: string, data: Record<string, unknown> = {}) => call<Program>("wpProgramAct", { ...data, licence, action });
+export const grok = (licence: string, action: "proposeMud" | "preparePage" | "chat", data: Record<string, unknown> = {}) => call<{ program: Program }>("wpGrok", { ...data, licence, action }, 290_000).then((r) => r.program);
+
 export function errorText(error: unknown, fallback = "Something went wrong. Try again.") {
   const code = String((error as { code?: string })?.code ?? "");
   const message = error instanceof Error ? error.message.replace(/\s*\[\d{3}\]$/, "") : "";
