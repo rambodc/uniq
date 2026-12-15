@@ -1,0 +1,45 @@
+// Post effects for the 3D viewer (pmndrs postprocessing + N8AO). Loaded only when an effect is turned on.
+import { HalfFloatType, type Camera, type Scene, type Vector3, type WebGLRenderer } from "three";
+import { BloomEffect, DepthOfFieldEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect, type Pass } from "postprocessing";
+import { N8AOPostPass } from "n8ao";
+
+export interface EffectFlags { ao: boolean; bloom: boolean; dof: boolean; vignette: boolean; smaa: boolean; aoHalfRes: boolean }
+
+export interface Effects {
+  render(dt: number): void;
+  setSize(width: number, height: number): void;
+  setFocus(target: Vector3): void;
+  dispose(): void;
+}
+
+export function createEffects(renderer: WebGLRenderer, scene: Scene, camera: Camera, flags: EffectFlags, width: number, height: number): Effects {
+  const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: 0 });
+  composer.addPass(new RenderPass(scene, camera));
+  let ao: { setSize(w: number, h: number): void; configuration: Record<string, unknown> } | null = null;
+  if (flags.ao) {
+    const pass = new N8AOPostPass(scene, camera, width, height);
+    Object.assign(pass.configuration, { aoRadius: 2.2, distanceFalloff: 1.2, intensity: 2.6, aoSamples: flags.aoHalfRes ? 12 : 16, denoiseSamples: 8, denoiseRadius: 10, halfRes: flags.aoHalfRes, gammaCorrection: false, screenSpaceRadius: false });
+    composer.addPass(pass as unknown as Pass);
+    ao = pass;
+  }
+  if (flags.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
+  let dof: DepthOfFieldEffect | null = null;
+  if (flags.dof) { dof = new DepthOfFieldEffect(camera, { focusDistance: 60, focusRange: 45, bokehScale: 2.2 }); composer.addPass(new EffectPass(camera, dof)); }
+  const finals = [];
+  if (flags.bloom) finals.push(new BloomEffect({ luminanceThreshold: 1.25, luminanceSmoothing: 0.25, intensity: 0.85, mipmapBlur: true, radius: 0.7 }));
+  if (flags.vignette) finals.push(new VignetteEffect({ offset: 0.32, darkness: 0.5 }));
+  finals.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
+  composer.addPass(new EffectPass(camera, ...finals));
+  composer.setSize(width, height, false);
+  return {
+    render(dt) { composer.render(dt); },
+    setSize(w, h) { composer.setSize(w, h, false); ao?.setSize(w, h); },
+    setFocus(target) {
+      if (!dof) return;
+      dof.target = target;
+      const d = camera.position.distanceTo(target);
+      dof.cocMaterial.focusRange = Math.max(8, d * 0.7);
+    },
+    dispose() { composer.dispose(); },
+  };
+}
