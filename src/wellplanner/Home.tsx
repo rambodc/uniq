@@ -200,7 +200,7 @@ function HomeMap({ data, statusOf, sel, onBounds, onSelect }: { data: HomeData; 
         m.addLayer({ id: "ring", type: "line", source: "ring", paint: { "line-color": "#ffffff", "line-width": 1.5, "line-dasharray": [3, 2] } });
         m.addSource("lic", { type: "geojson", data: licGeo });
         m.addLayer({ id: "lic", type: "circle", source: "lic", paint: {
-          "circle-radius": ["case", ["==", ["get", "x"], 1], 9, ["interpolate", ["linear"], ["zoom"], 5, 4, 10, 6.5]],
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, ["case", ["==", ["get", "x"], 1], 9, 4], 10, ["case", ["==", ["get", "x"], 1], 9, 6.5]],
           "circle-color": ["case", ["==", ["get", "x"], 1], "#f05a3c", ["match", ["get", "s"], "draft", "#f5a524", "ready", "#0c9a78", "#ffffff"]],
           "circle-stroke-color": ["case", ["==", ["get", "x"], 1], "#ffffff", ["match", ["get", "s"], "new", "#06202b", "#ffffff"]], "circle-stroke-width": ["case", ["==", ["get", "x"], 1], 3, 1.6] } });
         m.on("click", "lic", (e) => { const l = e.features?.[0]?.properties?.l; if (l) cb.current.onSelect(String(l)); });
