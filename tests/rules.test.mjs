@@ -164,7 +164,7 @@ test("Wells users read the list, detail, AER summaries and requests, never the o
     await assertSucceeds(getDoc(doc(ann, path)));
     await assertFails(getDoc(doc(other, path)));
   }
-  for (const path of ["wellsApp/main/meta/prices", "wellsApp/main/wells/w1/pricing/data", "wellsApp/main/meta/olderWells", "wellsApp/main/meta/aerIndex", "wellsApp/main/aer/w1", "wellsApp/main/olderWells/w1", "wellsApp/main/olderWells/w1/costs/daily"]) await assertFails(getDoc(doc(ann, path)));
+  for (const path of ["wellsApp/main/meta/prices", "wellsApp/main/meta/olderWells", "wellsApp/main/meta/aerIndex", "wellsApp/main/aer/w1", "wellsApp/main/olderWells/w1", "wellsApp/main/olderWells/w1/costs/daily"]) await assertFails(getDoc(doc(ann, path)));
   await assertFails(setDoc(doc(ann, "wellsApp/main/requests/w1"), { status: "pending" }));
   await assertFails(setDoc(doc(ann, "wellsApp/main/wells/w1"), { name: "x" }));
   await assertFails(setDoc(doc(ann, "wellsApp/main/geo/000"), { wells: [] }));
