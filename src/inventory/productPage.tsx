@@ -73,7 +73,7 @@ export default function ProductPage() {
       <div className="ib-two">
         <section className="ib-card"><h3 className="ib-h"><Building2 size={18} aria-hidden="true" />Stock by warehouse</h3>
           {whList.length || sel?.src === "MIM" ? <ul className="ib-whs">
-            {whList.map((w) => <li key={w.code}><div className="top"><Link to={"/inventory-bot/usage?view=low&wh=" + encodeURIComponent(w.code)} state={dl.state} onClick={dl.onClick}>{w.label}<ArrowUpRight size={14} aria-hidden="true" /></Link><b>{qty(w.onHand)}</b></div>
+            {whList.map((w) => <li key={w.code}><div className="top"><Link to={"/inventory-bot/count?view=low&wh=" + encodeURIComponent(w.code)} state={dl.state} onClick={dl.onClick}>{w.label}<ArrowUpRight size={14} aria-hidden="true" /></Link><b>{qty(w.onHand)}</b></div>
               <i className="ib-bar"><b style={{ width: Math.max(2, (w.onHand / maxWh) * 100) + "%" }} /></i><small>{qty(w.committed)} committed · {qty(w.available)} available</small></li>)}
             {sel?.src === "MIM" && [sel].map((r) => <li key={"m" + r.name}><div className="top"><Link to={"/inventory-bot/mim"} state={dl.state} onClick={dl.onClick}>MIM · PR Premium<ArrowUpRight size={14} aria-hidden="true" /></Link><b>{qty(r.total)}</b></div><i className="ib-bar"><b style={{ width: "100%" }} /></i><small>{qty(r.committed)} committed · {qty(r.available)} available</small></li>)}
           </ul> : <p className="ib-hint">None of the warehouses has this product in the latest pull.</p>}

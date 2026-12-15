@@ -21,13 +21,14 @@ const PAGE = 25;
 export function Frame({ children, backTo = "/dashboard", onBack, title = "Inventory Bot", eyebrow = "Mini app" }: { children: ReactNode; backTo?: string; onBack?: (e: React.MouseEvent<HTMLAnchorElement>) => void; title?: string; eyebrow?: string }) {
   return <PageShell title={title} eyebrow={eyebrow} appId="inventoryBot" back backTo={backTo} onBack={onBack}><div className="ib">{children}</div></PageShell>;
 }
-export function MainTabs({ on }: { on: "xpress" | "mim" | "usage" | "rigs" }) {
+export function MainTabs({ on }: { on: "xpress" | "mim" | "usage" | "rigs" | "count" }) {
   const tab = (id: typeof on, to: string, label: string) => <Link to={to} className={on === id ? "active" : ""} aria-current={on === id ? "page" : undefined}>{label}</Link>;
   return <nav className="inv-tabs ib-tabs" aria-label="Inventory Bot">
     {tab("xpress", "/inventory-bot", "Xpress Inventory")}
     {tab("mim", "/inventory-bot/mim", "MIM Inventory")}
-    {tab("usage", "/inventory-bot/usage", "Product Usage")}
     {tab("rigs", "/inventory-bot/rigs", "On Rigs")}
+    {tab("usage", "/inventory-bot/usage", "Product Usage")}
+    {tab("count", "/inventory-bot/count", "Inventory Count")}
   </nav>;
 }
 function SubTabs({ on, count }: { on: "inv" | "tickets"; count?: number }) {
@@ -146,7 +147,7 @@ export function XpressInventoryPage() {
 function WhList({ p, href }: { p: XpressInventory["rows"][number]; href: string }) {
   const dl = useDetailLink();
   return <div className="ib-whlist"><div className="ib-whh"><span>Warehouse</span><span className="n">Committed</span><span className="n">Available</span><span className="n">Total</span></div>
-    {p.wh.map((w) => <div className="ib-whr" key={w.code}><Link className="ib-whlink" to={"/inventory-bot/usage?view=low&wh=" + encodeURIComponent(w.code)} state={dl.state} onClick={dl.onClick}>{warehouseLabel(w.code, w.name)}<ArrowUpRight size={13} aria-hidden="true" /></Link><span className="n">{qty(w.committed)}</span><span className="n">{qty(w.available)}</span><span className="n strong">{qty(w.onHand)}</span></div>)}
+    {p.wh.map((w) => <div className="ib-whr" key={w.code}><Link className="ib-whlink" to={"/inventory-bot/count?view=low&wh=" + encodeURIComponent(w.code)} state={dl.state} onClick={dl.onClick}>{warehouseLabel(w.code, w.name)}<ArrowUpRight size={13} aria-hidden="true" /></Link><span className="n">{qty(w.committed)}</span><span className="n">{qty(w.available)}</span><span className="n strong">{qty(w.onHand)}</span></div>)}
     <div className="ib-whfoot"><Link className="ib-link" to={href} state={dl.state} onClick={dl.onClick}>Open product page<ArrowUpRight size={14} aria-hidden="true" /></Link></div></div>;
 }
 
