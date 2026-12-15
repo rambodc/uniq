@@ -10,7 +10,7 @@ const ring = (lat: number, lon: number, km: number) => {
 };
 
 /** Satellite map of a licence: the surface location, a ring of ringKm and the UniqEnergy wells around it. */
-export default function MiniMap({ center, wells, ringKm = 5, interactive = true }: { center: MiniPoint; wells: MiniPoint[]; ringKm?: number; interactive?: boolean }) {
+export default function MiniMap({ center, wells, aer = [], ringKm = 5, interactive = true }: { center: MiniPoint; wells: MiniPoint[]; aer?: MiniPoint[]; ringKm?: number; interactive?: boolean }) {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let disposed = false, remove = () => {};
@@ -23,6 +23,8 @@ export default function MiniMap({ center, wells, ringKm = 5, interactive = true 
       m.on("load", () => {
         m.addSource("ring", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: r } } });
         m.addLayer({ id: "ring", type: "line", source: "ring", paint: { "line-color": "#ffffff", "line-width": 1.4, "line-dasharray": [3, 3], "line-opacity": 0.85 } });
+        m.addSource("aer", { type: "geojson", data: { type: "FeatureCollection", features: aer.map((w) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [w.lon, w.lat] } })) } });
+        m.addLayer({ id: "aer", type: "circle", source: "aer", paint: { "circle-radius": 3.4, "circle-color": "#ffffff", "circle-opacity": 0.7 } });
         m.addSource("wells", { type: "geojson", data: { type: "FeatureCollection", features: wells.map((w) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [w.lon, w.lat] } })) } });
         m.addLayer({ id: "wells", type: "circle", source: "wells", paint: { "circle-radius": 4.5, "circle-color": "#1ce7be", "circle-stroke-color": "#06202b", "circle-stroke-width": 1 } });
         m.addSource("here", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [center.lon, center.lat] } } });
@@ -30,6 +32,6 @@ export default function MiniMap({ center, wells, ringKm = 5, interactive = true 
       });
     });
     return () => { disposed = true; remove(); };
-  }, [center.lat, center.lon, ringKm, interactive, wells]);
+  }, [center.lat, center.lon, ringKm, interactive, wells, aer]);
   return <div ref={el} className="wp-minimap" />;
 }

@@ -36,6 +36,13 @@ No modals, overlays, drawers or browser alerts. Loaders are the shared `BrandLoa
 - The home list always shows every Draft and Ready program. The map area only narrows New licences, so every device shows the same drafts.
 - Links to wells open in a new tab. Pages use the full window width. Loaders are the small globe spinner.
 
+### Home and licence page (v7, Dec 15, 2026)
+- Desktop home is a full-width map with the licence list in a column over its left side. The map shows new licences (status colours), UniqEnergy wells and about 100 AER wells spudded in the last 120 days (`wpHome.spuds`, BigQuery aer.aer_st49_spuds + aer.aer_st37_surface_hole). Licences placed from their survey location only carry a small "approx." tag (map and list).
+- Selecting a licence (map dot or list row; stored as `?sel=` so Back returns to it) zooms to it and the column shows what is around it. Loaded only now: `wpLicence` (facts, nearest UniqEnergy wells, count within 5 km) and `wpAround` (nearest 80 AER wells, formations). The panel shows counts, target, what nearby wells ran, formations down to the target, the closest UniqEnergy wells (new tab), Open licence and Start draft.
+- Formations table (`Formations.tsx`) shows two columns: the nearest well's own AGS picks (ags.gfa_v4_picks, nearest well within 10 km with at least 8 picks) and the 5 km average, clearly labelled.
+- The licence page is full width: the well and formations, a map with the 5 km ring, UniqEnergy and AER wells, and what nearby wells ran with a UniqEnergy / AER table.
+- Phones: the list only (no map). Tapping a licence opens an inline "needs a desktop" note and goes no further.
+
 ## Data
 
 One collection, `wellPlanner`:
@@ -69,6 +76,9 @@ Shared helpers (browser and functions): `functions/wellplanner.js` (Template 1 f
 
 ### Ready callables (`functions/wellplanner-ready.js`)
 - `wpMarkReady`, `wpMakeChanges`, `wpExportPdf {licence, fresh?}` returning `{url, rev}`, `wpHistory` and `wpRestore {licence, rev}`.
+
+### Area callable (`functions/wellplanner-area.js`)
+- `wpAround({licence})` returns `{aer: [...80 nearest AER wells], formations: {well, avg}}`. Read live, never stored.
 
 ## Code
 

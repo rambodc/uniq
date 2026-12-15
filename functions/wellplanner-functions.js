@@ -133,18 +133,26 @@ export async function settings() {
   return { licenceDays: [30, 45, 60, 90].includes(d.licenceDays) ? d.licenceDays : DEFAULT_SETTINGS.licenceDays };
 }
 
+/** About 100 AER wells spudded in the last 120 days (surface locations), for the home map. */
+const recentSpuds = () => cached("spuds120", 30 * 60_000, async () => {
+  try {
+    const rows = await bq("SELECT ANY_VALUE(s.sh_actual_latitude) AS lat, ANY_VALUE(s.sh_actual_longitude) AS lon FROM aer.aer_st49_spuds sp JOIN aer.aer_st37_surface_hole s USING (licence_number) WHERE s.sh_actual_latitude IS NOT NULL AND sp.activity_date >= DATE_SUB(CURRENT_DATE('America/Edmonton'), INTERVAL 120 DAY) GROUP BY s.licence_number ORDER BY ANY_VALUE(sp.activity_date) DESC LIMIT 100", {});
+    return rows.map((r) => [Math.round(r.lat * 1e4) / 1e4, Math.round(r.lon * 1e4) / 1e4]);
+  } catch (e) { console.warn("wellplanner spuds", String(e?.message || e).slice(0, 200)); return []; }
+});
+
 export const wpHome = onCall({ ...callable, timeoutSeconds: 120, memory: "512MiB" }, async (request) => {
   await requireMiniApp(request, APP);
   const s = await settings();
-  const [licences, wells, progSnap] = await Promise.all([recentLicences(s.licenceDays), uniqWells(), programs().select("status", "updatedAt").get()]);
+  const [licences, wells, progSnap, spuds] = await Promise.all([recentLicences(s.licenceDays), uniqWells(), programs().select("status", "updatedAt").get(), recentSpuds()]);
   const status = {};
   for (const d of progSnap.docs) status[d.id] = { status: d.get("status") || "draft", updatedAt: d.get("updatedAt") || null };
   // Programs for licences older than the window still show on the list.
   const missing = Object.keys(status).filter((id) => !licences.some((l) => l.licence === id)).slice(0, 50);
   const extra = [];
   for (const id of missing) { try { const f = await licenceFacts(id); if (f) extra.push(f); } catch { /* skip */ } }
-  const rows = [...licences, ...extra].map((l) => ({ licence: l.licence, name: l.name, operator: l.operator, issued: l.issued, lat: l.lat, lon: l.lon, horizontal: l.horizontal, zone: l.zone, field: l.field }));
-  return { days: s.licenceDays, licences: rows, status, wells: wells.map((w) => [w.id, w.name, Math.round(w.lat * 1e5) / 1e5, Math.round(w.lon * 1e5) / 1e5]) };
+  const rows = [...licences, ...extra].map((l) => ({ licence: l.licence, name: l.name, operator: l.operator, issued: l.issued, lat: l.lat, lon: l.lon, horizontal: l.horizontal, zone: l.zone, field: l.field, approx: l.approx === true }));
+  return { days: s.licenceDays, licences: rows, status, spuds, wells: wells.map((w) => [w.id, w.name, Math.round(w.lat * 1e5) / 1e5, Math.round(w.lon * 1e5) / 1e5]) };
 });
 
 export const wpLicence = onCall({ ...callable, timeoutSeconds: 120, memory: "512MiB" }, async (request) => {
@@ -155,7 +163,7 @@ export const wpLicence = onCall({ ...callable, timeoutSeconds: 120, memory: "512
   const [wells, prog, tpl] = await Promise.all([facts.lat != null ? nearbyWells(facts.lat, facts.lon) : [], programs().doc(licence).get(), templates().get()]);
   const p = prog.exists ? prog.data() : null;
   return {
-    licence: facts, nearby: wells,
+    licence: facts, nearby: wells, nearbyCount: facts.lat != null ? nearby(await uniqWells(), facts.lat, facts.lon, NEARBY_KM, 1000).length : 0,
     program: p ? { status: p.status, rev: p.rev || 0, step: p.review?.step ?? 0, templateId: p.templateId } : null,
     templates: tpl.docs.map((d) => ({ id: d.id, name: d.get("name"), title: d.get("title") })),
   };
