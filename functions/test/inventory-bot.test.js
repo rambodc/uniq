@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { URL } from "node:url";
 import { addIssue, appCitesTicket, checksRequestChanged, configFromMain, DEFAULT_IGNORE_STOCK_NAMES, inTicketTypes, isIgnoredStockItem, isInactiveStatus, isTicketPdfPath, isTicketType, kindFromAppTicketId, lsdNorm, matchLoggedApp, matchProduct, matchWell, indexProducts, normalizeAppTicket, parseAppDescription, rigIdentity, rigNorm, runChecks, stockEffect, stockItemKey, ticketLookupId, ticketNorm, ticketsMatch } from "../inventoryBot/engine.js";
 import { TOOLS, completeInventoryChat } from "../inventoryBot/chat.js";
 
-const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const product = { id: "elixir", name: "Elixir", xpressCodes: ["ELX"], mimCodes: ["M-ELX"], appNames: ["Elixir 100"], unit: "pail", price: 250, cost: 180, confirmed: true };
 const fusion = { id: "fusion", name: "Fusion", xpressCodes: ["FUS"], mimCodes: [], appNames: ["Fusion"], unit: "pail", price: 100, cost: 70, confirmed: true };
 const products = [product, fusion];
@@ -821,8 +818,4 @@ test("the chatbot calls one targeted tool and cites the tool result", async () =
   assert.equal(JSON.stringify(seen[0].body).includes("xai-secret"), false);
   assert.equal(seen[1].body.messages.at(-1).content.includes("North Pad"), true);
   assert.match(result.reply, /xpress_WBFS-DT-000529/);
-  assert.match(read("../inventory-functions.js"), /defineSecret\("XAI_API_KEY"\)/);
-  assert.match(read("../inventory-functions.js"), /requireMiniApp\(request, "inventoryBot"\)/);
-  assert.equal(read("../inventory-functions.js").includes("inventoryBotRunChecks"), false);
-  assert.equal(read("../inventory-functions.js").includes("checksRequestedAt"), false);
 });

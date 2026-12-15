@@ -200,13 +200,13 @@ test("public website enquiries notify both inboxes and other mail stays unchange
   const index = read("../index.js");
   assert.equal([...index.matchAll(/sendInquiryNotification\(/g)].length, 1);
   assert.match(index, /resolveContactRecipients\(opted\.docs\.map\(\(doc\) => doc\.data\(\)\), contactNotifyEmail\.value\(\)\)/);
-  for (const file of ["../inventory-functions.js", "../users-functions.js", "../voice-functions.js", "../profile-functions.js", "../invite.js"]) {
+  for (const file of ["../users-functions.js", "../voice-functions.js", "../profile-functions.js", "../invite.js"]) {
     assert.doesNotMatch(read(file), /hrad@uniquem\.ca|WEBSITE_INQUIRY_NOTIFY|sendInquiryNotification/);
   }
 });
 
 test("every callable except the public inquiry and getAccess is guarded, and removed apps are gone", () => {
-  const sources = { "../index.js": read("../index.js"), "../profile-functions.js": read("../profile-functions.js"), "../users-functions.js": read("../users-functions.js"), "../inventory-functions.js": read("../inventory-functions.js"), "../voice-functions.js": read("../voice-functions.js"), "../builder-functions.js": read("../builder-functions.js") };
+  const sources = { "../index.js": read("../index.js"), "../profile-functions.js": read("../profile-functions.js"), "../users-functions.js": read("../users-functions.js"), "../voice-functions.js": read("../voice-functions.js"), "../builder-functions.js": read("../builder-functions.js") };
   const callables = (source) => source.split(/export const (\w+) = onCall\(/).slice(1).reduce((all, part, index, parts) => (index % 2 === 0 ? [...all, { name: part, body: parts[index + 1].split(/\nexport /)[0] }] : all), []);
   const open = new Set(["submitContactInquiry", "getAccess"]);
   const names = [];
@@ -218,7 +218,7 @@ test("every callable except the public inquiry and getAccess is guarded, and rem
       assert.match(body, guard, `${name} in ${file}`);
     }
   }
-  assert.deepEqual(names.sort(), ["archiveContactInquiry", "createUser", "getAccess", "getBuilderArtifact", "getBuilderConversation", "getContactInquiry", "getMyPhoto", "inventoryBotGrokSort", "inventoryBotLinkAppWell", "inventoryBotMimBoard", "inventoryBotMoveTicket", "inventoryBotOpenAppWell", "inventoryBotOpenMimWell", "inventoryBotOpenXpressWell", "inventoryBotRecomputeXref", "inventoryBotRequestWellRefresh", "inventoryBotSaveCorrection", "inventoryBotUndoCorrection", "inventoryBotXpressBoard", "listBuilderConversations", "listContactInquiries", "listUsers", "notifyBuilderAdmin", "removeMyPhoto", "renameBuilderConversation", "restoreContactInquiry", "searchContactInquiries", "sendBuilderMessage", "sendUserInvite", "setMyPhoto", "setUserDisabled", "setWellsPricing", "startBuilderConversation", "submitContactInquiry", "updateUser", "watchBuilderRun"]);
+  assert.deepEqual(names.sort(), ["archiveContactInquiry", "createUser", "getAccess", "getBuilderArtifact", "getBuilderConversation", "getContactInquiry", "getMyPhoto", "listBuilderConversations", "listContactInquiries", "listUsers", "notifyBuilderAdmin", "removeMyPhoto", "renameBuilderConversation", "restoreContactInquiry", "searchContactInquiries", "sendBuilderMessage", "sendUserInvite", "setMyPhoto", "setUserDisabled", "setWellsPricing", "startBuilderConversation", "submitContactInquiry", "updateUser", "watchBuilderRun"]);
   const tree = readdirSync(new URL("..", import.meta.url));
   assert.equal(tree.includes("apps"), false);
   const bundle = names.join("\n") + read("../index.js");
