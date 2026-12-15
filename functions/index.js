@@ -109,5 +109,6 @@ export * from "./voice-functions.js";
 export * from "./builder-functions.js";
 export * from "./wells-functions.js";
 export * from "./aer-functions.js";
+export * from "./wellplanner-functions.js";
 export * from "./photo-check-functions.js";
 export * from "./account-functions.js";

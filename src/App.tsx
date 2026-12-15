@@ -16,6 +16,7 @@ import PhotoGate from "./photocheck/PhotoGate";
 import AerApp from "./aer/AerApp";
 const UniqGroupLogoApp = lazy(() => import("./uniqgroup/UniqGroupLogoApp"));
 const Viewer3DApp = lazy(() => import("./viewer3d/Viewer3DApp"));
+const WellPlannerApp = lazy(() => import("./wellplanner/WellPlannerApp"));
 const BuilderApp = lazy(() => import("./builder/BuilderApp"));
 import { isPrivatePage } from "./auth/privatePaths";
 import { ThemeProvider } from "./auth/Theme";
@@ -50,6 +51,7 @@ export default function App() {
     <Route element={<RequireMiniApp app="inventoryBot" />}><Route path="/inventory-bot/*" element={<InventoryApp />} /></Route>
     <Route element={<RequireMiniApp app="wells" />}><Route path="/wells/*" element={<PhotoGate app="wells"><WellsApp /></PhotoGate>} /></Route>
     <Route element={<RequireMiniApp app="aer" />}><Route path="/aer/*" element={<AerApp />} /></Route>
+    <Route element={<RequireMiniApp app="wellPlanner" />}><Route path="/well-planner/*" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><WellPlannerApp /></Suspense>} /></Route>
     <Route element={<RequireMiniApp app="uniqGroupLogo" />}><Route path="/uniqgroup-logo" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><UniqGroupLogoApp /></Suspense>} /></Route>
     <Route element={<RequireMiniApp app="viewer3d" />}><Route path="/3d" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><Viewer3DApp /></Suspense>} /></Route>
     <Route element={<RequireMiniApp app="users" />}><Route path="/users/*" element={<UsersApp />} /></Route>

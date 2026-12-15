@@ -26,7 +26,7 @@ const authState = {
   user: { uid: "preview", emailVerified: true },
   loading: false,
   type: "super_admin",
-  miniApps: ["profile", "contact", "inventoryBot", "wells", "aer", "uniqGroupLogo", "viewer3d", "users"],
+  miniApps: ["profile", "contact", "inventoryBot", "wells", "aer", "wellPlanner", "uniqGroupLogo", "viewer3d", "users"],
   profile,
   refreshAccess: async () => {},
   accessError: null,
