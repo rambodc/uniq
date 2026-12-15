@@ -13,11 +13,11 @@ async function call<T>(name: string, data: unknown = {}, timeout = 60_000): Prom
 }
 
 export type Status = "new" | "draft" | "ready";
-export type LicenceRow = { licence: string; name: string; operator: string; issued: string | null; lat: number | null; lon: number | null; horizontal: boolean; zone: string; field: string };
-export type HomeData = { days: number; licences: LicenceRow[]; status: Record<string, { status: Status; updatedAt: string | null }>; wells: [string, string, number, number][] };
+export type LicenceRow = { licence: string; name: string; operator: string; issued: string | null; lat: number | null; lon: number | null; horizontal: boolean; zone: string; field: string; approx?: boolean };
+export type HomeData = { days: number; licences: LicenceRow[]; status: Record<string, { status: Status; updatedAt: string | null }>; wells: [string, string, number, number][]; spuds: [number, number][] };
 export type LicenceFacts = LicenceRow & { wellType: string; substance: string; purpose: string; md: number | null; uwi: string; mineralRights: string; aerClass: string; fieldCentre: string; surfaceOffsets: string; lsd: string };
 export type NearbyWell = { id: string; name: string; km: number; operator: string; spud: string | null; td: number | null; formation: string | null; lat: number; lon: number; system: string | null; systemName: string | null; products: { name: string; unit: string; used: number }[] };
-export type LicenceData = { licence: LicenceFacts; nearby: NearbyWell[]; program: { status: Status; rev: number; step: number; templateId: string } | null; templates: { id: string; name: string; title: string }[] };
+export type LicenceData = { licence: LicenceFacts; nearby: NearbyWell[]; nearbyCount: number; program: { status: Status; rev: number; step: number; templateId: string } | null; templates: { id: string; name: string; title: string }[] };
 export type MudInterval = { id: string; name: string };
 export type MudProduct = { name: string; unit: string; use: string; qty: Record<string, number>; price?: number | null };
 export type MudSystem = { id: string; name: string; type: string; description: string; example: boolean; intervals: MudInterval[]; products: MudProduct[]; version?: number; updatedAt?: string };
@@ -25,7 +25,12 @@ export type MudListItem = { id: string; name: string; type: string; example: boo
 export type TemplateItem = { id: string; name: string; title: string; version: number; pages: { n: number; title: string }[]; used: number };
 
 export const loadHome = () => call<HomeData>("wpHome", {}, 90_000);
-export const loadLicence = (licence: string) => call<LicenceData>("wpLicence", { licence }, 90_000);
+export const licenceCache = new Map<string, LicenceData>();
+export const aroundCache = new Map<string, AroundData>();
+export type AerWell = { licence: string; name: string; operator: string; spud: string | null; td: number | null; lat: number; lon: number; km: number };
+export type AroundData = { aer: AerWell[]; formations: { well: { uwi: string; km: number; picks: { name: string; tvd: number }[] } | null; avg: { name: string; tvd: number; n: number }[] } };
+export const loadLicence = (licence: string) => call<LicenceData>("wpLicence", { licence }, 90_000).then((d) => { licenceCache.set(licence, d); return d; });
+export const loadAround = (licence: string) => call<AroundData>("wpAround", { licence }, 90_000).then((d) => { aroundCache.set(licence, d); return d; });
 export const loadMudSystems = () => call<{ list: MudListItem[]; showPricing: boolean }>("wpMudSystems");
 export const loadMudSystem = (id: string) => call<{ mudSystem: MudSystem; usedBy: number; showPricing: boolean }>("wpMudSystem", { id });
 export const saveMudSystem = (id: string | null, mudSystem: Omit<MudSystem, "id">) => call<{ id: string; priceChanges: { name: string; unit: string; before: number | null; after: number | null }[]; openDrafts: number }>("wpSaveMudSystem", { id, mudSystem });

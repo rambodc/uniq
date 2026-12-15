@@ -1,109 +1,88 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 import PageShell from "../auth/Shell";
 import { useAuth } from "../auth/AuthContext";
-import { errorText, loadLicence, startDraft, type LicenceData } from "./api";
-import { BASE, Head, StatusChip, fmtDate, qty, useBack, useScrollMemory, WpLoader } from "./ui";
+import { aroundCache, errorText, licenceCache, loadAround, loadLicence, startDraft, type AroundData, type LicenceData } from "./api";
+import { BASE, DesktopNote, Head, StatusChip, fmtDate, qty, useBack, useIsDesktop, useScrollMemory, WpLoader } from "./ui";
 import MiniMap from "./MiniMap";
-
-const memo = new Map<string, LicenceData>();
+import Formations from "./Formations";
 
 export default function LicencePage() {
   const { licence = "" } = useParams();
-  const [data, setData] = useState<LicenceData | null>(memo.get(licence) || null);
+  const [data, setData] = useState<LicenceData | null>(licenceCache.get(licence) || null);
+  const [around, setAround] = useState<AroundData | null>(aroundCache.get(licence) || null);
   const [error, setError] = useState("");
-  const [more, setMore] = useState(false), [ran, setRan] = useState(false);
+  const [tab, setTab] = useState<"uniq" | "aer">("uniq");
   const [starting, setStarting] = useState(false), [startError, setStartError] = useState("");
   const back = useBack(BASE);
   const navigate = useNavigate();
+  const desk = useIsDesktop();
   const { can } = useAuth();
   useScrollMemory("licence." + licence, !!data);
 
   useEffect(() => {
     let live = true;
-    loadLicence(licence).then((d) => { memo.set(licence, d); if (live) setData(d); }).catch((e) => live && setError(errorText(e, "This licence could not be loaded.")));
+    loadLicence(licence).then((d) => live && setData(d)).catch((e) => live && setError(errorText(e, "This licence could not be loaded.")));
+    loadAround(licence).then((d) => live && setAround(d)).catch(() => live && setAround({ aer: [], formations: { well: null, avg: [] } }));
     return () => { live = false; };
   }, [licence]);
 
   const start = async () => {
     setStarting(true); setStartError("");
-    try { await startDraft(licence, data?.templates[0]?.id || "t1"); memo.delete(licence); navigate(BASE + "/p/" + licence, { replace: false }); }
+    try { await startDraft(licence, data?.templates[0]?.id || "t1"); licenceCache.delete(licence); navigate(BASE + "/p/" + licence); }
     catch (e) { setStartError(errorText(e)); setStarting(false); }
   };
 
   const l = data?.licence;
   const status = data?.program?.status || "new";
-  const basis = (data?.nearby || []).slice(0, 6);
   const systems = new Map<string, number>();
-  for (const w of basis) if (w.systemName) systems.set(w.systemName, (systems.get(w.systemName) || 0) + 1);
+  for (const w of data?.nearby || []) if (w.systemName) systems.set(w.systemName, (systems.get(w.systemName) || 0) + 1);
+  const products = new Map<string, number>();
+  for (const w of data?.nearby || []) for (const p of w.products.slice(0, 8)) products.set(p.name, (products.get(p.name) || 0) + 1);
+  const topProducts = [...products.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map((x) => x[0]);
+  const aerNear = (around?.aer || []).filter((w) => w.km <= 5);
   return <PageShell title={l?.name || "Licence"} appId="wellPlanner" back onBack={back} hideHead>
     <div className="wp">
       {error && <p className="wp-error">{error}</p>}
       {!data && !error && <WpLoader block label="Loading licence…" />}
       {l && data && <>
-        <Head eyebrow={"Well Planner · Licence " + l.licence} title={l.name} chip={<StatusChip status={status} />} />
-        <div className="wp-two">
-          <div className="wp-col">
-            <section className="wp-card">
-              <p className="wp-card-title">Drilling fluid program</p>
-              {data.templates.slice(0, 1).map((t) => <Link key={t.id} className="wp-pick" to={BASE + "/settings/templates/" + t.id}><span className="wp-pick-icon"><FileText size={16} aria-hidden="true" /></span><span>{t.name} · {t.title}</span><ChevronRight size={17} aria-hidden="true" /></Link>)}
-              {status === "new"
-                ? <button type="button" className="wp-btn is-primary is-big" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start draft"}</button>
-                : <Link className="wp-btn is-primary is-big" to={BASE + "/p/" + l.licence}>Open program</Link>}
-              {startError && <p className="wp-error">{startError}</p>}
-            </section>
-            <section className="wp-card wp-facts">
-              <dl>
-                <Fact k="Operator" v={l.operator} />
-                <Fact k="Licence" v={l.licence} mono />
-                <Fact k="UWI" v={l.uwi} mono />
-                <Fact k="Issued" v={fmtDate(l.issued)} />
-                <Fact k="Field" v={l.field} />
-                <Fact k="Target" v={l.zone} />
-                <Fact k="Well type" v={l.wellType} />
-                <Fact k="Projected depth" v={l.md ? qty(l.md) + " m MD" : "—"} />
-                {more && <>
-                  <Fact k="Surface location" v={l.lsd} mono />
-                  <Fact k="Surface offsets" v={l.surfaceOffsets} />
-                  <Fact k="Substance" v={l.substance} />
-                  <Fact k="Purpose" v={l.purpose} />
-                  <Fact k="AER class" v={l.aerClass} />
-                  <Fact k="Mineral rights" v={l.mineralRights} />
-                  <Fact k="Field centre" v={l.fieldCentre} />
-                  <Fact k="Latitude, longitude" v={l.lat != null ? l.lat.toFixed(5) + ", " + (l.lon ?? 0).toFixed(5) : "—"} mono />
-                </>}
-              </dl>
-              <button type="button" className="wp-expand" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Fewer licence details" : "More licence details"}<ChevronDown size={16} aria-hidden="true" /></button>
-            </section>
-          </div>
-          <div className="wp-col">
-            {l.lat != null && l.lon != null && <section className="wp-card is-flush"><MiniMap center={{ lat: l.lat, lon: l.lon }} wells={data.nearby} /></section>}
-            <section className="wp-card is-list">
-              <p className="wp-card-title">Nearby UniqEnergy wells</p>
-              {!data.nearby.length && <p className="wp-muted">None within 5 km.</p>}
-              {data.nearby.map((w) => {
-                const inner = <><span className="wp-row-text"><b>{w.name}</b></span><span className="wp-km">{w.km.toFixed(2)} km</span>{can("wells") && <ChevronRight size={17} aria-hidden="true" />}</>;
-                return can("wells") ? <a key={w.id} className="wp-row" href={"/wells/" + encodeURIComponent(w.id)} target="_blank" rel="noopener noreferrer">{inner}</a> : <div key={w.id} className="wp-row">{inner}</div>;
-              })}
-              {basis.length > 0 && <>
-                <button type="button" className="wp-expand is-row" aria-expanded={ran} onClick={() => setRan(!ran)}>What the {basis.length} closest ran<ChevronDown size={16} aria-hidden="true" /></button>
-                {ran && <div className="wp-ran">
-                  {[...systems.entries()].map(([name, n]) => <p key={name}><b>{name}</b> · {n} of {basis.length} wells</p>)}
-                  <table className="wp-table">
-                    <thead><tr><th>Well</th><th>System</th><th>Top products</th></tr></thead>
-                    <tbody>{basis.map((w) => <tr key={w.id}><td>{w.name}</td><td>{w.systemName || "—"}</td><td>{w.products.slice(0, 4).map((p) => p.name + " " + qty(p.used)).join(" · ") || "—"}</td></tr>)}</tbody>
-                  </table>
-                </div>}
-              </>}
-            </section>
-          </div>
-        </div>
+        <Head eyebrow={"Well Planner · Licence " + l.licence} title={l.name} chip={<StatusChip status={status} />}
+          actions={desk ? (status === "new" ? <button type="button" className="wp-btn is-primary" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start draft"}</button> : <Link className="wp-btn is-primary" to={BASE + "/p/" + l.licence}>Open program</Link>) : undefined} />
+        <p className="wp-muted">{[l.operator, l.field, l.zone, "Issued " + fmtDate(l.issued)].filter(Boolean).join(" · ")}</p>
+        {startError && <p className="wp-error">{startError}</p>}
+        {!desk && <DesktopNote what="plan this well" />}
+        {desk && <div className="wp-lgrid">
+          <section className="wp-card">
+            <p className="wp-card-title">The well</p>
+            <dl className="wp-mini-kv">
+              <dt>Licence</dt><dd className="is-mono">{l.licence}</dd><dt>UWI</dt><dd className="is-mono">{l.uwi || "—"}</dd><dt>Type</dt><dd>{l.wellType || "—"}</dd>
+              <dt>Projected MD</dt><dd>{l.md ? qty(l.md) + " m" : "—"}</dd><dt>Target</dt><dd>{l.zone || "—"}</dd><dt>Surface</dt><dd className="is-mono">{l.lsd || "—"}</dd>
+              <dt>Offsets</dt><dd>{l.surfaceOffsets || "—"}</dd><dt>Location</dt><dd>{l.lat == null ? "—" : l.approx ? "Approximate (from the survey location)" : l.lat.toFixed(5) + ", " + (l.lon ?? 0).toFixed(5)}</dd>
+            </dl>
+            <p className="wp-card-title">Formations at this location <span>AGS, TVD</span></p>
+            <Formations data={around} zone={l.zone} max={12} />
+          </section>
+          <section className="wp-card is-flush wp-lmap">
+            {l.lat != null && l.lon != null ? <MiniMap center={{ lat: l.lat, lon: l.lon }} wells={data.nearby} aer={aerNear} /> : <p className="wp-empty">This licence has no location yet.</p>}
+          </section>
+          <section className="wp-card">
+            <p className="wp-card-title">What nearby UniqEnergy wells ran</p>
+            {!systems.size && <p className="wp-muted">No nearby UniqEnergy wells.</p>}
+            {[...systems.entries()].map(([name, n]) => <p key={name} className="wp-mini-row"><b>{name}</b><span>{n} wells</span></p>)}
+            {topProducts.length > 0 && <p className="wp-muted">Top products: {topProducts.join(", ")}</p>}
+            <p className="wp-card-title">Nearby wells</p>
+            <div className="wp-seg" role="tablist"><button type="button" role="tab" aria-selected={tab === "uniq"} className={tab === "uniq" ? "is-on" : ""} onClick={() => setTab("uniq")}>UniqEnergy {data.nearbyCount}</button><button type="button" role="tab" aria-selected={tab === "aer"} className={tab === "aer" ? "is-on" : ""} onClick={() => setTab("aer")}>AER {around ? (aerNear.length >= 80 ? "80+" : aerNear.length) + " within 5 km" : "…"}</button></div>
+            <div className="wp-scroll-x"><table className="wp-table">
+              <thead><tr><th>Well</th><th className="is-num">km</th><th className="is-num">TD m</th><th>Spud</th></tr></thead>
+              <tbody>
+                {tab === "uniq" && data.nearby.map((w) => <tr key={w.id}><td>{can("wells") ? <a href={"/wells/" + encodeURIComponent(w.id)} target="_blank" rel="noopener noreferrer">{w.name}</a> : w.name}</td><td className="is-num">{w.km.toFixed(1)}</td><td className="is-num">{w.td ? qty(w.td) : "—"}</td><td>{w.spud ? fmtDate(w.spud) : "—"}</td></tr>)}
+                {tab === "aer" && (around?.aer || []).slice(0, 40).map((w) => <tr key={w.licence}><td>{w.name}<small className="wp-muted"> {w.operator}</small></td><td className="is-num">{w.km.toFixed(1)}</td><td className="is-num">{w.td ? qty(w.td) : "—"}</td><td>{w.spud ? fmtDate(w.spud) : "—"}</td></tr>)}
+              </tbody>
+            </table></div>
+            {tab === "aer" && !around && <WpLoader label="Loading AER wells…" />}
+          </section>
+        </div>}
       </>}
     </div>
   </PageShell>;
-}
-
-function Fact({ k, v, mono }: { k: string; v: string | null | undefined; mono?: boolean }) {
-  return <div className="wp-fact"><dt>{k}</dt><dd className={mono ? "is-mono" : ""}>{v || "—"}</dd></div>;
 }
