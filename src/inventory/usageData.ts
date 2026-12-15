@@ -31,6 +31,10 @@ async function chunked<T>(name: string, tries = 3): Promise<{ data: T; meta: Met
 export const loadUsage = () => chunked<Pu>("usage");
 export const loadOnRigs = () => chunked<Ix>("onRigs");
 export const loadLowStock = () => chunked<LowData>("lowStock");
+/** Inventory Count rows, matched on the server (MIM folded into products by name, typo and pack size). */
+export type CountRow = { key: string; name: string; pack: string; litre: boolean; xpress: number; mim: number; rigs: number; total: number; xpressNames: string[]; byWarehouse: { code: string; units: number; signedInStock?: number }[]; wellCount: number; byWell: { id: string; name: string; rig: string; units: number }[]; mimRows: { name: string; pack: string; qty: number }[]; how: string };
+export type CountData = { stockDate: string; computedAt: string; mim: { collectedAt: string; warehouse: string }; stats: Record<string, number>; summary: { warehouseCount: number; rigGroups: number }; rows: CountRow[] };
+export const loadInventoryCount = () => chunked<CountData>("inventoryCount");
 
 /** Product names and each product's newest Xpress tickets, built by the box (v2_sync.mjs) into views/productCatalog. No prices. */
 export type CatProduct = { id: string; name: string; unit: string; xpressNames: string[]; mimNames: string[]; appNames: string[] };
