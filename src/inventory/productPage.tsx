@@ -47,8 +47,8 @@ export default function ProductPage() {
   const sel = crows.find((c) => c.key === sp.get("pk")) || crows[0];
   const heroPick = sel ? palletFor(cat, sel.name, sel.pack) : palletFor(cat, title, product?.unit || "");
   const variants = [...new Set([...(product?.xpressNames || []), ...(product?.mimNames || []), ...pkgs.map((r) => r.name)])];
-  const xp1 = xrows.filter((r) => sel && pkn(r.unit) === pkn(sel.pack)); const xCommitted = xp1.reduce((a, r) => a + r.committed, 0), xAvailable = xp1.reduce((a, r) => a + r.available, 0);
   const pkn = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const xp1 = xrows.filter((r) => sel && pkn(r.unit) === pkn(sel.pack)); const xCommitted = xp1.reduce((a, r) => a + r.committed, 0), xAvailable = xp1.reduce((a, r) => a + r.available, 0);
   const u = urows.find((x) => sel && pkn(x.pack) === pkn(sel.pack)) || urows[0];
   return <Frame backTo={back} onBack={onBack} title="Inventory" eyebrow="Mini app · Product">
     <MainTabs on="xpress" title={loading ? "Product" : title} notes={false} />
