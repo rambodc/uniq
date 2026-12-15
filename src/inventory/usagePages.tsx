@@ -119,7 +119,7 @@ export function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchPara
   const shown = all ? list : list.slice(0, 25);
   const cnt = (s: string) => byWh.filter((r) => (s === "attention" ? bad(r) : s === "all" ? true : r.status === s)).length;
   return <>
-    <div className="ix-asof"><div><b>Low and high stock by warehouse</b> · In stock is this warehouse only; All places is the product's total in Xpress + MIM + rigs · stock as of {day(low.stockDate)} · pulls are Xpress delivery tickets since {day(low.from6)} (last 6 months) less credits</div><div>MIM has no tickets yet, so it is measured against company-wide usage</div></div>
+    <div className="ix-asof"><div><b>Low and high stock by warehouse</b> · In stock is this warehouse only; All places is the product total in Xpress + MIM + rigs · stock as of {day(low.stockDate)} · pulls are Xpress delivery tickets since {day(low.from6)} (last 6 months) less credits</div><div>MIM has no tickets yet, so it is measured against company-wide usage</div></div>
     <div className="ib-chips" role="group" aria-label="Warehouse">
       <button type="button" className={"ib-chip" + (wh === "all" ? " on" : "")} onClick={() => set({ wh: null, all: null })}>All warehouses<b>{rows.filter(bad).length}</b></button>
       {whs.map((w) => <button key={w.code} type="button" className={"ib-chip" + (wh === w.code ? " on" : "")} title={warehouseLabel(w.code, w.name)} onClick={() => set({ wh: w.code, all: null })}>{w.code}<b>{rows.filter((r) => r.wh === w.code && bad(r)).length}</b></button>)}
