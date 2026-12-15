@@ -25,11 +25,15 @@
     "maplibre-gl": "^5.24.1",
     "modern-screenshot": "^4.7.0",
     "motion": "^12.23.24",
+    "n8ao": "^2.1.1",
+    "postprocessing": "^6.39.6",
     "qrcode": "^1.5.4",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "react-router-dom": "^7.18.2",
-    "three": "^0.185.1"
+    "three": "^0.185.1",
+    "three-gpu-pathtracer": "^0.0.27",
+    "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",

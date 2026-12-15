@@ -4,27 +4,36 @@ Assigned staff and super admins. One route, `/3d`, with the chosen model in `?mo
 
 ## Screens
 
-One full-page viewer. Desktop: a left panel (Models, Views, Show toggles, legend) and the 3D stage filling the rest of the window. Phones (up to 800px): the panel becomes one compact, sideways-scrolling bar above the stage (no drawer). The panel and top bar follow the light/dark theme; the stage stays dark.
+One full-page viewer. Desktop: a left panel (Models, then the open model's tabs) and the 3D stage filling the rest of the window. Phones (up to 800px): the panel becomes one compact bar above the stage: row 1 is the model and its tabs, row 2 is the open tab's options scrolling sideways (no drawer, no modal). The panel and top bar follow the light/dark theme; the stage stays dark.
 
-- **Models**: data-driven from `MODELS` in `src/viewer3d/models.ts` (id, name, description, glb, meta, views, ground nodes). Today: **Rig**.
-- **Views**: one button per view (the rig has Overview, Inside mast, Downhole). Positions come from the meta file's cameras; targets live in `models.ts`. Downhole fits the wellbore width and hides the ground.
-- **Show**: Labels (HTML labels from the meta file; underground labels show when zoomed out far or the ground is off), Ground (hides `Prairie_Ground`, `Lease_Pad_Gravel`, `Lease_Road`), Mud flow.
-- **Mud flow**: tubes along the meta file's mud paths with a scrolling shader. Blue = supply (suction, pumps, standpipe, kelly hose, down the drill string); orange = return (up the annulus, flowline, shakers to tanks). Underground tubes are thicker to match the exaggerated (about 10x) pipe.
-- The top-drive animation in the GLB plays on loop. The kelly hose curve is not animated (glTF cannot carry curve-shape animation).
-- While the model loads, the shared `BrandLoader` (no backdrop) sits in the middle of the stage with a percentage.
+Tabs are per model (`tabs` in `src/viewer3d/models.ts`). Rig has:
 
-Quality: pixel ratio capped at 1.5 on phones (2 on desktop), shadows only on desktop, no post-processing, ACES tone mapping, dusk sky and light. Rendering stops while the tab is hidden.
+- **Views**: camera views (Overview, Inside mast, Downhole) with eased, gently arcing fly-to moves, Reset view, Labels (off by default) and Mud flow. Double-click or double-tap a part to fly to it.
+- **Look**: Quality (Auto, Low, Medium, High, Ultra), Time of day slider (Day, Golden, Dusk, Night), and one toggle each for HDRI light, Soft shadows (VSM, blurred), Contact shadows, Ambient occlusion (N8AO), Bloom, Fog, Depth of field (focus on the orbit target), Vignette, SMAA and Ray-traced (three-gpu-pathtracer; refines while the camera is still, back to raster on any move; the top drive and mud flow pause while it shows). Ground: Gravel pad, Grass, Rig mats (PBR textures) or Off.
+- **Downhole**: Follow the hole (the camera flies beside the wellbore along `MUD_PATH_05_drillstring_down`, ground cut away, earth slabs hidden, dark fog falloff, lights travelling with the camera), Play/Pause, a depth slider (MD, with TVD shown) and Depth markers every 100 m MD.
+- **Info**: facts about the model and the mud-flow legend.
+
+Quality: Auto picks a preset from the GPU name (phones Medium at most, software GL Low, integrated Medium, Apple silicon and discrete GPUs High) and steps down one preset when the frame rate stays under about 40 for 4 s. Picking a preset sets the effect toggles; each toggle can then be changed. Phones keep the 1.5 pixel-ratio cap; Low uses 1. Rendering stops while the tab is hidden. Every choice is saved in `localStorage` key `uniqenergy-3d-settings-v1`.
+
+While the model loads, the shared `BrandLoader` (no backdrop) sits in the middle of the stage with a percentage. Small badges on the stage show ray-tracing progress, the depth while following, and when Auto lowered the quality.
 
 There is no Firestore collection, no Storage path and no Cloud Function.
 
 ## Code
 
-- `src/viewer3d/Viewer3DApp.tsx` — page, panel, stage, loader.
-- `src/viewer3d/modelScene.ts` — Three.js scene (`createModelScene`): GLTF + Draco loading, lights, OrbitControls, views, flow tubes, CSS2D labels.
-- `src/viewer3d/models.ts` — the model list.
+- `src/viewer3d/Viewer3DApp.tsx` — page, panel, tabs, stage, badges.
+- `src/viewer3d/modelScene.ts` — Three.js scene (`createModelScene`): loading, time-of-day lighting, floodlights, shadows, ground styles, camera moves and focus, follow the hole, flow tubes, labels, auto quality.
+- `src/viewer3d/models.ts` — the model list (tabs, views, ground nodes, downhole path, info).
+- `src/viewer3d/settings.ts` — presets, GPU detection, saved settings.
+- `src/viewer3d/effects.ts` — postprocessing + N8AO composer. Lazy-loaded only when an effect is on.
+- `src/viewer3d/pathTracer.ts` — three-gpu-pathtracer wrapper. Lazy-loaded only when Ray-traced is on.
+- `src/viewer3d/contactShadows.ts` — contact shadows rendered once from below.
+- `src/viewer3d/hole.ts` — `buildHolePath(points, holeLength?)`: the hole length is a parameter (trim, or extend the last section straight) for a later depth change.
 - `src/viewer3d/viewer3d.css`
-- `public/viewer3d/rig.glb` (Draco), `public/viewer3d/rig_meta.json` (paths, labels, cameras), `public/viewer3d/draco/` (Draco decoder copied from `three/examples/jsm/libs/draco/gltf`). Source: Rambod's Blender file `drilling_rig.blend` (not in the repo).
+- `public/viewer3d/rig.glb` (Draco), `public/viewer3d/rig_meta.json` (paths, labels, cameras), `public/viewer3d/draco/` (decoder), `public/viewer3d/env/spruit_sunrise_1k.hdr` (Poly Haven, CC0), `public/viewer3d/ground/*.jpg` (Poly Haven gravel_floor_02, sparse_grass, weathered_planks, CC0, 512 px). Source: Rambod's Blender file `drilling_rig.blend` (not in the repo).
+
+The kelly hose curve is not animated (glTF cannot carry curve-shape animation).
 
 ## Add a model
 
-Export a Draco GLB (Y-up, metres) to `public/viewer3d/<id>.glb`, optionally a meta JSON with the same shape as `rig_meta.json`, and add one entry to `MODELS`.
+Export a Draco GLB (Y-up, metres) to `public/viewer3d/<id>.glb`, optionally a meta JSON with the same shape as `rig_meta.json`, and add one entry to `MODELS` with its tabs.
