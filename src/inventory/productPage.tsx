@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, Boxes, Building2, Clock3, FileText, Layers, Receipt } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
@@ -6,7 +5,7 @@ import { Failed, Frame, MainTabs, useLoad } from "./pages";
 import { useBackTo, useDetailLink } from "./navState";
 import { fmtDate, loadMimInventory, loadXpressInventory, nf, qty } from "./data";
 import { loadUsage, type Urow } from "./usageData";
-import { loadProductTickets, nameKey, palletFor, productFor, useCatalog, type MiniTicket } from "./catalog";
+import { nameKey, palletFor, productFor, useCatalog } from "./catalog";
 import { Thumb, packLabel } from "./Thumb";
 import { warehouseLabel } from "./warehouseNames";
 
@@ -14,7 +13,7 @@ const STATUS: Record<string, string> = { order: "Order now", soon: "Order soon",
 const monthLabel = (m: string) => new Date(m + "-15T12:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 const city = (code: string, name: string) => warehouseLabel(code, name).split(" – ")[0];
 
-/** Product page (mockup): the pallet picture big, every name the product goes by, stock by warehouse, usage, and its latest Xpress tickets. No prices. */
+/** Product page: the pallet picture big, every name the product goes by, stock by warehouse, usage, and its latest Xpress tickets. No prices. */
 export default function ProductPage() {
   const { id = "" } = useParams();
   const cat = useCatalog();
@@ -23,19 +22,18 @@ export default function ProductPage() {
   const xp = useLoad(loadXpressInventory);
   const mim = useLoad(loadMimInventory);
   const use = useLoad(loadUsage);
-  const [tickets, setTickets] = useState<MiniTicket[] | null>(null);
-  useEffect(() => { loadProductTickets().then(setTickets); }, []);
 
   const product = cat.byId.get(id);
   const slug = id.startsWith("n-") ? id.slice(2) : "";
   const mine = (name: string) => (product ? productFor(cat, name)?.id === product.id : !!slug && nameKey(name) === slug);
-  const xrows = useMemo(() => (xp.data?.rows || []).filter((r) => mine(r.name)).sort((a, b) => b.total - a.total), [xp.data, cat, id]);
-  const mrows = useMemo(() => (mim.data?.rows || []).filter((r) => mine(r.name)).sort((a, b) => b.total - a.total), [mim.data, cat, id]);
-  const urows = useMemo(() => (use.data?.data.products || []).filter((u) => (product ? (u as Urow & { productId?: string }).productId === product.id : nameKey(u.name) === slug)).sort((a, b) => b.total - a.total), [use.data, id, cat]);
-  const mytickets = useMemo(() => (tickets || []).filter((t) => t.lines.some((l) => (product ? l.productId === product.id : nameKey(l.name) === slug))).sort((a, b) => (a.date < b.date ? 1 : -1)), [tickets, id, cat]);
+  const xrows = ((xp.data?.rows || []).filter((r) => mine(r.name)).sort((a, b) => b.total - a.total));
+  const mrows = ((mim.data?.rows || []).filter((r) => mine(r.name)).sort((a, b) => b.total - a.total));
+  const urows = ((use.data?.data.products || []).filter((u) => (product ? (u as Urow & { productId?: string }).productId === product.id : nameKey(u.name) === slug)).sort((a, b) => b.total - a.total));
+  const recent = cat.recent[product?.id || id];
+  const mytickets = recent?.tickets || [];
 
-  const [sp, setSp] = useSearchParams();
-  const loading = !cat.products.length || !xp.data || !mim.data || !use.data || !tickets;
+  const [sp] = useSearchParams();
+  const loading = !cat.ready || !xp.data || !mim.data || !use.data;
   const title = product?.name || xrows[0]?.name || mrows[0]?.name || "Product";
   type Pkg = { key: string; src: "Xpress" | "MIM"; name: string; unit: string; total: number; committed: number; available: number; wh: { code: string; name: string; onHand: number; committed: number; available: number }[] };
   const pkgs: Pkg[] = [
@@ -91,8 +89,8 @@ export default function ProductPage() {
         </section>
       </div>
 
-      <section className="ib-card"><h3 className="ib-h"><Receipt size={18} aria-hidden="true" />Recent Xpress tickets<small>{mytickets.length ? nf(mytickets.length) + " in total" : ""}</small></h3>
-        {mytickets.length ? <><ul className="ib-tks">{mytickets.slice(0, 8).map((t) => { const l = t.lines.filter((x) => (product ? x.productId === product.id : nameKey(x.name) === slug)); return <li key={t.id}>
+      <section className="ib-card"><h3 className="ib-h"><Receipt size={18} aria-hidden="true" />Recent Xpress tickets<small>{recent?.total ? nf(recent.total) + " in total" : ""}</small></h3>
+        {mytickets.length ? <><ul className="ib-tks">{mytickets.slice(0, 8).map((t) => { const l = t.lines; return <li key={t.id}>
           <Link to={"/inventory-bot/tickets/" + encodeURIComponent(t.id)} state={dl.state} onClick={dl.onClick} className="ib-tno">{t.number}</Link>
           <span className="ib-type">{t.typeLabel}</span>
           <span className="who">{t.customer || "—"}<small>{fmtDate(t.date)} · {city(t.warehouseCode, t.warehouseName)}</small></span>

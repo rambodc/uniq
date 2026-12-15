@@ -1,7 +1,6 @@
 import { doc, getDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { db, functions } from "../core/firebase";
-import { fixture } from "./catalog";
 
 export type WarehouseQty = { code: string; name: string; onHand: number; committed: number; available: number };
 export type InvRow = { name: string; unit: string; wh: WarehouseQty[]; committed: number; available: number; total: number; inTransit: number; activeWells: number };
@@ -27,7 +26,6 @@ export const searchWells = call<{ query: string }, { wells: Well[] }>("inventory
 export const setTicketWell = call<{ id: string; wellId: string | null; note: string }, { ok: boolean }>("inventoryBotSetTicketWell");
 
 async function view<T>(id: string) {
-  const fx = await fixture<T>(id); if (fx) return fx; // mockup preview only
   const snap = await getDoc(doc(db, "inventoryBot", "v2", "views", id));
   return snap.exists() ? (snap.data() as T) : null;
 }
