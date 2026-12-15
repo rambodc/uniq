@@ -25,6 +25,12 @@ No modals, overlays, drawers or browser alerts. Loaders are the shared `BrandLoa
 - Any edit to a Ready program puts it back to Draft as the next revision.
 - Phones show a summary and "Open on desktop to finish the review".
 
+### Ready, PDF and history
+- When the mud system and all 12 pages are approved (no pending proposals), Mark Ready saves a full revision copy to Storage (`wellPlanner/{licence}/rev-N.json`) and sets the status to Ready.
+- Ready shows Export PDF and Make changes. Export PDF renders the 12 Template 1 pages through aerRender (Letter, real UniqEnergy logo, images inlined) with the licence facts read live at that moment; the PDF is stored at `wellPlanner/{licence}/rev-N.pdf` (with prices, for Show pricing users) or `rev-N-noprices.pdf` (without) and opened with a download-token link. Licence facts live only inside the PDF.
+- Make changes (or any edit) puts it back to Draft as Rev N+1; Rev N stays in History.
+- History (`/well-planner/p/:licence/history`): Ready revisions with their PDFs and Restore (brings that revision's pages back as a new Draft revision), plus the change log with dates and times.
+
 ## Data
 
 One collection, `wellPlanner`:
@@ -55,6 +61,9 @@ Shared helpers (browser and functions): `functions/wellplanner.js` (Template 1 f
 - `wpProgram({licence})` returns the program (prices only with Show pricing), live licence facts, nearby UniqEnergy wells, AGS formation tops within 5 km, mud systems and Esri image URLs.
 - `wpProgramAct({licence, action})`: `start`, `pickMud {id, reason}`, `answerMud {answer: yes|no}`, `cancelSwitch`, `resolve {id, decision, value}`, `approvePage {page}`, `editValue {field, value}`, `setPrice {key, price|null}`. All in transactions; every change adds a change log entry (capped at 400).
 - `wpGrok({licence, action})` (xAI grok-4.3, secret XAI_API_KEY, JSON mode): `proposeMud`, `preparePage {page, again}`, `chat {text, page}`. The prompt keeps values customer-ready: no mention of Grok, AI or sources, "UniqEnergy wells", approx signs on estimates, no invented prices or warehouses. Values are validated with `cleanValue` before they are stored as proposals.
+
+### Ready callables (`functions/wellplanner-ready.js`)
+- `wpMarkReady`, `wpMakeChanges`, `wpExportPdf {licence, fresh?}` returning `{url, rev}`, `wpHistory` and `wpRestore {licence, rev}`.
 
 ## Code
 
