@@ -1,3 +1,4 @@
+import { RunNotes } from "./runNotes";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
@@ -18,18 +19,20 @@ import {
 
 const PAGE = 25;
 
-export function Frame({ children, backTo = "/dashboard", onBack, title = "Inventory Bot", eyebrow = "Mini app" }: { children: ReactNode; backTo?: string; onBack?: (e: React.MouseEvent<HTMLAnchorElement>) => void; title?: string; eyebrow?: string }) {
+export function Frame({ children, backTo = "/dashboard", onBack, title = "Inventory", eyebrow = "Mini app" }: { children: ReactNode; backTo?: string; onBack?: (e: React.MouseEvent<HTMLAnchorElement>) => void; title?: string; eyebrow?: string }) {
   return <PageShell title={title} eyebrow={eyebrow} appId="inventoryBot" back backTo={backTo} onBack={onBack}><div className="ib">{children}</div></PageShell>;
 }
-export function MainTabs({ on }: { on: "xpress" | "mim" | "usage" | "rigs" | "count" }) {
+const PAGE_TITLE = { xpress: "Xpress", mim: "MIM", rigs: "On Rigs", usage: "Product Usage", count: "Inventory Count" } as const;
+/** The big page title (which tab you are on), the run notes row, then the tabs. The product page passes its own title and no notes. */
+export function MainTabs({ on, title, notes = true }: { on: "xpress" | "mim" | "usage" | "rigs" | "count"; title?: string; notes?: boolean }) {
   const tab = (id: typeof on, to: string, label: string) => <Link to={to} className={on === id ? "active" : ""} aria-current={on === id ? "page" : undefined}>{label}</Link>;
-  return <nav className="inv-tabs ib-tabs" aria-label="Inventory Bot">
+  return <><h2 className="ib-pagetitle">{title ?? PAGE_TITLE[on]}</h2>{notes && <RunNotes />}<nav className="inv-tabs ib-tabs" aria-label="Inventory">
     {tab("xpress", "/inventory-bot", "Xpress Inventory")}
     {tab("mim", "/inventory-bot/mim", "MIM Inventory")}
     {tab("rigs", "/inventory-bot/rigs", "On Rigs")}
     {tab("usage", "/inventory-bot/usage", "Product Usage")}
     {tab("count", "/inventory-bot/count", "Inventory Count")}
-  </nav>;
+  </nav></>;
 }
 function SubTabs({ on, count }: { on: "inv" | "tickets"; count?: number }) {
   return <div className="ib-sub" role="tablist" aria-label="Xpress">

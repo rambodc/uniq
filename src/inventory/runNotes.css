@@ -1,0 +1,30 @@
+/* Run notes (Dec 15, 2026): closed by default, one row; opens inline. */
+.ib{--rn-ok:#35d0a5;--rn-warn:#f2b53a;--rn-err:#ff7a6b}
+.portal-root[data-theme="light"] .ib{--rn-ok:#0f9f78;--rn-warn:#b97800;--rn-err:#b42318}
+.rn-card{border:1px solid var(--portal-line);border-left:5px solid var(--rn-ok);border-radius:14px;background:var(--portal-panel);padding:6px 14px;display:grid;gap:8px;min-width:0}
+.rn-card.warn{border-left-color:var(--rn-warn)}.rn-card.error{border-left-color:var(--rn-err)}.rn-card.is-open{padding-bottom:12px}
+.rn-eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--portal-muted)}
+.rn-head,.rn-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;border:0;background:transparent;color:var(--portal-text);font:inherit;text-align:left;cursor:pointer;padding:0}
+.rn-head{font-size:14px;font-weight:700;min-height:40px}
+.rn-when,.rn-day{font-variant-numeric:tabular-nums;font-weight:700}
+.rn-title{color:var(--portal-muted);font-weight:600;min-width:0;flex:1 1 220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rn-card.is-open .rn-head .rn-title{color:var(--portal-text);white-space:normal}
+.rn-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:700;border:1px solid currentColor}
+.rn-pill.ok{color:var(--rn-ok)}.rn-pill.warn{color:var(--rn-warn)}.rn-pill.error{color:var(--rn-err)}
+.rn-body{display:grid;gap:10px;padding:2px 0 4px 28px}
+.rn-text{margin:0;font-size:14.5px;line-height:1.5}
+.rn-items{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.rn-items li{display:grid;grid-template-columns:18px 64px minmax(0,1fr);gap:8px;align-items:start;padding:8px 12px;border:1px solid var(--portal-line);border-radius:12px;background:var(--portal-panel-solid);font-size:13.5px}
+.rn-items li svg{margin-top:2px}.rn-items li.ok svg{color:var(--rn-ok)}.rn-items li.warn svg{color:var(--rn-warn)}.rn-items li.error svg{color:var(--rn-err)}
+.rn-items li span{color:var(--portal-muted)}
+.rn-more{border-top:1px solid var(--portal-line);padding-top:8px;display:grid;gap:4px}
+.rn-morehead{margin:0;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--portal-muted)}
+.rn-list{list-style:none;margin:0;padding:0;display:grid}
+.rn-list li{border-top:1px solid var(--portal-line);padding:6px 0}.rn-list li:first-child{border-top:0}
+.rn-row{font-size:13.5px;min-height:34px}
+.rn-at{margin:2px 0 0 26px;font-size:12px;color:var(--portal-muted)}
+.rn-list .rn-body{padding-left:26px}
+/* Page title under the Inventory header: says which tab you are on */
+.ib-pagetitle{margin:-4px 0 0;font-size:38px;line-height:1.05;letter-spacing:-.03em;font-weight:750;color:var(--portal-text);display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
+.ib-pagetitle::before{content:"";width:6px;align-self:stretch;min-height:30px;border-radius:4px;background:linear-gradient(180deg,#35f5c7,#12caa7)}
+@media(max-width:640px){.ib-pagetitle{font-size:30px}.rn-card{padding:6px 12px}.rn-body{padding-left:0}.rn-items li{grid-template-columns:18px minmax(0,1fr)}.rn-items li b,.rn-items li span{grid-column:2}.rn-list .rn-body,.rn-at{margin-left:0;padding-left:0}.rn-title{flex-basis:100%}}

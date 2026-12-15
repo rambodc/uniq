@@ -4,8 +4,9 @@ import { BrandLoader } from "../core/loaders";
 import { Failed, Frame, MainTabs, useLoad } from "./pages";
 import { useBackTo, useDetailLink } from "./navState";
 import { fmtDate, loadMimInventory, loadXpressInventory, nf, qty } from "./data";
-import { loadUsage, type Urow } from "./usageData";
-import { nameKey, palletFor, productFor, useCatalog } from "./catalog";
+import { loadInventoryCount, loadUsage, type Urow } from "./usageData";
+import { SplitBar, SplitPanel, fmtQty } from "./stockSplit";
+import { looseName, nameKey, palletFor, productFor, useCatalog } from "./catalog";
 import { Thumb, packLabel } from "./Thumb";
 import { warehouseLabel } from "./warehouseNames";
 
@@ -22,6 +23,7 @@ export default function ProductPage() {
   const xp = useLoad(loadXpressInventory);
   const mim = useLoad(loadMimInventory);
   const use = useLoad(loadUsage);
+  const cnt = useLoad(loadInventoryCount);
 
   const product = cat.byId.get(id);
   const slug = id.startsWith("n-") ? id.slice(2) : "";
@@ -33,50 +35,48 @@ export default function ProductPage() {
   const mytickets = recent?.tickets || [];
 
   const [sp] = useSearchParams();
-  const loading = !cat.ready || !xp.data || !mim.data || !use.data;
+  const loading = !cat.ready || !xp.data || !mim.data || !use.data || !cnt.data;
   const title = product?.name || xrows[0]?.name || mrows[0]?.name || "Product";
   type Pkg = { key: string; src: "Xpress" | "MIM"; name: string; unit: string; total: number; committed: number; available: number; wh: { code: string; name: string; onHand: number; committed: number; available: number }[] };
   const pkgs: Pkg[] = [
     ...xrows.map((r) => ({ key: "x|" + r.name, src: "Xpress" as const, name: r.name, unit: r.unit, total: r.total, committed: r.committed, available: r.available, wh: r.wh })),
     ...mrows.map((r) => ({ key: "m|" + r.name, src: "MIM" as const, name: r.name, unit: r.pack, total: r.total, committed: r.committed, available: r.available, wh: [] })),
   ];
-  const sel = pkgs.find((p) => p.key === sp.get("pk")) || pkgs[0];
-  const heroPick = sel ? palletFor(cat, sel.name, sel.unit) : palletFor(cat, title, product?.unit || "");
+  /* One row per pack from the shared stock model (Xpress + MIM + Rigs), the same rows Inventory Count and Product Usage show. */
+  const crows = (cnt.data?.data.rows || []).filter((c) => (product ? c.productId === product.id || c.key.split("|")[0] === product.id || productFor(cat, c.name)?.id === product.id : nameKey(c.name) === slug || looseName(c.name) === slug)).sort((a, b) => b.total - a.total);
+  const sel = crows.find((c) => c.key === sp.get("pk")) || crows[0];
+  const heroPick = sel ? palletFor(cat, sel.name, sel.pack) : palletFor(cat, title, product?.unit || "");
   const variants = [...new Set([...(product?.xpressNames || []), ...(product?.mimNames || []), ...pkgs.map((r) => r.name)])];
-  const whList = (sel?.wh || []).map((w) => ({ code: w.code, label: warehouseLabel(w.code, w.name), onHand: w.onHand, committed: w.committed, available: w.available })).sort((a, b) => b.onHand - a.onHand);
-  const maxWh = Math.max(1, ...whList.map((w) => w.onHand));
+  const xp1 = xrows.filter((r) => sel && pkn(r.unit) === pkn(sel.pack)); const xCommitted = xp1.reduce((a, r) => a + r.committed, 0), xAvailable = xp1.reduce((a, r) => a + r.available, 0);
   const pkn = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const u = urows.find((x) => sel && sel.unit && pkn(x.pack) === pkn(sel.unit)) || urows[0];
-  const total = sel?.total ?? 0, committed = sel?.committed ?? 0, available = sel?.available ?? 0;
-  return <Frame backTo={back} onBack={onBack} title={loading ? "Product" : title} eyebrow="Inventory Bot · Product">
-    <MainTabs on="xpress" />
-    {xp.error || mim.error ? <Failed error={xp.error || mim.error} retry={() => { xp.retry(); mim.retry(); }} /> : loading ? <BrandLoader label="Loading product…" /> : !xrows.length && !mrows.length && !product ? <p className="ib-empty">This product is not in the latest stock pulls.</p> : <>
+  const u = urows.find((x) => sel && pkn(x.pack) === pkn(sel.pack)) || urows[0];
+  return <Frame backTo={back} onBack={onBack} title="Inventory" eyebrow="Mini app · Product">
+    <MainTabs on="xpress" title={loading ? "Product" : title} notes={false} />
+    {xp.error || mim.error ? <Failed error={xp.error || mim.error} retry={() => { xp.retry(); mim.retry(); }} /> : loading ? <BrandLoader label="Loading product…" /> : !crows.length && !product ? <p className="ib-empty">This product is not in the latest stock pulls.</p> : <>
       <section className="ib-card ib-hero">
         <div className="ib-hero-img"><Thumb pick={heroPick} name={title} size="lg" /><p>{heroPick.kind === "icon" ? "Not a chemical, so it shows an icon instead of a pallet." : "Picture of the package type. Not the exact product."}</p></div>
         <div className="ib-hero-body">
-          <p className="ib-eyebrow">{packLabel(heroPick, sel?.unit || product?.unit || "")}</p>
-          {sel && sel.name.toLowerCase() !== title.toLowerCase() && <h2>{sel.name}</h2>}
-          <div className="ib-numbers">
-            <div className="main"><span>Total in stock</span><b className={total < 0 ? "neg" : total === 0 ? "zero" : ""}>{qty(total)}</b></div>
-            <div><span>Available</span><b className={available < 0 ? "neg" : ""}>{qty(available)}</b></div>
-            <div><span>Committed</span><b>{qty(committed)}</b></div>
-            <div><span>Warehouses</span><b>{sel?.src === "MIM" ? 1 : whList.length}</b></div>
-          </div>
+          <p className="ib-eyebrow">{packLabel(heroPick, sel?.pack || product?.unit || "")}</p>
+          
+          {sel ? <SplitPanel s={sel} mimNegative={sel.mimNegative} title="Total on hand" note={"Xpress " + fmtQty(sel.xpress) + " + MIM " + fmtQty(sel.mim) + " + Rigs " + fmtQty(sel.rigs) + (xp1.length ? ". Xpress alone: " + fmtQty(xCommitted) + " committed, " + fmtQty(xAvailable) + " available." : ".")} /> : <p className="ib-hint">No stock of this pack in Xpress, MIM or on rigs.</p>}
           {u && <p className="ib-herostatus"><span className={"pu-status " + u.status}>{STATUS[u.status]}</span>{u.days != null && <span>About {nf(Math.round(u.days))} days of cover at current use</span>}</p>}
           {variants.length > 0 && <div className="ib-variants"><h3>Also called</h3><ul>{variants.map((v) => <li key={v}>{v}</li>)}</ul></div>}
         </div>
       </section>
 
-      {pkgs.length > 1 && <section className="ib-card"><h3 className="ib-h"><Layers size={18} aria-hidden="true" />Packages<small>{pkgs.length} sizes and sources</small></h3>
-        <ul className="ib-pk">{pkgs.map((r) => { const pick = palletFor(cat, r.name, r.unit); return <li key={r.key} className={r.key === sel?.key ? "on" : ""}><Link to={"?pk=" + encodeURIComponent(r.key)} replace aria-current={r.key === sel?.key ? "true" : undefined}><Thumb pick={pick} name={r.name} /><span className="tx"><b>{r.name}</b><small>{packLabel(pick, r.unit)} · {r.src}</small></span><em className={r.total < 0 ? "neg" : r.total === 0 ? "zero" : ""}>{qty(r.total)}</em></Link></li>; })}</ul></section>}
+      {crows.length > 1 && <section className="ib-card"><h3 className="ib-h"><Layers size={18} aria-hidden="true" />Packs<small>{crows.length} sizes · each is Xpress + MIM + Rigs</small></h3>
+        <ul className="ib-pk">{crows.map((r) => { const pick = palletFor(cat, r.name, r.pack); return <li key={r.key} className={r.key === sel?.key ? "on" : ""}><Link to={"?pk=" + encodeURIComponent(r.key)} replace aria-current={r.key === sel?.key ? "true" : undefined}><Thumb pick={pick} name={r.name} /><span className="tx"><b>{r.name}</b><small>{packLabel(pick, r.pack)}</small></span><span className="sp-pk"><b className={r.total < 0 ? "ix-neg" : r.total === 0 ? "sp-zero" : ""}>{fmtQty(r.total)}</b><SplitBar s={r} /></span></Link></li>; })}</ul></section>}
 
       <div className="ib-two">
-        <section className="ib-card"><h3 className="ib-h"><Building2 size={18} aria-hidden="true" />Stock by warehouse</h3>
-          {whList.length || sel?.src === "MIM" ? <ul className="ib-whs">
-            {whList.map((w) => <li key={w.code}><div className="top"><Link to={"/inventory-bot/count?view=low&wh=" + encodeURIComponent(w.code)} state={dl.state} onClick={dl.onClick}>{w.label}<ArrowUpRight size={14} aria-hidden="true" /></Link><b>{qty(w.onHand)}</b></div>
-              <i className="ib-bar"><b style={{ width: Math.max(2, (w.onHand / maxWh) * 100) + "%" }} /></i><small>{qty(w.committed)} committed · {qty(w.available)} available</small></li>)}
-            {sel?.src === "MIM" && [sel].map((r) => <li key={"m" + r.name}><div className="top"><Link to={"/inventory-bot/mim"} state={dl.state} onClick={dl.onClick}>MIM · PR Premium<ArrowUpRight size={14} aria-hidden="true" /></Link><b>{qty(r.total)}</b></div><i className="ib-bar"><b style={{ width: "100%" }} /></i><small>{qty(r.committed)} committed · {qty(r.available)} available</small></li>)}
-          </ul> : <p className="ib-hint">None of the warehouses has this product in the latest pull.</p>}
+        <section className="ib-card"><h3 className="ib-h"><Building2 size={18} aria-hidden="true" />Where it is<small>{sel ? fmtQty(sel.total) + " in all" : ""}</small></h3>
+          {sel ? <ul className="ib-whs">
+            <li className="ib-grp"><span><i className="sp-xpress" />Xpress warehouses</span><b>{fmtQty(sel.xpress)}</b></li>
+            {sel.byWarehouse.map((w) => { const v = w.signedInStock ?? w.units; return <li key={w.code}><div className="top"><Link to={"/inventory-bot/count?view=low&wh=" + encodeURIComponent(w.code)} state={dl.state} onClick={dl.onClick}>{warehouseLabel(w.code)}<ArrowUpRight size={14} aria-hidden="true" /></Link><b>{qty(v)}</b></div><i className="ib-bar"><b style={{ width: Math.max(2, (v / Math.max(1, sel.byWarehouse[0]?.signedInStock ?? sel.byWarehouse[0]?.units ?? 1)) * 100) + "%" }} /></i></li>; })}
+            <li className="ib-grp"><span><i className="sp-mim" />MIM · PR Premium</span><b>{fmtQty(sel.mim)}</b></li>
+            {sel.mimRows.map((m, i) => <li key={"m" + i}><div className="top"><Link to="/inventory-bot/mim" state={dl.state} onClick={dl.onClick}>{m.name}<ArrowUpRight size={14} aria-hidden="true" /></Link><b>{qty(m.qty)}</b></div></li>)}
+            <li className="ib-grp"><span><i className="sp-rigs" />On rigs · {sel.wellCount} {sel.wellCount === 1 ? "rig" : "rigs"}</span><b>{fmtQty(sel.rigs)}</b></li>
+            {sel.byWell.slice(0, 5).map((w) => <li key={w.id}><div className="top"><Link to="/inventory-bot/rigs" state={dl.state} onClick={dl.onClick}>{w.name}{w.rig ? " · rig " + w.rig : ""}<ArrowUpRight size={14} aria-hidden="true" /></Link><b>{qty(w.units)}</b></div></li>)}
+          </ul> : <p className="ib-hint">None in the latest pulls.</p>}
         </section>
 
         <section className="ib-card"><h3 className="ib-h"><Clock3 size={18} aria-hidden="true" />Usage</h3>
@@ -98,7 +98,7 @@ export default function ProductPage() {
           <Link className="ib-link" to={"/inventory-bot/tickets?q=" + encodeURIComponent(title)} state={dl.state} onClick={dl.onClick}>See all tickets for this product<ArrowUpRight size={14} aria-hidden="true" /></Link></>
           : <p className="ib-hint">No Xpress ticket lists this product yet.</p>}
       </section>
-      <p className="ib-foot"><Boxes size={14} aria-hidden="true" /> Stock is the latest Xpress and MIM pull. Names come from Xpress, MIM and the app.</p>
+      <p className="ib-foot"><Boxes size={14} aria-hidden="true" /> On hand is Xpress ({fmtDate(cnt.data?.data.places?.xpress || cnt.data?.data.stockDate || "")}) + MIM ({fmtDate(cnt.data?.data.places?.mim || "")}) + rigs ({fmtDate(cnt.data?.data.places?.rigs || "")}), the same rows as Inventory Count. Names come from Xpress, MIM and the daily reports. Names come from Xpress, MIM and the app.</p>
     </>}
   </Frame>;
 }

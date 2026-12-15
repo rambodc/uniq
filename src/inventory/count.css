@@ -21,3 +21,6 @@
 .ic-cardtot span{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--portal-muted)}
 .ic-cardtot b{font-size:22px;color:var(--portal-teal);font-variant-numeric:tabular-nums}
 @media(max-width:900px){.ic-detail{grid-template-columns:1fr}}
+
+.ic-detail{margin-top:12px}.ic-table .sp-cell{margin-left:auto}.ix-note .sp-legend{margin-left:auto}.ic-stats .ib-stat .sp-bar{margin-top:8px}.ic-cardtot+.sp-bar{margin-top:8px}.ib-expand>td>.sp-panel,.ib-pcard>.sp-panel{margin-top:6px}
+.ib-pcard .sp-panel .sp-tiles{display:none}.ib-pcard .sp-panel{padding:12px 14px}

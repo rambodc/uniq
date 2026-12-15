@@ -7,7 +7,7 @@ describe("Report to Builder", () => {
     const text = reportMessage({ pathname: "/inventory-bot/xpress", search: "?tab=1", origin: "https://uniqenergy.com", description: "  Include litres in the total.  " });
     const lines = text.split("\n");
     expect(lines[0]).toBe("Include litres in the total.");
-    expect(text).toContain("Mini app: Inventory Bot");
+    expect(text).toContain("Mini app: Inventory");
     expect(text).toContain("Page: /inventory-bot/xpress?tab=1 (https://uniqenergy.com/inventory-bot/xpress?tab=1)");
     expect(text).toContain("Go ahead and build the fix.");
   });

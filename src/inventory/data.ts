@@ -31,6 +31,11 @@ async function view<T>(id: string) {
 }
 export const loadXpressInventory = () => view<XpressInventory>("xpressInventory");
 export const loadMimInventory = () => view<MimInventory>("mimInventory");
+/** Run notes: one doc inventoryBot/v2/views/runNotes, newest first, about 30 kept. Written by the daily collection routine after each run. */
+export type RunState = "ok" | "warn" | "error";
+export type RunNote = { id: string; at: string; state: RunState; title: string; text: string; items: { source: string; state: RunState; text: string }[] };
+export type RunNotes = { updatedAt: string; notes: RunNote[] };
+export const loadRunNotes = () => view<RunNotes>("runNotes");
 
 /** Ticket list kept for the session, so Back from a ticket shows the list at once. A change on a ticket page clears it. */
 let ticketCache: TicketList | null = null;

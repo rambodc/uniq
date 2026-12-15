@@ -7,6 +7,7 @@ import "./inventory.css";
 import "./usage.css";
 import "./pallets.css";
 import "./count.css";
+import "./runNotes.css";
 
 /** Inventory Bot (rebuilt Dec 14, 2026): Xpress Inventory (Inventory + Tickets), MIM Inventory, Product Usage (with Low stock by warehouse) and On Rigs. Old addresses go to the new pages. */
 export default function InventoryApp() {

@@ -3,8 +3,9 @@ import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
 import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
 import { rememberScroll, useRestoreScroll } from "./navState";
-import { loadLowStock, loadOnRigs, loadUsage, type Ix, type LowData, type Lrow, type Prow, type Pu, type Status, type Urow, type Well } from "./usageData";
+import { loadInventoryCount, loadLowStock, loadOnRigs, loadUsage, type CountData, type Ix, type LowData, type Lrow, type Prow, type Pu, type Status, type Urow, type Well } from "./usageData";
 import { ContainerIcon } from "./containers";
+import { SplitLegend, SplitPanel, TotalCell } from "./stockSplit";
 import { RowThumb } from "./Thumb";
 import { warehouseLabel } from "./warehouseNames";
 import { compareProductName } from "./productOrder";
@@ -18,7 +19,7 @@ const stamp = (v: string) => { const d = new Date(v); return Number.isNaN(d.getT
 const mon = (k: string) => { const [y, m] = k.split("-").map(Number); return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }) + " '" + String(y).slice(2); };
 const neg = (v: number) => (v < 0 ? "ix-neg" : "");
 
-const LABEL: Record<Status, string> = { order: "Order now", soon: "Order soon", ok: "Healthy", over: "Overstock", unstocked: "Not stocked in Xpress", idle: "No usage" };
+const LABEL: Record<Status, string> = { order: "Order now", soon: "Order soon", ok: "Healthy", over: "Overstock", unstocked: "Not stocked", idle: "No usage" };
 const RANK: Record<Status, number> = { order: 0, soon: 1, ok: 2, over: 3, unstocked: 4, idle: 5 };
 const cover = (d: number | null) => (d == null ? "—" : nf(d) + " days");
 
@@ -65,8 +66,8 @@ function Panel({ row, pu }: { row: Urow; pu: Pu }) {
     <div className="pu-detail-head"><ContainerIcon type={row.container} />
       <div><h2>{row.name} <span className="ix-pack">{row.pack}</span></h2><p>{row.uniquem ? <span className="pu-badge">Uniquem</span> : null} {row.uniquemLabel && row.uniquemLabel !== row.name ? row.uniquemLabel : "Past 12 months of daily-report usage"}</p></div>
       <Pill status={row.status} /></div>
-    <div className="pu-stats">
-      <section><span>On hand</span><b>{qty(row.onHand)}</b><small>Warehouses + active wells</small></section>
+    {row.stock && <SplitPanel s={row.stock} title="On hand · Xpress + MIM + Rigs" note="Same numbers as Inventory Count and the product page. Days of cover below count all three places." mimNegative={row.stock.mim < 0} />}
+    <div className="pu-stats pu-stats4">
       <section><span>Next 30 days</span><b>{qty(row.forecast30)}</b><small>Forecast use</small></section>
       <section><span>Next 60 days</span><b>{qty(row.forecast60)}</b><small>Forecast use</small></section>
       <section className={"cv " + row.status}><span>Days of cover</span><b>{cover(row.days)}</b><small>{LABEL[row.status]}</small></section>
@@ -85,7 +86,7 @@ function Panel({ row, pu }: { row: Urow; pu: Pu }) {
         <div className="pu-mrow" role="row"><span>Monthly average</span><b>{qty(row.average)}</b></div>
       </div>
     </div>
-    <p className="ib-foot">{pu.method} On hand is the Inventory Xpress count as of {day(pu.stockDate)}.</p>
+    <p className="ib-foot">{pu.method} On hand = Xpress ({day(pu.places?.xpress || pu.stockDate)}) + MIM ({day(pu.places?.mim || pu.stockDate)}) + rigs ({day(pu.places?.rigs || pu.stockDate)}).</p>
   </div>;
 }
 function UsageTable({ pu, rows, sort, onSort, openKey, toggle, caption }: { pu: Pu; rows: Urow[]; sort: { key: SK; dir: "asc" | "desc" }; onSort: (k: SK) => void; openKey: string; toggle: (k: string) => void; caption?: string }) {
@@ -94,7 +95,7 @@ function UsageTable({ pu, rows, sort, onSort, openKey, toggle, caption }: { pu: 
     <tbody>{rows.map((row) => { const open = openKey === row.key; return <Fragment key={row.key}>
       <tr className={"ib-rowbtn" + (open ? " is-open" : "")}>
         <td data-label="Product"><button type="button" className="pu-name" aria-expanded={open} onClick={() => toggle(row.key)}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<RowThumb name={row.name} pack={row.pack} /><span className="pu-title">{row.name} <span className="ix-pack">{row.pack}</span></span>{row.uniquem && <span className="pu-badge">Uniquem</span>}</button></td>
-        <td className="n strong" data-label="12-month use">{qty(row.total)}</td><td className="n strong" data-label="On hand">{qty(row.onHand)}</td><td className="n pu-opt" data-label="Next 30 days">{qty(row.forecast30)}</td><td className="n" data-label="Cover">{cover(row.days)}</td><td data-label="Status"><Pill status={row.status} /></td></tr>
+        <td className="n strong" data-label="12-month use">{qty(row.total)}</td><td className="n strong sp-td" data-label="On hand">{row.stock ? <TotalCell s={row.stock} /> : qty(row.onHand)}</td><td className="n pu-opt" data-label="Next 30 days">{qty(row.forecast30)}</td><td className="n" data-label="Cover">{cover(row.days)}</td><td data-label="Status"><Pill status={row.status} /></td></tr>
       {open && <tr className="pu-expand"><td colSpan={6}><Panel row={row} pu={pu} /></td></tr>}</Fragment>; })}</tbody></table></div>{caption && <p className="ib-foot pu-cap">{caption}</p>}</div>;
 }
 const WSTAT: Record<string, string> = { out: "Out of stock", low: "Under 1 month", soon: "1 to 2 months", ok: "OK", high: "Over 6 months", idle: "No pulls" };
@@ -112,13 +113,13 @@ export function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchPara
   const zeros = inFilter.filter((r) => isZeroStock(r.inStock)).length;
   const found = searchRows(inFilter.filter((r) => !hideZero || !isZeroStock(r.inStock)), q, (r) => [r.name, r.name + " " + r.pack]);
   const list = sort ? sortRows(found, sort, {
-    wh: ["text", (r) => (r.wh === "MIM" ? "MIM" : warehouseLabel(r.wh, low.warehouses.find((w) => w.code === r.wh)?.name))], product: ["text", (r) => r.name], inStock: ["num", (r) => r.inStock],
+    wh: ["text", (r) => (r.wh === "MIM" ? "MIM" : warehouseLabel(r.wh, low.warehouses.find((w) => w.code === r.wh)?.name))], product: ["text", (r) => r.name], inStock: ["num", (r) => r.inStock], allPlaces: ["num", (r) => r.allPlaces ?? null],
     pulled: ["num", (r) => (r.wh === "MIM" ? r.last6 : r.pulled6) ?? null], perMonth: ["num", (r) => r.perMonth], cover: ["num", (r) => r.cover], status: ["num", (r) => WRANK[r.status]],
   }, (a, b) => compareProductName(a.name, b.name)) : q.trim() ? found : found.slice().sort((a, b) => WRANK[a.status] - WRANK[b.status] || (a.cover ?? 99) - (b.cover ?? 99) || compareProductName(a.name, b.name));
   const shown = all ? list : list.slice(0, 25);
   const cnt = (s: string) => byWh.filter((r) => (s === "attention" ? bad(r) : s === "all" ? true : r.status === s)).length;
   return <>
-    <div className="ix-asof"><div><b>Low and high stock by warehouse</b> · stock as of {day(low.stockDate)} · pulls are Xpress delivery tickets since {day(low.from6)} (last 6 months) less credits</div><div>MIM has no tickets yet, so it is measured against company-wide usage</div></div>
+    <div className="ix-asof"><div><b>Low and high stock by warehouse</b> · In stock is this warehouse only; All places is the product's total in Xpress + MIM + rigs · stock as of {day(low.stockDate)} · pulls are Xpress delivery tickets since {day(low.from6)} (last 6 months) less credits</div><div>MIM has no tickets yet, so it is measured against company-wide usage</div></div>
     <div className="ib-chips" role="group" aria-label="Warehouse">
       <button type="button" className={"ib-chip" + (wh === "all" ? " on" : "")} onClick={() => set({ wh: null, all: null })}>All warehouses<b>{rows.filter(bad).length}</b></button>
       {whs.map((w) => <button key={w.code} type="button" className={"ib-chip" + (wh === w.code ? " on" : "")} title={warehouseLabel(w.code, w.name)} onClick={() => set({ wh: w.code, all: null })}>{w.code}<b>{rows.filter((r) => r.wh === w.code && bad(r)).length}</b></button>)}
@@ -128,13 +129,14 @@ export function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchPara
         <ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1", all: null })} />
         {([["attention", "Needs attention"], ["out", "Out of stock"], ["low", "Under 1 month"], ["soon", "1 to 2 months"], ["high", "Over 6 months"], ["all", "Everything"]] as const).map(([id, label]) => <button key={id} type="button" className={"ib-chip" + (id === "out" || id === "low" ? " warn" : "") + (st === id ? " on" : "")} onClick={() => set({ st: id === "attention" ? null : id, all: null })}>{label}<b>{cnt(id)}</b></button>)}
       </div></div>
-    <MobileSort cols={[["wh", "Warehouse"], ["product", "Product"], ["inStock", "In stock", "num"], ["pulled", "Pulled, 6 mo", "num"], ["perMonth", "Per month", "num"], ["cover", "Months left", "num"], ["status", "Status", "num"]]} sort={sort} onSort={onSort} />
+    <MobileSort cols={[["wh", "Warehouse"], ["product", "Product"], ["inStock", "In stock", "num"], ["allPlaces", "All places", "num"], ["pulled", "Pulled, 6 mo", "num"], ["perMonth", "Per month", "num"], ["cover", "Months left", "num"], ["status", "Status", "num"]]} sort={sort} onSort={onSort} />
     <div className="ib-card ib-tablecard"><div className="ib-scroll"><table className="ib-table pu-table ls-table">
-      <thead><tr><ColTh label="Warehouse" k="wh" sort={sort} onSort={onSort} /><ColTh label="Product" k="product" sort={sort} onSort={onSort} /><ColTh label="In stock" k="inStock" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Pulled, 6 mo" k="pulled" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Per month" k="perMonth" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Months left" k="cover" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Status" k="status" kind="num" sort={sort} onSort={onSort} /></tr></thead>
+      <thead><tr><ColTh label="Warehouse" k="wh" sort={sort} onSort={onSort} /><ColTh label="Product" k="product" sort={sort} onSort={onSort} /><ColTh label="In stock" k="inStock" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="All places" k="allPlaces" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Pulled, 6 mo" k="pulled" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Per month" k="perMonth" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Months left" k="cover" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Status" k="status" kind="num" sort={sort} onSort={onSort} /></tr></thead>
       <tbody>{shown.map((r) => <tr key={r.wh + r.key}>
         <td data-label="Warehouse"><b>{r.wh}</b>{r.wh !== "MIM" && <small>{warehouseLabel(r.wh, low.warehouses.find((w) => w.code === r.wh)?.name)}</small>}</td>
         <td data-label="Product"><span className="pu-name plain"><RowThumb name={r.name} pack={r.pack} /><span className="pu-title">{r.name} <span className="ix-pack">{r.pack}</span></span>{r.uniquem && <span className="pu-badge">Uniquem</span>}</span></td>
         <td className={"n strong " + neg(r.inStock)} data-label="In stock">{qty(r.inStock)}</td>
+        <td className="n" data-label="All places">{r.allPlaces == null ? "—" : qty(r.allPlaces)}</td>
         <td className="n" data-label="Pulled, 6 mo">{r.wh === "MIM" ? <>{qty(r.last6 || 0)}<small>company usage</small></> : qty(r.pulled6 || 0)}</td>
         <td className="n" data-label="Per month">{qty(r.perMonth)}</td>
         <td className="n" data-label="Months left">{r.cover == null ? "—" : r.cover.toLocaleString("en-US", { maximumFractionDigits: 1 })}</td>
@@ -169,12 +171,12 @@ function UsageList({ pu, sp, set }: { pu: Pu; sp: URLSearchParams; set: (p: Reco
         <section className="pu-card soon"><span>Order soon</span><b>{c("soon")}</b><small>30 to 59 days of cover</small></section>
         <section className="pu-card ok"><span>Healthy</span><b>{c("ok")}</b><small>60 to 180 days of cover</small></section>
         <section className="pu-card over"><span>Overstock</span><b>{c("over")}</b><small>More than 6 months on hand</small></section>
-        <section className="pu-card unstocked"><span>Not stocked</span><b>{c("unstocked")}</b><small>Usage, nothing in Xpress</small></section>
+        <section className="pu-card unstocked"><span>Not stocked</span><b>{c("unstocked")}</b><small>Usage, nothing on hand anywhere</small></section>
       </div>
-      <div className="ix-bar"><div><h2>By product</h2><p>Usage is what the mud men entered as used in the daily reports. On hand is the Xpress count, warehouses plus active wells, and only drives the warnings. Click a product to open its chart here.</p></div></div>
+      <div className="ix-bar"><div><h2>By product</h2><p>Usage is what the mud men entered as used in the daily reports. On hand is everything we hold: Xpress warehouses + MIM + active rigs, the same total as Inventory Count. It only drives the warnings. Click a product to open its chart here.</p><p className="sp-sub"><SplitLegend /></p></div></div>
       <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v || null })} placeholder="Search product" /></div>
       <div className="ib-chips" role="group" aria-label="Filter products">
-        {([["all", "All", units.length], ["order", "Order now", c("order")], ["soon", "Order soon", c("soon")], ["ok", "Healthy", c("ok")], ["over", "Overstock", c("over")], ["unstocked", "Not stocked in Xpress", c("unstocked")], ["idle", "No usage", c("idle")]] as const).map(([id, label, n]) => <button key={id} type="button" className={"ib-chip" + (id === "order" ? " warn" : "") + (chip === id ? " on" : "")} aria-pressed={chip === id} onClick={() => set({ chip: id === "all" ? null : id })}>{label}<b>{n}</b></button>)}
+        {([["all", "All", units.length], ["order", "Order now", c("order")], ["soon", "Order soon", c("soon")], ["ok", "Healthy", c("ok")], ["over", "Overstock", c("over")], ["unstocked", "Not stocked", c("unstocked")], ["idle", "No usage", c("idle")]] as const).map(([id, label, n]) => <button key={id} type="button" className={"ib-chip" + (id === "order" ? " warn" : "") + (chip === id ? " on" : "")} aria-pressed={chip === id} onClick={() => set({ chip: id === "all" ? null : id })}>{label}<b>{n}</b></button>)}
         <button type="button" className={"ib-chip pu-uniq" + (uq ? " on" : "")} aria-pressed={uq} onClick={() => set({ uniq: uq ? null : "1" })}>Uniquem only<b>{units.filter((r) => r.uniquem).length}</b></button>
         <ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1" })} />
       </div>
@@ -186,13 +188,40 @@ function UsageList({ pu, sp, set }: { pu: Pu; sp: URLSearchParams; set: (p: Reco
   </>;
 }
 
+/** Days of cover from the shared on-hand total (same rule as the box, lib/productUsage.js coverFor). */
+function coverOf(onHand: number, daily: number, readQty: number): { status: Status; days: number | null } {
+  if (!(readQty > 0)) return { status: "idle", days: null };
+  if (!(onHand > 0)) return { status: "unstocked", days: null };
+  if (!(daily > 0)) return { status: "over", days: null };
+  const days = Math.floor(onHand / daily);
+  return { status: days < 30 ? "order" : days < 60 ? "soon" : days > 180 ? "over" : "ok", days };
+}
+/** On hand comes from the shared stock rows (views/inventoryCount, the same rows Inventory Count shows), so the totals always match. */
+function withStock(pu: Pu, count: CountData | null): Pu {
+  if (!count) return pu;
+  const byKey = new Map(count.rows.map((r) => [r.key, r]));
+  const places = count.places || pu.places;
+  return { ...pu, places, products: pu.products.map((row) => {
+    const keys = row.stockKeys?.length ? row.stockKeys : [row.key];
+    const hits = keys.map((k) => byKey.get(k)).filter((x): x is NonNullable<typeof x> => Boolean(x));
+    if (!hits.length) return row;
+    const sum = (f: "xpress" | "mim" | "rigs") => Math.round(hits.reduce((a, h) => a + (Number(h[f]) || 0), 0) * 1000) / 1000;
+    const stock = { xpress: sum("xpress"), mim: sum("mim"), rigs: sum("rigs"), total: 0 }; stock.total = Math.round((stock.xpress + stock.mim + stock.rigs) * 1000) / 1000;
+    const cover = row.daily != null && row.readQty != null ? coverOf(stock.total, row.daily, row.readQty) : { status: row.status, days: row.days };
+    return { ...row, stock, onHand: stock.total, ...cover };
+  }) };
+}
+
 export function UsagePage() {
   const [sp, set] = useParam();
   const { data: loaded, error, retry } = useLoad(loadUsage);
-  useRestoreScroll(!!loaded);
+  const cnt = useLoad(loadInventoryCount);
+  const ready = !!loaded && (!!cnt.data || !!cnt.error);
+  const pu = useMemo(() => (loaded && ready ? withStock(loaded.data, cnt.data?.data || null) : null), [loaded, ready, cnt.data]);
+  useRestoreScroll(!!pu);
   return <Frame>
     <MainTabs on="usage" />
-    {error ? <Failed error={error} retry={retry} /> : !loaded ? <BrandLoader label="Loading product usage…" /> : <UsageList pu={loaded.data} sp={sp} set={set} />}
+    {error ? <Failed error={error} retry={retry} /> : !pu ? <BrandLoader label="Loading product usage…" /> : <UsageList pu={pu} sp={sp} set={set} />}
   </Frame>;
 }
 
