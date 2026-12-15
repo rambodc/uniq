@@ -1,5 +1,3 @@
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "../core/firebase";
 import { previewInventory } from "../auth/preview";
 
 /** One MIM product line. Quantities only, in each product's own pack. */
@@ -16,7 +14,7 @@ export type MimRow = {
   shipped: number;
 };
 
-/** inventoryBot/main/mim/latest, written by /workspace/inventory-bot/mim/parse_mim.py. */
+/** The MIM view (inventoryBot/v2/views/mimInventory), built from the stock/{date}_mim docs that parse_mim.py writes. */
 export type MimInventoryResult = {
   version: number;
   collectedAt: string;
@@ -28,11 +26,6 @@ export type MimInventoryResult = {
   summary: { products: number; available: number; allocated: number; inTransit: number; shipped: number; negatives: number };
   rows: MimRow[];
 };
-
-export async function loadMimInventory(): Promise<MimInventoryResult | null> {
-  const snap = await getDoc(doc(db, "inventoryBot", "main", "mim", "latest"));
-  return snap.exists() ? (snap.data() as MimInventoryResult) : null;
-}
 
 export function mimInventoryError(cause: unknown) {
   const code = typeof cause === "object" && cause && "code" in cause ? String((cause as { code: unknown }).code) : "";

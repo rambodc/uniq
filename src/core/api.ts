@@ -110,18 +110,6 @@ export type RigCard = { key: string; name: string; operator: string; tone: "gree
 export type RigBoard = { since: string; appSince: string; rigs: RigCard[]; loose: XrefRow[] };
 export type AppWellView = { well: { id: string; name: string; lsd: string; status: string; operator: string; rig: string; firstReport: string; lastReport: string }; reports: { id: string; date: string; number: string }[] };
 export type OpenXpressWell = { appWell: AppWellOption | null; appTickets: { reportId: string; reportNumber?: string; index: string; date: string; rawTicket: string; kind: string; products: number; warehouse: boolean; description: string; lines?: { name: string; qty: number; unit: string }[] }[]; tickets: (XpressTicket & { inApp?: string })[]; match: { matched: number; missing: number; waiting: number }; reads: { well: number; reports: number; reportCount: number }; unavailable?: boolean; note?: string; appDataAsOf?: string; syncStatus?: string };
-export const inventoryBotXpressBoard = () => invoke<undefined, RigBoard>("inventoryBotXpressBoard");
-export const inventoryBotMimBoard = () => invoke<undefined, XpressBoard>("inventoryBotMimBoard");
-export const inventoryBotMoveTicket = (data: { ticketId: string; cardId?: string; source?: "xpress" | "mim"; create?: { name: string; operator?: string; lsd?: string; rig?: string } }) => invoke<typeof data, { ok: boolean; cardId: string }>("inventoryBotMoveTicket", data);
-export const inventoryBotLinkAppWell = (data: { cardId: string; appWellId: string; appWellName?: string; source?: "xpress" | "mim" }) => invoke<typeof data, { ok: boolean }>("inventoryBotLinkAppWell", data);
-export const inventoryBotOpenXpressWell = (cardId: string) => invoke<{ cardId: string }, OpenXpressWell>("inventoryBotOpenXpressWell", { cardId });
-export const inventoryBotOpenMimWell = (cardId: string) => invoke<{ cardId: string }, OpenXpressWell>("inventoryBotOpenMimWell", { cardId });
-export const inventoryBotRequestWellRefresh = (wellId: string) => invoke<{ wellId: string }, { ok: boolean }>("inventoryBotRequestWellRefresh", { wellId });
-export const inventoryBotGrokSort = () => invoke<undefined, { suggestions: { ticketId: string; cardId: string; confidence: string; reason: string }[]; accepted: number }>("inventoryBotGrokSort");
-export const inventoryBotSaveCorrection = (data: { type: "pair" | "unpair" | "rig" | "alias"; wellId?: string; reportId?: string; index?: string; xpress?: string; rig?: string; into?: string; note?: string }) => invoke<typeof data, { ok: boolean; id: string }>("inventoryBotSaveCorrection", data);
-export const inventoryBotRecomputeXref = () => invoke<undefined, { ok: boolean; rigs: number; matched: number; onlyApp: number; onlyXpress: number; loose: number; since: string }>("inventoryBotRecomputeXref");
-export const inventoryBotUndoCorrection = (data: { id?: string; ids?: string[] }) => invoke<typeof data, { ok: boolean }>("inventoryBotUndoCorrection", data);
-export const inventoryBotOpenAppWell = (wellId: string) => invoke<{ wellId: string }, AppWellView>("inventoryBotOpenAppWell", { wellId });
 
 export const setMyPhoto = (photo: { photo: string; thumb: string }) => invoke<typeof photo, { photo: string }>("setMyPhoto", photo);
 export const removeMyPhoto = () => invoke("removeMyPhoto");
