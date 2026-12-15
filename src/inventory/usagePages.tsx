@@ -6,6 +6,7 @@ import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
 import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
 import { loadLowStock, loadOnRigs, loadUsage, type Ix, type LowData, type Lrow, type Pack, type Prow, type Pu, type Status, type Urow, type Well } from "./usageData";
 import { ContainerIcon } from "./containers";
+import { RowThumb } from "./Thumb";
 import { warehouseLabel } from "./warehouseNames";
 import { compareProductName } from "./productOrder";
 import { matchScore, normSearch, searchRows } from "./smartSearch";
@@ -93,7 +94,7 @@ function UsageTable({ pu, rows, sort, onSort, openKey, toggle, caption }: { pu: 
     <thead><tr><SortTh label="Product" k="name" sort={sort} onSort={onSort} /><SortTh label="12-month use" k="total" sort={sort} onSort={onSort} cls="n" /><SortTh label="On hand" k="onHand" sort={sort} onSort={onSort} cls="n" /><SortTh label="Next 30 days" k="forecast30" sort={sort} onSort={onSort} cls="n pu-opt" /><SortTh label="Cover" k="days" sort={sort} onSort={onSort} cls="n" /><SortTh label="Status" k="status" sort={sort} onSort={onSort} /></tr></thead>
     <tbody>{rows.map((row) => { const open = openKey === row.key; return <Fragment key={row.key}>
       <tr className={"ib-rowbtn" + (open ? " is-open" : "")}>
-        <td data-label="Product"><button type="button" className="pu-name" aria-expanded={open} onClick={() => toggle(row.key)}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<ContainerIcon type={row.container} /><span className="pu-title">{row.name} <span className="ix-pack">{row.pack}</span></span>{row.uniquem && <span className="pu-badge">Uniquem</span>}</button></td>
+        <td data-label="Product"><button type="button" className="pu-name" aria-expanded={open} onClick={() => toggle(row.key)}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<RowThumb name={row.name} pack={row.pack} /><span className="pu-title">{row.name} <span className="ix-pack">{row.pack}</span></span>{row.uniquem && <span className="pu-badge">Uniquem</span>}</button></td>
         <td className="n strong" data-label="12-month use">{qty(row.total)}</td><td className="n strong" data-label="On hand">{qty(row.onHand)}</td><td className="n pu-opt" data-label="Next 30 days">{qty(row.forecast30)}</td><td className="n" data-label="Cover">{cover(row.days)}</td><td data-label="Status"><Pill status={row.status} /></td></tr>
       {open && <tr className="pu-expand"><td colSpan={6}><Panel row={row} pu={pu} /></td></tr>}</Fragment>; })}</tbody></table></div>{caption && <p className="ib-foot pu-cap">{caption}</p>}</div>;
 }
@@ -133,7 +134,7 @@ function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchParams; set
       <thead><tr><ColTh label="Warehouse" k="wh" sort={sort} onSort={onSort} /><ColTh label="Product" k="product" sort={sort} onSort={onSort} /><ColTh label="In stock" k="inStock" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Pulled, 6 mo" k="pulled" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Per month" k="perMonth" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Months left" k="cover" kind="num" cls="n" sort={sort} onSort={onSort} /><ColTh label="Status" k="status" kind="num" sort={sort} onSort={onSort} /></tr></thead>
       <tbody>{shown.map((r) => <tr key={r.wh + r.key}>
         <td data-label="Warehouse"><b>{r.wh}</b>{r.wh !== "MIM" && <small>{warehouseLabel(r.wh, low.warehouses.find((w) => w.code === r.wh)?.name)}</small>}</td>
-        <td data-label="Product"><span className="pu-name plain"><ContainerIcon type={r.container} /><span className="pu-title">{r.name} <span className="ix-pack">{r.pack}</span></span>{r.uniquem && <span className="pu-badge">Uniquem</span>}</span></td>
+        <td data-label="Product"><span className="pu-name plain"><RowThumb name={r.name} pack={r.pack} /><span className="pu-title">{r.name} <span className="ix-pack">{r.pack}</span></span>{r.uniquem && <span className="pu-badge">Uniquem</span>}</span></td>
         <td className={"n strong " + neg(r.inStock)} data-label="In stock">{qty(r.inStock)}</td>
         <td className="n" data-label="Pulled, 6 mo">{r.wh === "MIM" ? <>{qty(r.last6 || 0)}<small>company usage</small></> : qty(r.pulled6 || 0)}</td>
         <td className="n" data-label="Per month">{qty(r.perMonth)}</td>
@@ -229,7 +230,7 @@ function ProductRows({ row, open, wellsOpen, showCommitted, onToggle, onWells }:
   const wells = wellsOpen ? row.byWell : row.byWell.slice(0, 5);
   return <>
     <tr className={"ib-rowbtn" + (open ? " is-open" : "")}>
-      <td data-label="Product"><button type="button" className="pu-name" aria-expanded={open} onClick={onToggle}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<span className="pu-title">{row.name} <span className="ix-pack">{row.pack}</span></span></button></td>
+      <td data-label="Product"><button type="button" className="pu-name" aria-expanded={open} onClick={onToggle}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<RowThumb name={row.name} pack={row.pack} /><span className="pu-title">{row.name} <span className="ix-pack">{row.pack}</span></span></button></td>
       <td className={"n strong " + neg(row.warehouses)} data-label="Warehouses">{qty(row.warehouses)}</td>
       {showCommitted && <td className="n" data-label="Committed">{qty(row.committed)}</td>}{showCommitted && <td className={"n " + neg(row.available)} data-label="Available">{qty(row.available)}</td>}
       <td className="n strong" data-label="Active wells">{qty(row.wells)}</td><td className={"n strong tot " + neg(row.total)} data-label="Total">{qty(row.total)}</td></tr>
