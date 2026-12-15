@@ -41,7 +41,7 @@ test("registry is the UniqEnergy mini apps", () => {
   assert.equal(MINI_APPS.find((app) => app.id === "users").name, "User Access");
   assert.equal(MINI_APPS.find((app) => app.id === "profile").name, "Profile");
   assert.equal(MINI_APPS.find((app) => app.id === "contact").name, "Contact Form");
-  assert.equal(MINI_APPS.find((app) => app.id === "inventoryBot").name, "Inventory Bot");
+  assert.equal(MINI_APPS.find((app) => app.id === "inventoryBot").name, "Inventory");
   assert.deepEqual([...USER_TYPES], ["super_admin", "staff"]);
   assert.equal(MINI_APPS[0].id, "profile");
 });
