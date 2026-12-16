@@ -25,6 +25,15 @@ No modals, overlays, drawers or browser alerts. Loaders are the shared `BrandLoa
 - Any edit to a Ready program puts it back to Draft as the next revision.
 - Phones show a summary and "Open on desktop to finish the review".
 
+### Program editor (v9, Dec 15, 2026)
+- The program is edited on the page itself: the real report pages (pure white Letter pages from `functions/wellplanner-report.js`, rendered with `editable: true`) sit stacked in the middle, each in a same-origin iframe with scripts off; the editor attaches its listeners from the parent (`src/wellplanner/Editor.tsx`, styles in `editor.css` with the `wpe-` prefix).
+- Click any text to type in place (small toolbar with Save and Cancel; Enter saves, Escape cancels). Table cells are typed in place too; lists, objects and other rows open the one small popover beside the item. Numbered dots mark pending suggestions; a dot opens the popover with Accept, Edit and Reject. No other overlays or modals.
+- Page full: when content runs past the page body the page gets a red bottom edge and a "Page full" note under the page; Save and Add block are off on a full page.
+- Left: Mud system (Compare / Switch), the page list (drag to reorder; Add page: Text, Table, Key-value or Blank; remove hides a template page or deletes a custom page; Removed pages lists hidden ones with Restore) and Ask ("e.g. Set days on well to 14"). Ask writes its changes into the pages as numbered suggestions and jumps to the first one.
+- Right: a narrow review column (collapsible) with the current page's suggestions, Write suggestions, Accept all on this page and Approve and next.
+- The `page` URL param is replaced (never pushed) as pages scroll or are picked, and the canvas scroll position is kept in sessionStorage, so Back returns exactly where he was.
+- Phones show the summary, "Open on desktop to edit the pages and finish the review" and the pages read-only.
+
 ### Ready, PDF and history
 - When the mud system and all 12 pages are approved (no pending proposals), Mark Ready saves a full revision copy to Storage (`wellPlanner/{licence}/rev-N.json`) and sets the status to Ready.
 - Ready shows Export PDF and Make changes. Export PDF renders the 12 Template 1 pages through aerRender (Letter, real UniqEnergy logo, images inlined) with the licence facts read live at that moment; the PDF is stored at `wellPlanner/{licence}/rev-N.pdf` (with prices, for Show pricing users) or `rev-N-noprices.pdf` (without) and opened with a download-token link. Licence facts live only inside the PDF.
@@ -50,7 +59,7 @@ One collection, `wellPlanner`:
 - `wellPlanner/main` — settings: `licenceDays` (30/45/60/90, default 45); `removedMudSystems` (id, name, when, who) for deleted templates.
 - `wellPlanner/main/mudSystems/{id}` — `{ name, type, description, example, order, intervals: [{ id, name }], products: [{ name, unit, use, qty: { [intervalId]: number }, price }], version, createdAt/By, updatedAt/By, changeLog }`. Entered by staff (not from Xpress, MIM or Inventory). The change log is stored but not shown.
 - `wellPlanner/main/templates/{id}` — `t1`: name, title, version, pages (n, key, title, field ids), `sample` (the Lycos program's written content, for style).
-- `wellPlanner/main/programs/{licence}` — one doc per licence. Never copies AER licence data, UniqEnergy well data, mud reports or inventory; those are read live by id.
+- `wellPlanner/main/programs/{licence}` — one doc per licence. `layout` (added Dec 15, 2026) holds the page order: `{ order: [page keys], hidden: [template page keys], custom: { [id]: { title, blocks: [{ id, kind: text|table|kv, title, text | cols + rows [{cells}] | items [{k, v}] }] } } }`; template pages are "1"-"12", custom page ids start with "c". Programs without `layout` use the Template 1 order. Never copies AER licence data, UniqEnergy well data, mud reports or inventory; those are read live by id.
 
 Read live, never written: AER licences (BigQuery `aer.aer_st1_licences` + `aer.aer_licence_list` coordinates), UniqEnergy wells (`wellsApp/main/index`), what nearby wells used (BigQuery `wells.products`, quantities only).
 
@@ -71,7 +80,7 @@ Shared helpers (browser and functions): `functions/wellplanner.js` (Template 1 f
 
 ### Program callables (`functions/wellplanner-program.js`)
 - `wpProgram({licence})` returns the program (prices only with Show pricing), live licence facts, nearby UniqEnergy wells, AGS formation tops within 5 km, mud systems and Esri image URLs.
-- `wpProgramAct({licence, action})`: `start`, `pickMud {id, reason}`, `answerMud {answer: yes|no}`, `cancelSwitch`, `resolve {id, decision, value}`, `approvePage {page}`, `editValue {field, value}`, `setPrice {key, price|null}`. All in transactions; every change adds a change log entry (capped at 400).
+- `wpProgramAct({licence, action})`: `start`, `pickMud {id, reason}`, `answerMud {answer: yes|no}`, `cancelSwitch`, `resolve {id, decision, value}`, `approvePage {page}` (a page key: template number or custom id), `acceptPage {page}` (accept every pending suggestion on a template page), `setLayout {layout, note}` (order, hidden and custom pages; changed custom pages reopen), `editValue {field, value}`, `setPrice {key, price|null}`. All in transactions; every change adds a change log entry (capped at 400).
 - `wpGrok({licence, action})` (xAI grok-4.3, secret XAI_API_KEY, JSON mode): `proposeMud`, `preparePage {page, again}`, `chat {text, page}`. The prompt keeps values customer-ready: no mention of Grok, AI or sources, "UniqEnergy wells", approx signs on estimates, no invented prices or warehouses. Values are validated with `cleanValue` before they are stored as proposals.
 
 ### Ready callables (`functions/wellplanner-ready.js`)

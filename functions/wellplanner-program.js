@@ -5,7 +5,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { callable, db, requireMiniApp } from "./core.js";
-import { FIELDS, TEMPLATE_1, cleanValue, productKey } from "./wellplanner.js";
+import { FIELDS, TEMPLATE_1, changedCustomPages, cleanLayout, cleanValue, pageTitleOf, productKey, visiblePages } from "./wellplanner.js";
 import { programImages } from "./wellplanner-report.js";
 import { bq, cached, licenceFacts, licenceId, mudSystems, nearbyWells, programs, templates, who } from "./wellplanner-functions.js";
 
@@ -37,7 +37,7 @@ const stripMud = (m, showPricing) => ({ id: m.id, name: m.name, type: m.type, de
 export function programView(p, showPricing) {
   const out = { licence: p.licence, templateId: p.templateId, status: p.status, rev: p.rev || 0, createdAt: p.createdAt, createdBy: p.createdBy || null, updatedAt: p.updatedAt, updatedBy: p.updatedBy || null,
     mudSystem: p.mudSystem || null, mudProposal: p.mudProposal || null, declined: p.declined || [], values: p.values || {}, review: p.review || { step: 0, pages: {} },
-    proposals: p.proposals || [], chat: p.chat || [], changeLog: (p.changeLog || []).slice(-150), readyAt: p.readyAt || null, readyBy: p.readyBy || null, revisions: p.revisions || [] };
+    proposals: p.proposals || [], chat: p.chat || [], changeLog: (p.changeLog || []).slice(-150), readyAt: p.readyAt || null, readyBy: p.readyBy || null, revisions: p.revisions || [], layout: p.layout ? cleanLayout(p.layout) : null };
   if (showPricing) { out.prices = p.prices || {}; out.priceOverrides = p.priceOverrides || {}; }
   return out;
 }
@@ -176,14 +176,43 @@ export const wpProgramAct = onCall({ ...callable, timeoutSeconds: 60 }, async (r
   }
 
   if (action === "approvePage") {
+    const key = String(d.page ?? "");
+    return mutate(licence, access, (p, by) => {
+      const vis = visiblePages(p.layout);
+      if (!vis.includes(key)) throw new HttpsError("invalid-argument", "That page does not exist.");
+      if (p.mudSystem?.state !== "approved") throw new HttpsError("failed-precondition", "Approve the mud system first.");
+      if (/^\d+$/.test(key) && pendingOn(p, Number(key))) throw new HttpsError("failed-precondition", "Accept, edit or reject every proposal on this page first.");
+      const pages = { ...(p.review?.pages || {}), [key]: { ...(p.review?.pages?.[key] || {}), state: "approved", at: nowIso(), by: by.name } };
+      const at = vis.indexOf(key);
+      const nextKey = vis.find((x, i) => i > at && pages[x]?.state !== "approved") ?? vis.find((x) => pages[x]?.state !== "approved") ?? key;
+      const step = /^\d+$/.test(nextKey) ? Number(nextKey) : nextKey;
+      return { review: { step, pages }, changeLog: pushCap(p.changeLog, [logEntry(by, "approve", "Approved page " + (at + 1) + " · " + pageTitleOf(p.layout, key), { page: /^\d+$/.test(key) ? Number(key) : key })], LOG_CAP) };
+    });
+  }
+
+  if (action === "acceptPage") {
     const n = Number(d.page);
     if (!PAGES.includes(n)) throw new HttpsError("invalid-argument", "That page does not exist.");
     return mutate(licence, access, (p, by) => {
-      if (p.mudSystem?.state !== "approved") throw new HttpsError("failed-precondition", "Approve the mud system first.");
-      if (pendingOn(p, n)) throw new HttpsError("failed-precondition", "Accept, edit or reject every proposal on this page first.");
-      const pages = { ...(p.review?.pages || {}), [n]: { ...(p.review?.pages?.[n] || {}), state: "approved", at: nowIso(), by: by.name } };
-      const nextOpen = PAGES.find((x) => x > n && pages[x]?.state !== "approved") ?? PAGES.find((x) => pages[x]?.state !== "approved") ?? n;
-      return { review: { step: nextOpen, pages }, changeLog: pushCap(p.changeLog, [logEntry(by, "approve", "Approved page " + n + " · " + TEMPLATE_1.pages[n - 1].title, { page: n })], LOG_CAP) };
+      const pend = (p.proposals || []).filter((x) => x.page === n && x.state === "pending");
+      if (!pend.length) return null;
+      const at = nowIso(), values = { ...(p.values || {}) };
+      const proposals = (p.proposals || []).map((x) => { if (x.page !== n || x.state !== "pending") return x; values[x.field] = x.proposed; return { ...x, state: "accepted", final: x.proposed, at, by: by.name }; });
+      const out = { values, proposals, changeLog: pushCap(p.changeLog, [logEntry(by, "proposal", "Accepted all " + pend.length + " on page " + n + " · " + TEMPLATE_1.pages[n - 1].title, { page: n })], LOG_CAP) };
+      reopenIfReady(p, by, out);
+      return out;
+    });
+  }
+
+  if (action === "setLayout") {
+    const next = cleanLayout(d.layout);
+    const note = clip(d.note, 120) || "Changed the pages";
+    return mutate(licence, access, (p, by) => {
+      if (JSON.stringify(cleanLayout(p.layout)) === JSON.stringify(next)) return null;
+      const changed = changedCustomPages(p.layout, next);
+      const out = { layout: next, review: reopenPages(p.review, changed, "edit"), changeLog: pushCap(p.changeLog, [logEntry(by, "layout", note)], LOG_CAP) };
+      reopenIfReady(p, by, out);
+      return out;
     });
   }
 

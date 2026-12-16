@@ -194,3 +194,62 @@ export function fmtDate(s) {
   if (!m) return "";
   return MON[Number(m[2]) - 1] + " " + Number(m[3]) + ", " + m[1];
 }
+
+
+// ---------- page layout (program.layout) ----------
+// Staff can reorder the template pages, hide (remove) template pages, and add their own pages made of simple blocks.
+// Stored on the program doc as { order: ["1".."12" and custom ids], hidden: [template page keys], custom: { id: { title, blocks } } }.
+// Firestore can't hold arrays inside arrays, so table rows are { cells: [...] } and key-value items are { k, v }.
+export const MAX_CUSTOM_PAGES = 12;
+export const MAX_BLOCKS = 10;
+export const BLOCK_KINDS = ["text", "table", "kv"];
+const TPL_KEYS = TEMPLATE_1.pages.map((p) => String(p.n));
+const CUSTOM_ID = /^c[a-z0-9]{6,14}$/, BLOCK_ID = /^b[a-z0-9]{4,14}$/;
+const clipS = (s, n) => String(s ?? "").slice(0, n);
+export const isCustomKey = (k) => CUSTOM_ID.test(String(k));
+export const isTemplateKey = (k) => TPL_KEYS.includes(String(k));
+function cleanBlock(b) {
+  if (!b || !BLOCK_ID.test(String(b.id || ""))) return null;
+  const id = String(b.id), title = clipS(b.title, 80);
+  if (b.kind === "text") return { id, kind: "text", title, text: clipS(b.text, 2500) };
+  if (b.kind === "table") {
+    const cols = (Array.isArray(b.cols) ? b.cols : []).slice(0, 6).map((c) => clipS(c, 40));
+    const width = cols.length || 2;
+    const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 30).map((r) => ({ cells: Array.from({ length: width }, (_, i) => clipS(Array.isArray(r?.cells) ? r.cells[i] : "", 300)) }));
+    return { id, kind: "table", title, cols: cols.length ? cols : ["Item", "Value"], rows };
+  }
+  if (b.kind === "kv") return { id, kind: "kv", title, items: (Array.isArray(b.items) ? b.items : []).slice(0, 30).map((r) => ({ k: clipS(r?.k, 80), v: clipS(r?.v, 300) })) };
+  return null;
+}
+/** A clean layout from anything (missing or bad parts fall back to the template order). */
+export function cleanLayout(raw) {
+  const custom = {};
+  const rc = raw?.custom && typeof raw.custom === "object" && !Array.isArray(raw.custom) ? raw.custom : {};
+  for (const [id, pg] of Object.entries(rc)) {
+    if (Object.keys(custom).length >= MAX_CUSTOM_PAGES) break;
+    if (!CUSTOM_ID.test(id)) continue;
+    custom[id] = { title: clipS(pg?.title, 80).trim() || "New page", blocks: (Array.isArray(pg?.blocks) ? pg.blocks : []).slice(0, MAX_BLOCKS).map(cleanBlock).filter(Boolean) };
+  }
+  const seen = new Set(), order = [];
+  for (const k of Array.isArray(raw?.order) ? raw.order : []) { const s = String(k); if (!seen.has(s) && (TPL_KEYS.includes(s) || custom[s])) { seen.add(s); order.push(s); } }
+  for (const s of TPL_KEYS) if (!seen.has(s)) order.push(s);
+  for (const id of Object.keys(custom)) if (!seen.has(id)) order.push(id);
+  const hidden = [...new Set((Array.isArray(raw?.hidden) ? raw.hidden : []).map(String).filter((s) => TPL_KEYS.includes(s)))];
+  return { order, hidden, custom };
+}
+/** Page keys that print, in order ("1".."12" and custom ids). */
+export function visiblePages(layout) {
+  const l = cleanLayout(layout);
+  return l.order.filter((k) => !l.hidden.includes(k));
+}
+export function pageTitleOf(layout, key) {
+  const k = String(key);
+  if (TPL_KEYS.includes(k)) return TEMPLATE_1.pages[Number(k) - 1].title;
+  return layout?.custom?.[k]?.title || "Page";
+}
+/** Custom pages whose content changed between two layouts (to send them back to review). */
+export function changedCustomPages(before, after) {
+  const a = cleanLayout(before).custom, b = cleanLayout(after).custom;
+  return Object.keys(b).filter((id) => JSON.stringify(a[id] || null) !== JSON.stringify(b[id]));
+}
+

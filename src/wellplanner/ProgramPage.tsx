@@ -1,21 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Check, ChevronDown, CircleDot, MessageSquare, Pencil, Send, X } from "lucide-react";
 import PageShell from "../auth/Shell";
-import { FIELDS, TEMPLATE_1, columnLabel, productKey } from "../../functions/wellplanner.js";
-import { renderProgram } from "../../functions/wellplanner-report.js";
-import { act, errorText, exportPdf, grok, loadProgram, makeChanges, markReady, type MudSystem, type Program, type ProgramData, type Proposal } from "./api";
+import { productKey } from "../../functions/wellplanner.js";
+import { act, errorText, exportPdf, grok, loadProgram, makeChanges, markReady, type MudSystem, type Program, type ProgramData } from "./api";
 import { BASE, DesktopNote, ExampleBadge, Head, InlineConfirm, StatusChip, fmtDate, money, qty, useBack, useIsDesktop, WpLoader } from "./ui";
+import { AskBox, DocCanvas, PageRail, ReviewStrip, allApproved, isApproved, isTpl, layoutOf, visibleOf, type Layout, type Run } from "./Editor";
 
-type Field = { id: string; label: string; kind: "text" | "textarea" | "list" | "rows" | "object"; columns?: string[]; keys?: string[]; page: number };
-const FIELD = FIELDS as Record<string, Field>;
-const PAGES = TEMPLATE_1.pages as unknown as { n: number; title: string; fields: { id: string }[] }[];
 const memo = new Map<string, ProgramData>();
-const pendingOn = (p: Program, n: number) => p.proposals.filter((x) => x.page === n && x.state === "pending");
-const approved = (p: Program, n: number) => p.review.pages[n]?.state === "approved";
-const allApproved = (p: Program) => PAGES.every((pg) => approved(p, pg.n));
+const txt = (v: unknown) => (v == null ? "" : String(v));
 
-/** /well-planner/p/:licence?page=N — the program review. page 0 is the mud system step. */
+/** /well-planner/p/:licence?page=N — the program editor. page 0 is the mud system step; pages are template numbers or custom page ids. */
 export default function ProgramPage() {
   const { licence = "" } = useParams();
   const [params, setParams] = useSearchParams();
@@ -23,63 +17,88 @@ export default function ProgramPage() {
   const desk = useIsDesktop();
   const [data, setData] = useState<ProgramData | null>(() => memo.get(licence) || null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(""), [actError, setActError] = useState("");
+  const [jump, setJump] = useState<{ id: string; t: number } | null>(null);
+  const [collapsed, setCollapsed] = useState(() => { try { return sessionStorage.getItem("wp.review.collapsed") === "1"; } catch { return false; } });
   const program = data?.program || null;
+  const layout = useMemo<Layout | null>(() => (program ? layoutOf(program) : null), [program]);
+  const mudApproved = program?.mudSystem?.state === "approved";
   const pageParam = params.get("page");
-  const pageN = program ? (pageParam != null ? Number(pageParam) : program.mudSystem?.state === "approved" ? program.review.step || 1 : 0) : 0;
+  const vis = program ? visibleOf(program) : [];
+  let page = program ? (pageParam != null ? pageParam : mudApproved ? String(program.review.step || 1) : "0") : "0";
+  if (page !== "0" && program && !vis.includes(page)) page = vis[0] || "0";
 
   const setProgram = (p: Program) => setData((d) => { if (!d) return d; const next = { ...d, program: p }; memo.set(licence, next); return next; });
-  const prepare = async (p: Program, n: number, again = false) => {
-    if (!n || p.mudSystem?.state !== "approved") return;
-    if (!again && (p.review.pages[n]?.prepared || approved(p, n))) return;
+  const prepare = async (p: Program, k: string, again = false) => {
+    if (!isTpl(k) || p.mudSystem?.state !== "approved") return;
+    if (!again && (p.review.pages[k]?.prepared || isApproved(p, k))) return;
     setBusy("prepare"); setActError("");
-    try { setProgram(await grok(licence, "preparePage", { page: n, again })); } catch (e) { setActError(errorText(e)); } finally { setBusy(""); }
+    try { setProgram(await grok(licence, "preparePage", { page: Number(k), again })); } catch (e) { setActError(errorText(e)); } finally { setBusy(""); }
   };
   useEffect(() => {
     let live = true;
     loadProgram(licence).then((d) => {
       if (!live) return;
       memo.set(licence, d); setData(d);
-      const n = pageParam != null ? Number(pageParam) : d.program.mudSystem?.state === "approved" ? d.program.review.step || 1 : 0;
-      if (desk) void prepare(d.program, n);
+      const k = pageParam != null ? pageParam : d.program.mudSystem?.state === "approved" ? String(d.program.review.step || 1) : "0";
+      if (desk) void prepare(d.program, k);
     }).catch((e) => live && setError(errorText(e)));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [licence]);
 
-  const goTo = (n: number) => {
-    setParams({ page: String(n) }, { replace: true });
-    window.scrollTo(0, 0);
-    if (program) void prepare(program, n);
-  };
-  const run = async (key: string, fn: () => Promise<Program>, after?: (p: Program) => void) => {
+  // page changes replace the URL entry, so Back leaves the editor in one step
+  const setPage = useCallback((k: string) => setParams({ page: k }, { replace: true }), [setParams]);
+  const goTo = (k: string, doPrepare = true) => { setPage(k); if (doPrepare && program) void prepare(program, k); };
+  const run: Run = async (key, fn, after) => {
     setBusy(key); setActError("");
     try { const p = await fn(); setProgram(p); after?.(p); } catch (e) { setActError(errorText(e)); } finally { setBusy(""); }
   };
+  const onLayout = (l: Layout, note: string, select?: string) => run("layout", () => act(licence, "setLayout", { layout: l, note }), () => { if (select) setPage(select); });
+
+  // the editor fills the window below the page head
+  const wrap = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(720);
+  useLayoutEffect(() => {
+    const fit = () => { const el = wrap.current; if (el) setHeight(Math.max(560, window.innerHeight - (el.getBoundingClientRect().top + window.scrollY) - 18)); };
+    fit(); window.addEventListener("resize", fit); return () => window.removeEventListener("resize", fit);
+  }, [data, desk, actError]);
 
   const l = data?.licence;
   const mud = program?.mudSystem ? data?.mudSystems.find((m) => m.id === program.mudSystem!.id) || null : null;
+  const docView = page !== "0" && mudApproved;
   return <PageShell title={l?.name || "Program"} appId="wellPlanner" back onBack={back} hideHead>
     <div className="wp">
       {error && <p className="wp-error">{error}</p>}
       {!data && !error && <WpLoader block label="Loading the program…" />}
-      {data && program && l && <>
+      {data && program && l && layout && <>
         <Head eyebrow={"Well Planner · Licence " + l.licence} title={l.name} chip={<StatusChip status={program.status} />}
           actions={<><Link className="wp-btn" to={BASE + "/licence/" + l.licence}>Licence</Link><Link className="wp-btn" to={BASE + "/p/" + l.licence + "/history"}>History</Link></>} />
         <p className="wp-muted">{[l.operator, l.field, l.zone, "Rev " + program.rev, "Updated " + fmtDate(program.updatedAt) + (program.updatedBy ? " by " + program.updatedBy.name : "")].filter(Boolean).join(" · ")}</p>
         {actError && <p className="wp-error">{actError}</p>}
         <ReadyBar program={program} licence={licence} busy={busy} run={run} desk={desk} />
-        {!desk ? <MobileSummary program={program} mud={mud} /> :
-          <div className="wp-review">
-            <aside className="wp-side">
-              <MudPanel program={program} mud={mud} onOpen={() => goTo(0)} />
-              <PageList program={program} current={pageN} onPick={goTo} />
-              <Chat program={program} page={pageN || null} busy={busy === "chat"} onSend={(text) => run("chat", () => grok(licence, "chat", { text, page: pageN || null }))} />
+        {!desk ? <>
+          <MobileSummary program={program} mud={mud} />
+          <DesktopNote what="edit the pages and finish the review" />
+          {mudApproved && <div className="wpe-mobile"><DocCanvas data={data} layout={layout} current={page} onCurrent={setPage} run={run} licence={licence} busy={busy} jump={null} readOnly /></div>}
+        </> :
+          <div ref={wrap} className={"wpe" + (docView ? "" : " is-step") + (collapsed ? " is-collapsed" : "")} style={{ height }}>
+            <aside className="wpe-rail">
+              <MudPanel program={program} mud={mud} onOpen={() => goTo("0", false)} />
+              <PageRail program={program} layout={layout} current={page} mudApproved={!!mudApproved} busy={busy} onPick={goTo} onLayout={onLayout} />
+              <AskBox program={program} page={page} busy={busy === "chat"} onSend={(text) => run("chat", () => grok(licence, "chat", { text, page: isTpl(page) ? Number(page) : null }), (p) => {
+                const last = [...p.chat].reverse().find((c) => c.role === "assistant"); const id = last?.proposals?.[0]; if (id) setJump({ id, t: Date.now() });
+              })} />
             </aside>
-            <main className="wp-main">
-              {pageN === 0
-                ? <MudStep data={data} busy={busy} run={run} licence={licence} onApproved={(p) => goTo(p.review.step || 1)} />
-                : <PageReview key={pageN} data={data} n={pageN} busy={busy} run={run} licence={licence} onNext={(p) => goTo(p.review.step)} />}
-            </main>
+            {docView
+              ? <DocCanvas data={data} layout={layout} current={page} onCurrent={setPage} run={run} licence={licence} busy={busy} jump={jump}
+                extra={(k) => (k === "9" && data.showPricing && mud ? <div className="wpe-below"><ProgramPrices p={program} rows={(program.values.products as Record<string, unknown>[] | undefined) || []} busy={busy} run={run} licence={licence} example={mud.example} /></div> : null)} />
+              : <main className="wpe-canvas is-step"><div className="wpe-step-scroll"><MudStep data={data} busy={busy} run={run} licence={licence} onApproved={(p) => goTo(String(p.review.step || 1))} /></div></main>}
+            {docView && <ReviewStrip program={program} layout={layout} page={page} busy={busy} collapsed={collapsed}
+              onCollapse={(c) => { setCollapsed(c); try { sessionStorage.setItem("wp.review.collapsed", c ? "1" : "0"); } catch { /* private mode */ } }}
+              onJump={(id) => setJump({ id, t: Date.now() })}
+              onAcceptAll={() => run("acceptPage", () => act(licence, "acceptPage", { page: Number(page) }))}
+              onApprove={() => run("approve", () => act(licence, "approvePage", { page }), (p) => goTo(String(p.review.step || page)))}
+              onPrepare={() => void prepare(program, page)} />}
           </div>}
       </>}
     </div>
@@ -87,61 +106,27 @@ export default function ProgramPage() {
 }
 
 function MobileSummary({ program, mud }: { program: Program; mud: MudSystem | null }) {
-  const done = PAGES.filter((p) => approved(program, p.n)).length;
-  return <>
-    <section className="wp-card">
-      <h2 className="wp-card-title">Mud system</h2>
-      <p className="wp-muted">{mud ? mud.name + (program.mudSystem?.state === "approved" ? "" : " · waiting for Yes/No") : "Not picked yet"}</p>
-      <h2 className="wp-card-title">Pages</h2>
-      <p className="wp-muted">{done} of {PAGES.length} approved</p>
-    </section>
-    <DesktopNote />
-  </>;
+  const vis = visibleOf(program);
+  const done = vis.filter((k) => isApproved(program, k)).length;
+  return <section className="wp-card">
+    <h2 className="wp-card-title">Mud system</h2>
+    <p className="wp-muted">{mud ? mud.name + (program.mudSystem?.state === "approved" ? "" : " · waiting for Yes/No") : "Not picked yet"}</p>
+    <h2 className="wp-card-title">Pages</h2>
+    <p className="wp-muted">{done} of {vis.length} approved</p>
+  </section>;
 }
 
 function MudPanel({ program, mud, onOpen }: { program: Program; mud: MudSystem | null; onOpen: () => void }) {
   const m = program.mudSystem;
-  return <section className="wp-card wp-side-card">
-    <h2 className="wp-card-title">Mud system</h2>
-    {m ? <div className="wp-side-mud"><b>{m.name}</b>{mud?.example && <ExampleBadge />}<small>{m.state === "approved" ? "Approved" + (m.approvedBy ? " by " + m.approvedBy.name : "") : "Waiting for Yes or No"}</small></div> : <p className="wp-muted">Not picked yet</p>}
+  return <section className="wpe-mud">
+    <h3>Mud system</h3>
+    {m ? <div className="wpe-mud-name"><b>{m.name}</b>{mud?.example && <ExampleBadge />}<small>{m.state === "approved" ? "Approved" + (m.approvedBy ? " by " + m.approvedBy.name : "") : "Waiting for Yes or No"}</small></div> : <p className="wp-muted">Not picked yet</p>}
     <div className="wp-actions">
       <button type="button" className="wp-btn is-small" onClick={onOpen}>Compare</button>
       <button type="button" className="wp-btn is-small" onClick={onOpen}>{m ? "Switch" : "Pick"}</button>
     </div>
   </section>;
 }
-
-function PageList({ program, current, onPick }: { program: Program; current: number; onPick: (n: number) => void }) {
-  return <nav className="wp-card is-list wp-pages" aria-label="Pages">
-    <button type="button" className={"wp-row" + (current === 0 ? " is-on" : "")} onClick={() => onPick(0)}>
-      <span className="wp-page-n">00</span><span className="wp-row-text"><b>Mud system</b></span>
-      {program.mudSystem?.state === "approved" ? <Check size={16} className="wp-ok" aria-label="Approved" /> : <CircleDot size={16} className="wp-todo" aria-label="To do" />}
-    </button>
-    {PAGES.map((p) => { const pend = pendingOn(program, p.n).length; return <button key={p.n} type="button" className={"wp-row" + (current === p.n ? " is-on" : "")} disabled={program.mudSystem?.state !== "approved"} onClick={() => onPick(p.n)}>
-      <span className="wp-page-n">{String(p.n).padStart(2, "0")}</span><span className="wp-row-text"><b>{p.title}</b></span>
-      {approved(program, p.n) ? <Check size={16} className="wp-ok" aria-label="Approved" /> : pend ? <span className="wp-count">{pend}</span> : null}
-    </button>; })}
-  </nav>;
-}
-
-function Chat({ program, page, busy, onSend }: { program: Program; page: number | null; busy: boolean; onSend: (text: string) => void }) {
-  const [text, setText] = useState("");
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { box.current?.scrollTo(0, box.current.scrollHeight); }, [program.chat.length]);
-  const send = () => { const t = text.trim(); if (!t || busy) return; onSend(t); setText(""); };
-  return <section className="wp-card wp-side-card wp-chatbox">
-    <h2 className="wp-card-title"><MessageSquare size={13} aria-hidden="true" /> Ask</h2>
-    <div className="wp-chat" ref={box}>
-      {!program.chat.length && <p className="wp-muted">Ask a question or ask for a change{page ? " on this page" : ""}. Changes come back as proposals to accept or reject.</p>}
-      {program.chat.map((c, i) => <div key={i} className={"wp-msg is-" + c.role}><p>{c.text}</p>{c.proposals?.length ? <small>{c.proposals.length} proposal{c.proposals.length > 1 ? "s" : ""} added</small> : null}</div>)}
-      {busy && <div className="wp-msg is-assistant"><WpLoader label="Thinking…" /></div>}
-    </div>
-    <textarea rows={3} value={text} placeholder={page ? "e.g. Make the lateral density 1,080–1,120" : "Ask about this program"} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
-    <button type="button" className="wp-btn is-small is-primary" disabled={busy || !text.trim()} onClick={send}><Send size={14} aria-hidden="true" />Send</button>
-  </section>;
-}
-
-type Run = (key: string, fn: () => Promise<Program>, after?: (p: Program) => void) => Promise<void>;
 
 function MudStep({ data, busy, run, licence, onApproved }: { data: ProgramData; busy: string; run: Run; licence: string; onApproved: (p: Program) => void }) {
   const p = data.program;
@@ -199,122 +184,6 @@ function Compare({ a, b, showPricing }: { a: MudSystem | null; b: MudSystem; sho
 }
 
 // ---------- one page ----------
-function PageReview({ data, n, busy, run, licence, onNext }: { data: ProgramData; n: number; busy: string; run: Run; licence: string; onNext: (p: Program) => void }) {
-  const p = data.program;
-  const pg = PAGES[n - 1];
-  const pend = pendingOn(p, n);
-  const recent = p.proposals.filter((x) => x.page === n && x.state !== "pending" && x.state !== "replaced").slice(-8);
-  const [editing, setEditing] = useState(false);
-  const isApproved = approved(p, n);
-  const mud = data.mudSystems.find((m) => m.id === p.mudSystem?.id);
-  return <div className="wp-col">
-    <div className="wp-step-head"><div><p className="portal-eyebrow">Page {n} of {PAGES.length}</p><h2>{pg.title}</h2></div>
-      <div className="wp-actions">
-        {isApproved && <span className="wp-tag wp-ok-tag"><Check size={14} aria-hidden="true" />Approved</span>}
-        <button type="button" className="wp-btn is-small" aria-pressed={editing} onClick={() => setEditing(!editing)}><Pencil size={14} aria-hidden="true" />{editing ? "Done editing" : "Edit page"}</button>
-      </div>
-    </div>
-    {busy === "prepare" && <WpLoader block label={"Writing proposals for " + pg.title.toLowerCase() + "…"} />}
-    <div className="wp-page-grid">
-      <Preview data={data} n={n} />
-      <div className="wp-col">
-        {pend.map((x, i) => <ProposalCard key={x.id} x={x} i={i + 1} busy={busy} onResolve={(decision, value) => run("res" + x.id, () => act(licence, "resolve", { id: x.id, decision, value }))} />)}
-        {!pend.length && busy !== "prepare" && <p className="wp-muted">{p.review.pages[n]?.prepared ? "No proposals waiting on this page." : "No proposals yet."}</p>}
-        {recent.length > 0 && <details className="wp-done"><summary>Resolved on this page ({recent.length})</summary>{recent.map((x) => <p key={x.id}><b>{FIELD[x.field]?.label}</b> · {x.state}{x.by ? " by " + x.by : ""}</p>)}</details>}
-      </div>
-    </div>
-    {editing && <section className="wp-card"><h2 className="wp-card-title">Edit this page</h2>{pg.fields.map((f) => <DirectEdit key={f.id} f={FIELD[f.id]} value={p.values[f.id]} busy={busy} onSave={(value) => run("edit" + f.id, () => act(licence, "editValue", { field: f.id, value }))} />)}</section>}
-    {n === 9 && data.showPricing && mud && <ProgramPrices p={p} rows={(p.values.products as Record<string, unknown>[] | undefined) || []} busy={busy} run={run} licence={licence} example={mud.example} />}
-    <div className="wp-bar">
-      {pend.length > 0 && <span className="wp-muted">Resolve {pend.length} proposal{pend.length > 1 ? "s" : ""} first</span>}
-      {allApproved(p) && isApproved ? (p.status === "draft" ? <button type="button" className="wp-btn is-green" disabled={!!busy} onClick={() => run("ready", () => markReady(licence))}>{busy === "ready" ? "Saving…" : "Mark Ready"}</button> : <span className="wp-saved">Ready</span>) :
-        <button type="button" className="wp-btn is-primary" disabled={!!busy || pend.length > 0} onClick={() => run("approve", () => act(licence, "approvePage", { page: n }), onNext)}>{busy === "approve" ? "Saving…" : isApproved ? "Next page" : "Approve and next"}</button>}
-    </div>
-  </div>;
-}
-
-function Preview({ data, n }: { data: ProgramData; n: number }) {
-  const p = data.program;
-  const wrap = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.6);
-  useEffect(() => {
-    const el = wrap.current; if (!el) return;
-    const ro = new ResizeObserver(() => setScale(el.clientWidth / 816));
-    ro.observe(el); return () => ro.disconnect();
-  }, []);
-  const html = useMemo(() => {
-    const marks: Record<string, number> = {};
-    pendingOn(p, n).forEach((x, i) => { marks[x.field] = i + 1; });
-    const values = { ...p.values };
-    for (const x of pendingOn(p, n)) values[x.field] = x.proposed;
-    const mud = data.mudSystems.find((m) => m.id === p.mudSystem?.id);
-    const out = renderProgram({ values, licence: data.licence, nearby: data.nearby, mudName: p.mudSystem?.name, prices: data.showPricing ? p.prices || {} : null, example: !!mud?.example, rev: "Rev " + p.rev, date: p.updatedAt, logo: window.location.origin + "/wellplanner/uniqenergy-logo.png", images: data.images, marks, only: [n] });
-    return '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap"><style>html,body{margin:0;background:#f4f2ee}' + out.css + "</style></head><body class=\"wpr\">" + out.pages.map((x: { html: string }) => x.html).join("") + "</body></html>";
-  }, [data, p, n]);
-  return <div className="wp-preview" ref={wrap} style={{ height: 1056 * scale }}>
-    <iframe title={"Page " + n + " preview"} srcDoc={html} sandbox="" style={{ width: 816, height: 1056, transform: "scale(" + scale + ")" }} />
-  </div>;
-}
-
-function ProposalCard({ x, i, busy, onResolve }: { x: Proposal; i: number; busy: string; onResolve: (d: "accept" | "edit" | "reject", value?: unknown) => void }) {
-  const f = FIELD[x.field];
-  const [edit, setEdit] = useState(false);
-  const [draft, setDraft] = useState<unknown>(x.proposed);
-  const mine = busy === "res" + x.id;
-  return <section className="wp-card wp-proposal">
-    <div className="wp-proposal-head"><span className="wp-pnum">{i}</span><b>{f?.label || x.field}</b>{x.source === "chat" && <span className="wp-tag">From chat</span>}</div>
-    {x.reason && <p className="wp-muted wp-desc">{x.reason}</p>}
-    {edit ? <FieldInput f={f} value={draft} onChange={setDraft} /> : <ValueView f={f} value={x.proposed} />}
-    <div className="wp-actions">
-      {edit ? <>
-        <button type="button" className="wp-btn is-small is-primary" disabled={!!busy} onClick={() => onResolve("edit", draft)}>{mine ? "Saving…" : "Save edit"}</button>
-        <button type="button" className="wp-btn is-small" onClick={() => { setEdit(false); setDraft(x.proposed); }}>Cancel</button>
-      </> : <>
-        <button type="button" className="wp-btn is-small is-green" disabled={!!busy} onClick={() => onResolve("accept")}><Check size={14} aria-hidden="true" />{mine ? "Saving…" : "Accept"}</button>
-        <button type="button" className="wp-btn is-small" disabled={!!busy} onClick={() => setEdit(true)}><Pencil size={14} aria-hidden="true" />Edit</button>
-        <button type="button" className="wp-btn is-small is-ghost-danger" disabled={!!busy} onClick={() => onResolve("reject")}><X size={14} aria-hidden="true" />Reject</button>
-      </>}
-    </div>
-  </section>;
-}
-
-function DirectEdit({ f, value, busy, onSave }: { f: Field; value: unknown; busy: string; onSave: (v: unknown) => void }) {
-  const [draft, setDraft] = useState<unknown>(value);
-  const [open, setOpen] = useState(false);
-  return <div className="wp-direct">
-    <button type="button" className="wp-expand is-row" aria-expanded={open} onClick={() => { setOpen(!open); setDraft(value); }}><span>{f.label}</span><ChevronDown size={16} aria-hidden="true" /></button>
-    {open && <div className="wp-col"><FieldInput f={f} value={draft} onChange={setDraft} /><div className="wp-actions"><button type="button" className="wp-btn is-small is-primary" disabled={!!busy} onClick={() => onSave(draft)}>{busy === "edit" + f.id ? "Saving…" : "Save"}</button></div></div>}
-  </div>;
-}
-
-const asRows = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
-const asObj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
-const txt = (v: unknown) => (v == null ? "" : String(v));
-
-function ValueView({ f, value }: { f?: Field; value: unknown }) {
-  if (!f) return <pre className="wp-pre">{JSON.stringify(value, null, 1)}</pre>;
-  if (f.kind === "text" || f.kind === "textarea") return <p className="wp-value">{txt(value) || "—"}</p>;
-  if (f.kind === "list") return <ul className="wp-value-list">{(Array.isArray(value) ? value : []).map((s, i) => <li key={i}>{txt(s)}</li>)}</ul>;
-  if (f.kind === "object") return <dl className="wp-value-kv">{(f.keys || []).map((k) => <div key={k}><dt>{columnLabel(k)}</dt><dd>{txt(asObj(value)[k]) || "—"}</dd></div>)}</dl>;
-  return <div className="wp-scroll-x"><table className="wp-table is-compact"><thead><tr>{(f.columns || []).map((c) => <th key={c}>{columnLabel(c)}</th>)}</tr></thead>
-    <tbody>{asRows(value).map((r, i) => <tr key={i}>{(f.columns || []).map((c) => <td key={c}>{txt(r[c])}</td>)}</tr>)}</tbody></table></div>;
-}
-
-function FieldInput({ f, value, onChange }: { f?: Field; value: unknown; onChange: (v: unknown) => void }) {
-  if (!f) return null;
-  if (f.kind === "text") return <div className="wp-edit"><input value={txt(value)} onChange={(e) => onChange(e.target.value)} /></div>;
-  if (f.kind === "textarea") return <div className="wp-edit"><textarea rows={5} value={txt(value)} onChange={(e) => onChange(e.target.value)} /></div>;
-  if (f.kind === "list") return <div className="wp-edit"><textarea rows={4} value={(Array.isArray(value) ? value : []).join("\n")} onChange={(e) => onChange(e.target.value.split("\n"))} /><small className="wp-muted">One per line</small></div>;
-  if (f.kind === "object") return <div className="wp-form">{(f.keys || []).map((k) => <label key={k}>{columnLabel(k)}<input value={txt(asObj(value)[k])} onChange={(e) => onChange({ ...asObj(value), [k]: e.target.value })} /></label>)}</div>;
-  const rows = asRows(value), cols = f.columns || [];
-  const set = (i: number, c: string, v: string) => onChange(rows.map((r, j) => (j === i ? { ...r, [c]: v } : r)));
-  return <div className="wp-col"><div className="wp-scroll-x"><table className="wp-table">
-    <thead><tr>{cols.map((c) => <th key={c}>{columnLabel(c)}</th>)}<th /></tr></thead>
-    <tbody>{rows.map((r, i) => <tr key={i}>{cols.map((c) => <td key={c}><input value={txt(r[c])} onChange={(e) => set(i, c, e.target.value)} /></td>)}
-      <td><button type="button" className="wp-icon-btn" aria-label="Remove row" onClick={() => onChange(rows.filter((_, j) => j !== i))}><X size={14} /></button></td></tr>)}</tbody>
-  </table></div><button type="button" className="wp-btn is-small" onClick={() => onChange([...rows, Object.fromEntries(cols.map((c) => [c, ""]))])}>Add row</button></div>;
-}
-
 function ProgramPrices({ p, rows, busy, run, licence, example }: { p: Program; rows: Record<string, unknown>[]; busy: string; run: Run; licence: string; example: boolean }) {
   const [edit, setEdit] = useState<{ key: string; value: string } | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -340,7 +209,7 @@ function ReadyBar({ program, licence, busy, run, desk }: { program: Program; lic
   const [pdf, setPdf] = useState<string | null>(null), [pdfError, setPdfError] = useState(""), [making, setMaking] = useState(false), [ask, setAsk] = useState(false);
   if (program.status === "draft") {
     if (!allApproved(program) || program.mudSystem?.state !== "approved") return null;
-    return <section className="wp-card wp-ready-card"><div className="wp-actions"><span className="wp-grow"><b>All {PAGES.length} pages approved.</b> Mark the program Ready to export the PDF.</span>
+    return <section className="wp-card wp-ready-card"><div className="wp-actions"><span className="wp-grow"><b>All {visibleOf(program).length} pages approved.</b> Mark the program Ready to export the PDF.</span>
       <button type="button" className="wp-btn is-green" disabled={!!busy} onClick={() => run("ready", () => markReady(licence))}>{busy === "ready" ? "Saving…" : "Mark Ready"}</button></div></section>;
   }
   const exp = async () => {
