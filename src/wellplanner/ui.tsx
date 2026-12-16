@@ -4,7 +4,7 @@ import { Monitor } from "lucide-react";
 import { AppIcon } from "../auth/AppIcon";
 import { ICONS, miniAppById } from "../auth/miniApps";
 import { STATUS_LABEL } from "../../functions/wellplanner.js";
-import type { Status } from "./api";
+import type { HomeStatus } from "./api";
 
 export const BASE = "/well-planner";
 export { fmtDate } from "../../functions/wellplanner.js";
@@ -22,7 +22,7 @@ export function Head({ eyebrow, title, chip, actions }: { eyebrow?: string; titl
   </div>;
 }
 
-export function StatusChip({ status }: { status: Status }) {
+export function StatusChip({ status }: { status: HomeStatus }) {
   return <span className={"wp-status is-" + status}><i aria-hidden="true" />{STATUS_LABEL[status]}</span>;
 }
 export const ExampleBadge = ({ label = "Example" }: { label?: string }) => <span className="wp-example">{label}</span>;
@@ -71,6 +71,19 @@ export function WpLoader({ label = "Loading…", block = false }: { label?: stri
     <span className="wp-loader-ring" aria-hidden="true"><img src="/brand/logo-globe-centered.png" alt="" width={14} height={14} /></span>
     <span>{label}</span>
   </span>;
+}
+
+/** Phone layout (the same breakpoint as the Wells map). */
+export function usePhone() {
+  const query = "(max-width: 760px)";
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setPhone(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return phone;
 }
 
 export function useIsDesktop() {

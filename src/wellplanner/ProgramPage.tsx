@@ -72,7 +72,7 @@ export default function ProgramPage() {
       {!data && !error && <WpLoader block label="Loading the program…" />}
       {data && program && l && layout && <>
         <Head eyebrow={"Well Planner · Licence " + l.licence} title={l.name} chip={<StatusChip status={program.status} />}
-          actions={<><Link className="wp-btn" to={BASE + "/licence/" + l.licence}>Licence</Link><Link className="wp-btn" to={BASE + "/p/" + l.licence + "/history"}>History</Link></>} />
+          actions={<><Link className="wp-btn" to={BASE + "/licence/" + l.licence}>Licence</Link></>} />
         <p className="wp-muted">{[l.operator, l.field, l.zone, "Rev " + program.rev, "Updated " + fmtDate(program.updatedAt) + (program.updatedBy ? " by " + program.updatedBy.name : "")].filter(Boolean).join(" · ")}</p>
         {actError && <p className="wp-error">{actError}</p>}
         <ReadyBar program={program} licence={licence} busy={busy} run={run} desk={desk} />

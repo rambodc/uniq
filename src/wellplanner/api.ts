@@ -6,7 +6,7 @@ async function call<T>(name: string, data: unknown = {}, timeout = 60_000): Prom
   const run = () => httpsCallable<unknown, T>(functions, name, { timeout })(data).then((r) => r.data);
   try { return await run(); } catch (error) {
     const code = String((error as { code?: string })?.code ?? "");
-    if (!/unavailable|deadline-exceeded/.test(code) || !/^wp(Home|Licence|MudSystems|MudSystem|Templates|Settings|Program|History|List|Well|AerWell)$/.test(name)) throw error;
+    if (!/unavailable|deadline-exceeded/.test(code) || !/^wp(Home|Licence|Around|MudSystems|MudSystem|Templates|Settings|Program|List)$/.test(name)) throw error;
     await new Promise((r) => setTimeout(r, 800));
     return run();
   }
@@ -14,9 +14,7 @@ async function call<T>(name: string, data: unknown = {}, timeout = 60_000): Prom
 
 export type Status = "new" | "draft" | "ready";
 export type LicenceRow = { licence: string; name: string; operator: string; issued: string | null; lat: number | null; lon: number | null; horizontal: boolean; zone: string; field: string; approx?: boolean };
-export type HomeData = { days: number; licences: LicenceRow[]; status: Record<string, { status: Status; updatedAt: string | null }>; wells: [string, string, number, number][]; spuds: Spud[] };
-export type Spud = { licence: string; name: string; operator: string; spud: string | null; td: number | null; formation: string; lat: number; lon: number };
-export type LicenceFacts = LicenceRow & { wellType: string; substance: string; purpose: string; md: number | null; uwi: string; mineralRights: string; aerClass: string; fieldCentre: string; surfaceOffsets: string; lsd: string };
+export type LicenceFacts = LicenceRow & { drilling: string; type: string; elevation: number | null; surface: string; wellType: string; substance: string; purpose: string; md: number | null; uwi: string; mineralRights: string; aerClass: string; fieldCentre: string; surfaceOffsets: string; lsd: string };
 export type NearbyWell = { id: string; name: string; km: number; operator: string; spud: string | null; td: number | null; formation: string | null; lat: number; lon: number; system: string | null; systemName: string | null; products: { name: string; unit: string; used: number }[] };
 export type LicenceData = { licence: LicenceFacts; nearby: NearbyWell[]; nearbyCount: number; program: { status: Status; rev: number; step: number; templateId: string } | null; templates: { id: string; name: string; title: string }[] };
 export type MudInterval = { id: string; name: string };
@@ -25,26 +23,22 @@ export type MudSystem = { id: string; name: string; type: string; description: s
 export type MudListItem = { id: string; name: string; type: string; example: boolean; products: number; intervals: string[]; cost?: number; priced?: number };
 export type TemplateItem = { id: string; name: string; title: string; version: number; pages: { n: number; title: string }[]; used: number };
 
-export type ListPage = { rows: LicenceRow[]; total: number; counts: { all: number; new: number; draft: number; ready: number }; next: number | null; matches?: string[] };
-export const loadList = (d: { tab: string; q: string; bounds: [number, number, number, number] | null; offset: number; limit: number; desk: boolean }) => call<ListPage>("wpList", d, 90_000);
-export type WellSummary = { id: string; name: string; operator: string; licence: string; spud: string | null; released: string | null; td: number | null; formation: string; field: string; reports: number; lastReport: string | null; contractor: string; rig: string; status?: string; location?: string; province?: string; reportList?: { id: string; n: number | null; date: string | null; section: string; mud: string }[]; documents?: { name: string; kind: string; date: string | null; url: string }[]; products: { name: string; unit: string; used: number; price?: number }[]; showPricing: boolean };
-export const wellCache = new Map<string, WellSummary>();
-export const loadWell = (id: string) => call<WellSummary>("wpWell", { id }, 60_000).then((d) => { wellCache.set(id, d); return d; });
-export type AerWellDetail = {
-  licence: string; name: string; operator: string; status: string; statusDate: string | null; licenceStatus: string; fluid: string; wellType: string; spud: string | null;
-  td: number | null; tvd: number | null; formation: string; formationTvd: number | null; production: { m: string; oil: number; gas: number; water: number }[];
-  frac: { jobs: { start: string | null; end: string | null; stages: number | null; water: number | null }[]; purposes: string[] } | null;
-  pressureTests: { date: string | null; kind: string; kpa: number | null; depth: number | null }[];
-};
-export const aerWellCache = new Map<string, AerWellDetail>();
-export const loadAerWell = (licence: string) => call<AerWellDetail>("wpAerWell", { licence }, 60_000).then((d) => { aerWellCache.set(licence, d); return d; });
+// ---------- home, search, area ----------
+export type HomeStatus = Status | "spudded";
+export type HomeRow = { licence: string; name: string; operator: string; issued: string | null; lat: number | null; lon: number | null; approx: boolean; zone: string; field: string; horizontal: boolean; status: HomeStatus; spud?: string | null; contractor?: string; rig?: string };
+/** aer: recent AER spuds [licence, name, operator, spud, lat, lon]; wells: UniqEnergy wells [id, name, lat, lon]. */
+export type HomeData = { today: string; windowDays: number; newDays: number; defaultDays: number; rows: HomeRow[]; aer: [string, string, string, string | null, number, number][]; wells: [string, string, number, number][] };
 export const loadHome = () => call<HomeData>("wpHome", {}, 90_000);
+export const searchLicences = (q: string) => call<{ rows: HomeRow[] }>("wpList", { q }, 60_000);
+export type AerWell = { licence: string; name: string; operator: string; spud: string | null; td: number | null; formation: string; lat: number; lon: number; km: number };
+export type UniqNear = { id: string; name: string; operator: string; spud: string | null; td: number | null; formation: string | null; lat: number; lon: number; km: number; systemName: string | null };
+export type PadWell = { licence: string; name: string; operator: string; issued: string | null; zone: string; twin: boolean; samePad: boolean; status: HomeStatus; spud?: string | null; rig?: string; contractor?: string };
+export type AroundData = { km: number; aer: AerWell[]; aerPoints: [number, number, number][]; uniq: UniqNear[]; licences: (HomeRow & { km: number })[]; pad: PadWell[];
+  formations: { well: { uwi: string; km: number; picks: { name: string; tvd: number }[] } | null; avg: { name: string; tvd: number; n: number }[] } };
 export const licenceCache = new Map<string, LicenceData>();
 export const aroundCache = new Map<string, AroundData>();
-export type AerWell = { licence: string; name: string; operator: string; spud: string | null; td: number | null; formation?: string; lat: number; lon: number; km: number };
-export type AroundData = { aer: AerWell[]; formations: { well: { uwi: string; km: number; picks: { name: string; tvd: number }[] } | null; avg: { name: string; tvd: number; n: number }[] } };
 export const loadLicence = (licence: string) => call<LicenceData>("wpLicence", { licence }, 90_000).then((d) => { licenceCache.set(licence, d); return d; });
-export const loadAround = (licence: string) => call<AroundData>("wpAround", { licence }, 90_000).then((d) => { aroundCache.set(licence, d); return d; });
+export const loadAround = (licence: string) => call<AroundData>("wpAround", { licence }, 120_000).then((d) => { aroundCache.set(licence, d); return d; });
 export const loadMudSystems = () => call<{ list: MudListItem[]; showPricing: boolean }>("wpMudSystems");
 export const loadMudSystem = (id: string) => call<{ mudSystem: MudSystem; usedBy: number; showPricing: boolean }>("wpMudSystem", { id });
 export const saveMudSystem = (id: string | null, mudSystem: Omit<MudSystem, "id">) => call<{ id: string; priceChanges: { name: string; unit: string; before: number | null; after: number | null }[]; openDrafts: number }>("wpSaveMudSystem", { id, mudSystem });
@@ -78,9 +72,6 @@ export const grok = (licence: string, action: "proposeMud" | "preparePage" | "ch
 export const markReady = (licence: string) => call<Program>("wpMarkReady", { licence });
 export const makeChanges = (licence: string) => call<Program>("wpMakeChanges", { licence });
 export const exportPdf = (licence: string) => call<{ url: string; rev: number }>("wpExportPdf", { licence }, 170_000);
-export type HistoryData = { status: Status; rev: number; revisions: { rev: number; at: string; by: string; pdf: string | null }[]; changeLog: LogEntry[] };
-export const loadHistory = (licence: string) => call<HistoryData>("wpHistory", { licence });
-export const restoreRev = (licence: string, rev: number) => call<Program>("wpRestore", { licence, rev });
 export function errorText(error: unknown, fallback = "Something went wrong. Try again.") {
   const code = String((error as { code?: string })?.code ?? "");
   const message = error instanceof Error ? error.message.replace(/\s*\[\d{3}\]$/, "") : "";

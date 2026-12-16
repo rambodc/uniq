@@ -82,7 +82,7 @@ function MapTab() {
   };
   if (days == null && !state) return <WpLoader block label="Loading…" />;
   return <section className="wp-card wp-facts"><dl>
-    <div className="wp-fact"><dt>Licences shown</dt><dd><div className="wp-seg">{[30, 45, 60, 90].map((n) => <button key={n} type="button" className={days === n ? "is-on" : ""} onClick={() => pick(n)}>{n} days</button>)}</div></dd></div>
+    <div className="wp-fact"><dt>Licences shown</dt><dd><div className="wp-seg">{[45, 50, 60, 90, 100].map((n) => <button key={n} type="button" className={days === n ? "is-on" : ""} onClick={() => pick(n)}>{n} days</button>)}</div></dd></div>
     <div className="wp-fact"><dt>Map opens</dt><dd>Around UniqEnergy wells</dd></div>
   </dl>{state && <p className={state === "saving" || state === "saved" ? "wp-muted" : "wp-error"}>{state === "saving" ? "Saving…" : state === "saved" ? "Saved" : state}</p>}</section>;
 }

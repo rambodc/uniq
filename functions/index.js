@@ -112,7 +112,7 @@ export * from "./aer-functions.js";
 export * from "./wellplanner-functions.js";
 export * from "./wellplanner-program.js";
 export * from "./wellplanner-ready.js";
-export * from "./wellplanner-area.js";
+export * from "./wellplanner-home.js";
 export * from "./wellplanner-aerwell.js";
 export * from "./photo-check-functions.js";
 export * from "./account-functions.js";

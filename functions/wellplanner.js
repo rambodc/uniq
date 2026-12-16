@@ -3,7 +3,7 @@
 // nearby-well helpers, and value validation. No Firestore, no network, no Node APIs here.
 
 export const WP_STATUSES = /** @type {const} */ (["new", "draft", "ready"]);
-export const STATUS_LABEL = { new: "New", draft: "Draft", ready: "Ready" };
+export const STATUS_LABEL = { new: "New", draft: "Draft", ready: "Ready", spudded: "Spudded" };
 export const NEARBY_KM = 5;
 export const BASIS_WELLS = 6;
 
