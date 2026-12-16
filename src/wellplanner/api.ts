@@ -6,7 +6,7 @@ async function call<T>(name: string, data: unknown = {}, timeout = 60_000): Prom
   const run = () => httpsCallable<unknown, T>(functions, name, { timeout })(data).then((r) => r.data);
   try { return await run(); } catch (error) {
     const code = String((error as { code?: string })?.code ?? "");
-    if (!/unavailable|deadline-exceeded/.test(code) || !/^wp(Home|Licence|MudSystems|MudSystem|Templates|Settings|Program|History)$/.test(name)) throw error;
+    if (!/unavailable|deadline-exceeded/.test(code) || !/^wp(Home|Licence|MudSystems|MudSystem|Templates|Settings|Program|History|List)$/.test(name)) throw error;
     await new Promise((r) => setTimeout(r, 800));
     return run();
   }
@@ -24,6 +24,8 @@ export type MudSystem = { id: string; name: string; type: string; description: s
 export type MudListItem = { id: string; name: string; type: string; example: boolean; products: number; intervals: string[]; cost?: number; priced?: number };
 export type TemplateItem = { id: string; name: string; title: string; version: number; pages: { n: number; title: string }[]; used: number };
 
+export type ListPage = { rows: LicenceRow[]; total: number; counts: { all: number; new: number; draft: number; ready: number }; next: number | null; matches?: string[] };
+export const loadList = (d: { tab: string; q: string; bounds: [number, number, number, number] | null; offset: number; limit: number; desk: boolean }) => call<ListPage>("wpList", d, 90_000);
 export const loadHome = () => call<HomeData>("wpHome", {}, 90_000);
 export const licenceCache = new Map<string, LicenceData>();
 export const aroundCache = new Map<string, AroundData>();

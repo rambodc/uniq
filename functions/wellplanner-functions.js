@@ -155,6 +155,45 @@ export const wpHome = onCall({ ...callable, timeoutSeconds: 120, memory: "512MiB
   return { days: s.licenceDays, licences: rows, status, spuds, wells: wells.map((w) => [w.id, w.name, Math.round(w.lat * 1e5) / 1e5, Math.round(w.lon * 1e5) / 1e5]) };
 });
 
+/**
+ * One page of the home list (10 at a time). Same sources as wpHome: the last N days of aer.aer_st1_licences plus licences that have a
+ * program. With bounds, New licences outside the map area are left out; Draft and Ready programs are always listed. A search (q) is a
+ * parameterized CONTAINS on the licence number, well name, field, UWI and LSD, and ignores the map area.
+ */
+const PAGE = 10;
+export const wpList = onCall({ ...callable, timeoutSeconds: 120, memory: "512MiB" }, async (request) => {
+  await requireMiniApp(request, APP);
+  const s = await settings();
+  const d = request.data || {};
+  const q = String(d.q ?? "").trim().toLowerCase().slice(0, 80);
+  const tab = ["all", "new", "draft", "ready"].includes(d.tab) ? d.tab : "all";
+  const offset = Math.max(0, Math.min(5000, Math.floor(Number(d.offset) || 0)));
+  const limit = Math.max(PAGE, Math.min(500, Math.floor(Number(d.limit) || PAGE)));
+  const b = Array.isArray(d.bounds) && d.bounds.length === 4 && d.bounds.every((v) => Number.isFinite(Number(v))) ? d.bounds.map(Number) : null;
+  const [licences, progSnap] = await Promise.all([recentLicences(s.licenceDays), programs().select("status", "updatedAt").get()]);
+  const status = {};
+  for (const p of progSnap.docs) status[p.id] = { status: p.get("status") || "draft", updatedAt: p.get("updatedAt") || null };
+  const missing = Object.keys(status).filter((id) => !licences.some((l) => l.licence === id)).slice(0, 50);
+  const extra = [];
+  for (const id of missing) { try { const f = await licenceFacts(id); if (f) extra.push(f); } catch { /* skip */ } }
+  let all = [...licences, ...extra];
+  if (q) {
+    // Text filter in BigQuery, parameterized (no string concatenation).
+    const hits = new Set((await bq("SELECT DISTINCT s.licence_number AS licence FROM aer.aer_st1_licences s WHERE s.licence_number IN UNNEST(@ids) AND (STRPOS(LOWER(s.licence_number), @q) > 0 OR STRPOS(LOWER(IFNULL(s.well_name, '')), @q) > 0 OR STRPOS(LOWER(IFNULL(s.field, '')), @q) > 0 OR STRPOS(LOWER(IFNULL(s.uwi_raw, '')), @q) > 0 OR STRPOS(LOWER(IFNULL(s.licensee, '')), @q) > 0)", { ids: all.map((l) => l.licence), q })).map((r) => r.licence));
+    all = all.filter((l) => hits.has(l.licence) || [l.licence, l.name, l.field, l.uwi, l.lsd, l.operator].some((v) => String(v || "").toLowerCase().includes(q)));
+  }
+  const st = (l) => status[l.licence]?.status || "new";
+  const inArea = (l) => !b || (l.lat != null && l.lon != null && l.lon >= b[0] && l.lon <= b[2] && l.lat >= b[1] && l.lat <= b[3]);
+  const scoped = all.filter((l) => q || st(l) !== "new" || inArea(l));
+  const counts = { all: scoped.length, new: 0, draft: 0, ready: 0 };
+  for (const l of scoped) counts[st(l)]++;
+  const rows = scoped.filter((l) => tab === "all" || st(l) === tab).sort((a, c) => String(c.issued || "").localeCompare(String(a.issued || "")) || String(c.licence).localeCompare(String(a.licence)));
+  const page = rows.slice(offset, offset + limit).map((l) => ({ licence: l.licence, name: l.name, operator: l.operator, issued: l.issued, lat: l.lat, lon: l.lon, horizontal: l.horizontal, zone: l.zone, field: l.field, approx: l.approx === true }));
+  const out = { rows: page, total: rows.length, counts, next: offset + limit < rows.length ? offset + limit : null };
+  if (q) out.matches = all.filter((l) => l.lat != null && l.lon != null).slice(0, 500).map((l) => l.licence);
+  return out;
+});
+
 export const wpLicence = onCall({ ...callable, timeoutSeconds: 120, memory: "512MiB" }, async (request) => {
   await requireMiniApp(request, APP);
   const licence = licenceId(request.data?.licence);
