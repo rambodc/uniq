@@ -61,7 +61,7 @@ Other paths the functions and scripts use (closed to the browser):
 
 ## Connections
 
-Wells (`wellsApp`) is the completed-well copy the Product Usage script reads. The rig board uses `appWells`, not `wellsApp`. User Access grants `inventoryBot`. Grok sorting and AER (including AER voice) share the xAI secret; AER never reads Inventory Bot data.
+Wells (`wellsApp`) is the completed-well copy the Product Usage script reads. The rig board uses `appWells`, not `wellsApp`. User Access grants `inventoryBot`. Grok sorting uses the xAI secret.
 
 
 ## One on-hand total (Dec 15, 2026)

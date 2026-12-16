@@ -3,8 +3,13 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { db, callable } from "./core.js";
 import { requireCheckedMiniApp } from "./photo-check-gate.js";
-import { wellId as validWellId } from "./aer.js";
 import { findWellRow, needsRequest } from "./wells.js";
+
+/** Wells ids in the mud man app look like 2026-10-14_17-27-44_nameatdomaindotcom. */
+function validWellId(value) {
+  if (typeof value !== "string" || !/^[\w.@-]{6,200}$/.test(value) || value.includes("/")) throw new HttpsError("invalid-argument", "Unknown well.");
+  return value;
+}
 
 const wellsRoot = () => db.collection("wellsApp").doc("main");
 

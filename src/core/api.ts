@@ -145,18 +145,6 @@ export type WellPricing = {
   moneyDocs: { source: string; key: string; name: string; date: string; year: number | null; month: string | null; day: string | null; hour: string | null; min: string | null; submitted_epoc: number | null; pdfUrl: string; ref: string }[];
 };
 
-export type AerStatus = { paused: boolean; enabled: boolean; limits: { perUserPerDay: number; inFlightPerUser: number; maxChars: number }; usage: { today: number; inFlight: number }; emailPref: boolean; unreadCount: number; canUseWells: boolean };
-export type AerAskInput = { chatId?: string; text: string; context?: { type: "well"; wellId: string }; emailOnDone: boolean; via?: "voice" };
-export const aerStatus = () => invoke<undefined, AerStatus>("aerStatus");
-export const aerAsk = (data: AerAskInput) => invoke<AerAskInput, { chatId: string; messageId: string; paused: boolean; sent: boolean }>("aerAsk", data);
-export const aerCancel = (messageId: string) => invoke("aerCancel", { messageId });
-export const aerRetry = (messageId: string) => invoke<{ messageId: string }, { status: string; paused: boolean }>("aerRetry", { messageId });
-export const aerMarkRead = (chatId: string) => invoke<{ chatId: string }, { unreadCount: number }>("aerMarkRead", { chatId });
-export const aerArchiveChat = (chatId: string, archived: boolean) => invoke("aerArchiveChat", { chatId, archived });
-export const aerVoiceToken = () => invoke<undefined, { token: string; expiresAt: number | null }>("aerVoiceToken");
-export type AerVoiceItem = { role: "user" | "assistant"; text: string };
-export const aerVoiceNote = (data: { chatId?: string; items: AerVoiceItem[] }) => invoke<typeof data, { chatId: string | null }>("aerVoiceNote", data);
-
 // Photo check (src/photocheck/, functions/photo-check-functions.js).
 export type PhotoCheckFrequency = "always" | "15m" | "daily" | "never";
 export type PhotoCheckStatus = { due: boolean; consented: boolean; frequency: PhotoCheckFrequency; validUntil: string | null; exempt?: boolean; enrolled?: boolean };

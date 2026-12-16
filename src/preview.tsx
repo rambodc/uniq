@@ -13,7 +13,6 @@ import Viewer3DApp from "./viewer3d/Viewer3DApp";
 import type { Inquiry, UserRecord } from "./core/api";
 import InventoryApp from "./inventory/InventoryApp";
 import WellsApp from "./wells/WellsApp";
-import AerApp from "./aer/AerApp";
 import { inventoryPreview } from "./inventory/previewData";
 import "./styles.css";
 import "./auth/portal.css";
@@ -25,7 +24,7 @@ const authState = {
   user: { uid: "preview", emailVerified: true },
   loading: false,
   type: "super_admin",
-  miniApps: ["profile", "contact", "inventoryBot", "wells", "aer", "wellPlanner", "viewer3d", "users"],
+  miniApps: ["profile", "contact", "inventoryBot", "wells", "wellPlanner", "viewer3d", "users"],
   profile,
   refreshAccess: async () => {},
   accessError: null,
@@ -59,6 +58,5 @@ createRoot(document.getElementById("root")!).render(<StrictMode><HashRouter><Aut
   <Route path="/profile" element={<ProfileApp />} />
   <Route path="/inventory-bot/*" element={<InventoryApp />} />
   <Route path="/wells/*" element={<WellsApp />} />
-  <Route path="/aer/*" element={<AerApp />} />
   <Route path="/3d" element={<Viewer3DApp />} />
 </Routes></ThemeProvider></AuthProvider></HashRouter></StrictMode>);

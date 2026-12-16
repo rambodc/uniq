@@ -5,7 +5,6 @@ Disallow: /dashboard
 Disallow: /contact-inbox
 Disallow: /inventory-bot
 Disallow: /wells
-Disallow: /aer
 Disallow: /users
 Disallow: /builder
 Disallow: /profile

@@ -27,7 +27,7 @@ const database = fakeDb({
 });
 
 test("registry is the UniqEnergy mini apps", () => {
-  assert.deepEqual(MINI_APP_IDS, ["profile", "contact", "inventoryBot", "wells", "aer", "wellPlanner", "viewer3d", "users", "builder"]);
+  assert.deepEqual(MINI_APP_IDS, ["profile", "contact", "inventoryBot", "wells", "wellPlanner", "viewer3d", "users", "builder"]);
   assert.equal(new Set(MINI_APP_IDS).size, MINI_APPS.length);
   for (const app of MINI_APPS) {
     for (const key of ["id", "name", "description", "route", "icon", "accent"]) assert.equal(typeof app[key], "string");
@@ -35,7 +35,7 @@ test("registry is the UniqEnergy mini apps", () => {
     assert.match(app.accent, /^#[0-9a-f]{6}$/);
     assert.equal(app.superAdminOnly && app.everyone, false);
   }
-  assert.deepEqual(ASSIGNABLE_MINI_APP_IDS, ["contact", "inventoryBot", "wells", "aer", "wellPlanner", "viewer3d"]);
+  assert.deepEqual(ASSIGNABLE_MINI_APP_IDS, ["contact", "inventoryBot", "wells", "wellPlanner", "viewer3d"]);
   assert.deepEqual(EVERYONE_MINI_APP_IDS, ["profile"]);
   assert.equal(MINI_APPS.find((app) => app.id === "users").superAdminOnly, true);
   assert.equal(MINI_APPS.find((app) => app.id === "users").name, "User Access");
@@ -113,6 +113,7 @@ test("user access rules keep one active super admin and never assign User Access
   assert.throws(() => validateAccess({ type: "staff", miniApps: ["profile"] }), /Everyone already has/);
   // A removed mini app still saved on an old record is dropped, not refused.
   assert.deepEqual(validateAccess({ type: "staff", miniApps: ["contact", "uniqGroupLogo"] }), { type: "staff", miniApps: ["contact"] });
+  assert.deepEqual(validateAccess({ type: "staff", miniApps: ["aer", "wells"] }), { type: "staff", miniApps: ["wells"] });
   assert.deepEqual(userView("u", { miniApps: ["wells", "uniqGroupLogo"] }).miniApps, ["wells"]);
   const ok = validateUserFields({ firstName: "  Ana  Maria ", lastName: "Ng", email: " ANA@Uniqenergy.com ", type: "staff", miniApps: ["contact"] });
   assert.equal(ok.email, "ana@uniqenergy.com");
@@ -203,13 +204,13 @@ test("public website enquiries notify both inboxes and other mail stays unchange
   const index = read("../index.js");
   assert.equal([...index.matchAll(/sendInquiryNotification\(/g)].length, 1);
   assert.match(index, /resolveContactRecipients\(opted\.docs\.map\(\(doc\) => doc\.data\(\)\), contactNotifyEmail\.value\(\)\)/);
-  for (const file of ["../users-functions.js", "../voice-functions.js", "../profile-functions.js", "../invite.js"]) {
+  for (const file of ["../users-functions.js", "../profile-functions.js", "../invite.js"]) {
     assert.doesNotMatch(read(file), /hrad@uniquem\.ca|WEBSITE_INQUIRY_NOTIFY|sendInquiryNotification/);
   }
 });
 
 test("every callable except the public inquiry and getAccess is guarded, and removed apps are gone", () => {
-  const sources = { "../index.js": read("../index.js"), "../profile-functions.js": read("../profile-functions.js"), "../users-functions.js": read("../users-functions.js"), "../voice-functions.js": read("../voice-functions.js"), "../builder-functions.js": read("../builder-functions.js") };
+  const sources = { "../index.js": read("../index.js"), "../profile-functions.js": read("../profile-functions.js"), "../users-functions.js": read("../users-functions.js"), "../builder-functions.js": read("../builder-functions.js") };
   const callables = (source) => source.split(/export const (\w+) = onCall\(/).slice(1).reduce((all, part, index, parts) => (index % 2 === 0 ? [...all, { name: part, body: parts[index + 1].split(/\nexport /)[0] }] : all), []);
   const open = new Set(["submitContactInquiry", "getAccess"]);
   const names = [];
