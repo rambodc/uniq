@@ -134,10 +134,11 @@ export async function settings() {
 }
 
 /** About 100 AER wells spudded in the last 120 days (surface locations), for the home map. */
-const recentSpuds = () => cached("spuds120", 30 * 60_000, async () => {
+/** About 100 AER wells spudded in the last 120 days (surface locations), with a short summary for the map panel. */
+const recentSpuds = () => cached("spuds120v2", 30 * 60_000, async () => {
   try {
-    const rows = await bq("SELECT ANY_VALUE(s.sh_actual_latitude) AS lat, ANY_VALUE(s.sh_actual_longitude) AS lon FROM aer.aer_st49_spuds sp JOIN aer.aer_st37_surface_hole s USING (licence_number) WHERE s.sh_actual_latitude IS NOT NULL AND sp.activity_date >= DATE_SUB(CURRENT_DATE('America/Edmonton'), INTERVAL 120 DAY) GROUP BY s.licence_number ORDER BY ANY_VALUE(sp.activity_date) DESC LIMIT 100", {});
-    return rows.map((r) => [Math.round(r.lat * 1e4) / 1e4, Math.round(r.lon * 1e4) / 1e4]);
+    const rows = await bq("SELECT s.licence_number AS licence, ANY_VALUE(sp.well_name) AS name, ANY_VALUE(s.licensee) AS operator, ANY_VALUE(sp.activity_date) AS spud, ANY_VALUE(g.final_total_depth) AS td, ANY_VALUE(l.terminating_zone) AS zone, ANY_VALUE(s.sh_actual_latitude) AS lat, ANY_VALUE(s.sh_actual_longitude) AS lon FROM aer.aer_st49_spuds sp JOIN aer.aer_st37_surface_hole s USING (licence_number) LEFT JOIN aer.aer_st37_well_geometry g USING (licence_number) LEFT JOIN aer.aer_st1_licences l USING (licence_number) WHERE s.sh_actual_latitude IS NOT NULL AND sp.activity_date >= DATE_SUB(CURRENT_DATE('America/Edmonton'), INTERVAL 120 DAY) GROUP BY s.licence_number ORDER BY spud DESC LIMIT 100", {});
+    return rows.map((r) => ({ licence: r.licence, name: titleCase(r.name), operator: titleCase(r.operator), spud: r.spud, td: r.td ? Math.round(r.td) : null, formation: titleCase(r.zone), lat: Math.round(r.lat * 1e4) / 1e4, lon: Math.round(r.lon * 1e4) / 1e4 }));
   } catch (e) { console.warn("wellplanner spuds", String(e?.message || e).slice(0, 200)); return []; }
 });
 
@@ -153,6 +154,52 @@ export const wpHome = onCall({ ...callable, timeoutSeconds: 120, memory: "512MiB
   for (const id of missing) { try { const f = await licenceFacts(id); if (f) extra.push(f); } catch { /* skip */ } }
   const rows = [...licences, ...extra].map((l) => ({ licence: l.licence, name: l.name, operator: l.operator, issued: l.issued, lat: l.lat, lon: l.lon, horizontal: l.horizontal, zone: l.zone, field: l.field, approx: l.approx === true }));
   return { days: s.licenceDays, licences: rows, status, spuds, wells: wells.map((w) => [w.id, w.name, Math.round(w.lat * 1e5) / 1e5, Math.round(w.lon * 1e5) / 1e5]) };
+});
+
+/** Read-only summary of one UniqEnergy well for the Well Planner map panel (wellsApp, read only; nothing is written).
+ *  Products come from the well's own doc; prices only when this person has Show pricing on. */
+const wellDoc = async (id) => {
+  const root = db.collection("wellsApp").doc("main").collection("wells");
+  const snap = await root.doc(id).get();
+  if (!snap.exists) return null;
+  const d = snap.data() || {};
+  const parts = Array.isArray(d.xParts) ? await Promise.all(d.xParts.map((pid) => root.doc(String(pid)).get())) : [];
+  return { d, parts: parts.map((p) => p.data() || {}) };
+};
+const joinedX = (d, parts, key) => {
+  const all = {};
+  for (const src of [d, ...parts]) for (const [k, v] of Object.entries(src?.x || {})) all[k] = v;
+  if (all[key] != null) return all[key];
+  const pieces = Object.keys(all).filter((k) => k.startsWith(key + "~")).sort((a, b) => Number(a.split("~")[1]) - Number(b.split("~")[1]));
+  return pieces.length ? pieces.map((k) => all[k]).join("") : null;
+};
+export const wpWell = onCall({ ...callable, timeoutSeconds: 60, memory: "512MiB" }, async (request) => {
+  const access = await requireMiniApp(request, APP);
+  const id = String(request.data?.id ?? "").trim();
+  if (!id || id.length > 200 || id.includes("/")) throw new HttpsError("invalid-argument", "Choose a well.");
+  const row = (await uniqWells()).find((w) => w.id === id) || null;
+  const doc = await wellDoc(id).catch(() => null);
+  if (!row && !doc) throw new HttpsError("not-found", "That well was not found.");
+  const d = doc?.d || {}, derived = d.derived || {};
+  const showPricing = access.showPricing === true;
+  let products = [];
+  try {
+    const raw = doc ? joinedX(d, doc.parts, "g.products") : null;
+    if (raw) products = JSON.parse(raw).map(([, p]) => p).filter((p) => p && Number(p.totalUsed) > 0).sort((a, b) => Number(b.totalUsed) - Number(a.totalUsed))
+      .map((p) => ({ name: String(p.name || ""), unit: String(p.unit || ""), used: Math.round(Number(p.totalUsed) * 10) / 10, ...(showPricing && Number(p.price) > 0 ? { price: Math.round(Number(p.price) * 100) / 100 } : {}) }));
+  } catch { products = []; }
+  if (!products.length) {
+    try { products = (await bq("SELECT TRIM(name) AS name, TRIM(unit) AS unit, total_used AS used FROM wells.products WHERE well_id = @id AND total_used > 0 ORDER BY total_used DESC", { id })).map((p) => ({ name: p.name, unit: p.unit, used: Math.round(p.used * 10) / 10 })); } catch { /* none */ }
+  }
+  const day = (v) => { const s = v == null ? "" : typeof v === "object" && typeof v.toDate === "function" ? v.toDate().toISOString() : String(v); const m = s.match(/\d{4}-\d{2}-\d{2}/); return m ? m[0] : null; };
+  return {
+    id, name: row?.name || String(d.name || ""), operator: row?.operator || String(d.operator_name || ""), licence: String(row?.licence || d.license || ""),
+    spud: day(derived.spudDay) || day(row?.spud) || day(d.spud_date), released: day(derived.releasedDay) || day(row?.released) || day(d.released_date),
+    td: Number(d.totalDepth) || row?.td || null, formation: row?.formation || String(d.formation || ""), field: row?.field || String(d.fieldName || ""),
+    reports: Number(derived.reportCount) || row?.reports || 0, lastReport: day(derived.lastReportDate) || day(row?.last),
+    contractor: String(d.contractor_name || row?.contractor || ""), rig: d.rig_name != null ? String(d.rig_name) : "",
+    products: products.slice(0, 40), showPricing,
+  };
 });
 
 /**
