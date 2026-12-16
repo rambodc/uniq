@@ -3,24 +3,24 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
 import { ArrowLeft, ChevronRight, Monitor, Search, Settings } from "lucide-react";
 import PageShell from "../auth/Shell";
+import { ThemeToggle } from "../auth/Theme";
+import BarAvatar from "../auth/BarAvatar";
 import { useAuth } from "../auth/AuthContext";
 import { loadMaplibre } from "../core/maplibre";
 import { AppIcon } from "../auth/AppIcon";
 import { ICONS, miniAppById } from "../auth/miniApps";
-import { aroundCache, errorText, licenceCache, loadAround, loadHome, loadLicence, startDraft, type AroundData, type HomeData, type LicenceData, type LicenceRow, type Status } from "./api";
+import { aroundCache, errorText, licenceCache, loadAround, loadHome, loadList, type ListPage, loadLicence, startDraft, type AroundData, type HomeData, type LicenceData, type LicenceRow, type Status } from "./api";
 import { BASE, Head, StatusChip, fmtDate, qty, useIsDesktop, WpLoader } from "./ui";
 import { SAT_STYLE, wellsArea } from "./map";
 import Formations from "./Formations";
 
 type Tab = "all" | Status;
 const TABS: { id: Tab; label: string }[] = [{ id: "all", label: "All" }, { id: "new", label: "New" }, { id: "draft", label: "Draft" }, { id: "ready", label: "Ready" }];
-const CAM_KEY = "wp.home.cam", SCROLL_KEY = "wp.home.scroll";
+const CAM_KEY = "wp.home.cam", SCROLL_KEY = "wp.home.scroll", LIST_KEY = "wp.home.list", BOUNDS_KEY = "wp.home.bounds", PAGE = 10;
 let memo: HomeData | null = null;
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayHead = (s: string | null) => { if (!s) return "Older"; const d = new Date(s + "T12:00:00"); return DAY[d.getDay()] + ", " + MON[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear(); };
 type Bounds = [number, number, number, number];
-const inside = (r: LicenceRow, b: Bounds | null) => !b || (r.lat != null && r.lon != null && r.lon >= b[0] && r.lon <= b[2] && r.lat >= b[1] && r.lat <= b[3]);
-const PANEL = 430;
 
 export default function Home() {
   const [params, setParams] = useSearchParams();
@@ -33,6 +33,13 @@ export default function Home() {
   const [note, setNote] = useState("");
   const desk = useIsDesktop();
   const listRef = useRef<HTMLDivElement>(null);
+  const lastB = useRef<Bounds | null>(null);
+  useEffect(() => { if (lastB.current && !sel) { try { sessionStorage.setItem(BOUNDS_KEY, JSON.stringify(lastB.current)); } catch { /* private */ } } }, [bounds, sel]);
+  const restoreViewRef = useRef(false);
+  const [restoreTo, setRestoreTo] = useState<Bounds | null>(null);
+  const selRef = useRef(sel);
+  useEffect(() => { selRef.current = sel; }, [sel]);
+  const sentinel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -41,36 +48,97 @@ export default function Home() {
   }, []);
 
   const statusOf = (l: string): Status => data?.status[l]?.status || "new";
-  const needle = q.trim().toLowerCase();
-  // Drafts and Ready programs are always listed; the map area only narrows New licences.
-  const inArea = useMemo(() => (data?.licences || []).filter((r) => (data?.status[r.licence] || !desk || inside(r, bounds)) && (!needle || (r.name + " " + r.operator + " " + r.licence + " " + r.field + " " + r.zone).toLowerCase().includes(needle))), [data, bounds, needle, desk]);
-  const counts = useMemo(() => { const c = { all: inArea.length, new: 0, draft: 0, ready: 0 }; for (const r of inArea) c[statusOf(r.licence)]++; return c; }, [inArea, data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rows = inArea.filter((r) => tab === "all" || statusOf(r.licence) === tab);
+  // Search runs on the server, about 300 ms after he stops typing.
+  const [term, setTerm] = useState(q.trim());
+  useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 300); return () => clearTimeout(t); }, [q]);
+  const searching = term.length > 0;
+  // Desktop list follows the map area (once the map has reported it); a search ignores the map area. Phones list everything.
+  const areaKey = desk && !searching ? (bounds ? bounds.map((v) => v.toFixed(3)).join(",") : null) : "";
+  const key = [tab, term.toLowerCase(), areaKey, desk ? "d" : "m"].join("|");
+  const [list, setList] = useState<{ key: string; rows: LicenceRow[]; next: number | null; total: number; counts: ListPage["counts"]; matches: string[] | null } | null>(null);
+  const [listErr, setListErr] = useState(""), [more, setMore] = useState(false);
+  const seq = useRef(0);
+  // Coming back via Back: ask for everything that was loaded before, in one page, so the scroll position can be restored.
+  const [want] = useState(() => { try { const saved = JSON.parse(sessionStorage.getItem(LIST_KEY) || "null"); return saved && saved.n > PAGE ? Number(saved.n) : 0; } catch { return 0; } });
+  const wantUsed = useRef(false);
+  useEffect(() => {
+    if (!data || areaKey === null) return;
+    const id = ++seq.current;
+    const n = wantUsed.current ? 0 : want; wantUsed.current = true;
+    loadList({ tab, q: term, bounds: areaKey ? bounds : null, offset: 0, limit: n > PAGE ? n : PAGE, desk }).then((p) => {
+      if (id !== seq.current) return;
+      setListErr(""); setList({ key, rows: p.rows, next: p.next, total: p.total, counts: p.counts, matches: term ? p.matches || [] : null });
+    }).catch((e) => id === seq.current && setListErr(errorText(e, "The list could not be loaded. Try again.")));
+  }, [key, data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadMore = async () => {
+    if (!list || list.key !== key || list.next == null || more) return;
+    const id = seq.current;
+    setMore(true);
+    try {
+      const p = await loadList({ tab, q: term, bounds: areaKey ? bounds : null, offset: list.next, limit: PAGE, desk });
+      if (id !== seq.current) return;
+      setList((cur) => cur && cur.key === key ? { ...cur, rows: [...cur.rows, ...p.rows.filter((r) => !cur.rows.some((x) => x.licence === r.licence))], next: p.next, total: p.total, counts: p.counts } : cur);
+    } catch (e) { if (id === seq.current) setListErr(errorText(e, "More licences could not be loaded.")); }
+    finally { setMore(false); }
+  };
+  const rows = list?.key === key ? list.rows : [];
+  const counts = list?.key === key ? list.counts : { all: 0, new: 0, draft: 0, ready: 0 };
+  const waiting = !list || list.key !== key;
+  const hasNext = list?.key === key && list.next != null;
+  const moreRef = useRef(loadMore);
+  useEffect(() => { moreRef.current = loadMore; });
+  // Infinite scroll: fetch the next 10 when the end of the list comes near.
+  useEffect(() => {
+    const s = sentinel.current;
+    if (!s || !hasNext) return;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) void moreRef.current(); }, { root: desk ? listRef.current : null, rootMargin: "80px" });
+    io.observe(s);
+    return () => io.disconnect();
+  }, [hasNext, desk, rows.length, sel]);
 
   // Restore the list's scroll once the rows are back (desktop list, or the page on a phone).
-  const restored = useRef(false);
+  const restored = useRef(false), restoring = useRef(true);
   useEffect(() => {
-    if (restored.current || !data || (desk && (!bounds || sel)) || (desk && !listRef.current)) return;
+    if (restored.current || waiting || (desk && sel) || (desk && !listRef.current)) return;
     restored.current = true;
     const y = Number(sessionStorage.getItem(SCROLL_KEY) || 0);
     if (desk && listRef.current) listRef.current.scrollTop = y; else if (!desk) window.scrollTo(0, y);
-  }, [data, bounds, desk, sel]);
+    requestAnimationFrame(() => requestAnimationFrame(() => { restoring.current = false; }));
+  }, [waiting, desk, sel]);
+  // The selected-licence panel replaces the list; put the list's scroll back when it returns.
+  const wasSel = useRef(sel);
+  useEffect(() => {
+    const back = wasSel.current && !sel; wasSel.current = sel;
+    if (!back || !desk) return;
+    const y = Number(sessionStorage.getItem(SCROLL_KEY) || 0);
+    if (lastB.current) { setBounds(lastB.current); setRestoreTo(lastB.current); }
+    restoring.current = true;
+    requestAnimationFrame(() => { if (listRef.current) listRef.current.scrollTop = y; requestAnimationFrame(() => { restoring.current = false; }); });
+  }, [sel, desk]);
+  useEffect(() => {
+    if (waiting || !restored.current || sel) return;
+    try { sessionStorage.setItem(LIST_KEY, JSON.stringify({ key, n: rows.length })); } catch { /* private */ }
+  }, [key, rows.length, waiting, sel]);
   useEffect(() => {
     const el = listRef.current;
-    const save = () => { try { sessionStorage.setItem(SCROLL_KEY, String(desk ? el?.scrollTop || 0 : window.scrollY)); } catch { /* private */ } };
+    const save = () => { try { if (restored.current && !restoring.current) sessionStorage.setItem(SCROLL_KEY, String(desk ? el?.scrollTop || 0 : window.scrollY)); } catch { /* private */ } };
     el?.addEventListener("scroll", save, { passive: true }); window.addEventListener("scroll", save, { passive: true });
     return () => { el?.removeEventListener("scroll", save); window.removeEventListener("scroll", save); };
   }, [desk, data, sel]);
 
   const setParam = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
+  const matchSet = useMemo(() => (list?.key === key && list.matches ? new Set(list.matches) : null), [list, key]);
 
-  const list = <>
+  const listBox = <>
     <div className="wp-home-tools">
-      <label className="wp-search"><Search size={17} aria-hidden="true" /><input value={q} onChange={(e) => setParam("q", e.target.value)} placeholder="Search licences" aria-label="Search licences" /></label>
+      <label className="wp-search"><Search size={17} aria-hidden="true" /><input value={q} onChange={(e) => setParam("q", e.target.value)} placeholder="Search licence, well name or area" aria-label="Search licences" /></label>
       <div className="wp-tabs" role="tablist">{TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? "is-on" : ""} onClick={() => setParam("tab", t.id === "all" ? "" : t.id)}>{t.label} <span>{counts[t.id]}</span></button>)}</div>
     </div>
     <div className="wp-rows" ref={listRef}>
-      {!rows.length && <p className="wp-empty">{tab === "all" || tab === "new" ? "No new licences here. Move the map or change the tab." : "None yet."}</p>}
+      {listErr && <p className="wp-error">{listErr}</p>}
+      {waiting && !rows.length && <div className="wp-more"><WpLoader label={searching ? "Searching…" : "Loading licences…"} /></div>}
+      {!waiting && !rows.length && <p className="wp-empty">{searching ? "No licences match this search." : tab === "all" || tab === "new" ? "No new licences here. Move the map or change the tab." : "None yet."}</p>}
       {rows.map((r, i) => {
         const head = dayHead(r.issued), show = i === 0 || dayHead(rows[i - 1].issued) !== head;
         const inner = <><span className="wp-row-text"><b>{r.name}</b><small>{r.operator}{r.approx && <span className="wp-approx"> approx.</span>}</small></span><StatusChip status={statusOf(r.licence)} /></>;
@@ -82,28 +150,40 @@ export default function Home() {
           {!desk && note === r.licence && <p className="wp-desktop-note wp-note-inline"><Monitor size={16} aria-hidden="true" />Well Planner needs a desktop. Open uniqenergy.com/well-planner on your computer to plan this well.</p>}
         </div>;
       })}
+      {hasNext && <div ref={sentinel} className="wp-more" aria-hidden={!more}>{more || waiting ? <WpLoader label="Loading more…" /> : <span className="wp-more-gap" />}</div>}
+      {!hasNext && !waiting && rows.length > 0 && list && <p className="wp-more is-end">{list.total} licence{list.total === 1 ? "" : "s"}</p>}
     </div>
   </>;
+
+  const selRow = sel && data ? data.licences.find((r) => r.licence === sel) : undefined;
+  if (data && desk) return <div className="wp wp-split">
+    <aside className="wp-side" aria-label="Well Planner licences">
+      <div className="wp-side-top">
+        <Link className="wp-side-back" to="/dashboard"><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></Link>
+        <Link className="wp-side-brand" to="/dashboard" aria-label="UniqEnergy home"><img src="/brand/uniqenergy-mark-64.png" alt="" width={22} height={22} /><span>UniqEnergy</span></Link>
+        <ThemeToggle />
+        <BarAvatar />
+      </div>
+      {selRow
+        ? <div className="wp-side-panel"><Panel key={sel} row={selRow} status={statusOf(sel)} onClose={() => setParam("sel", "")} /></div>
+        : <>
+          <div className="wp-home-title"><AppIcon icon={ICONS[miniAppById("wellPlanner").icon]} /><h1>Well Planner</h1><Link className="wp-btn is-small" to={BASE + "/settings"}><Settings size={15} aria-hidden="true" />Settings</Link></div>
+          {listBox}
+        </>}
+    </aside>
+    <section className="wp-mapwrap">
+      <HomeMap data={data} statusOf={statusOf} sel={sel} onBounds={(b) => { if (!selRef.current) { lastB.current = b; setBounds(b); } else if (!lastB.current) { try { const sb = JSON.parse(sessionStorage.getItem(BOUNDS_KEY) || "null"); if (Array.isArray(sb) && sb.length === 4) lastB.current = sb as Bounds; } catch { /* private */ } } }} onSelect={(l) => setParam("sel", l)} matches={matchSet} restoreViewRef={restoreViewRef} restoreTo={restoreTo} />
+    </section>
+  </div>;
 
   return <PageShell title="Well Planner" appId="wellPlanner" back hideHead>
     <div className="wp">
       {error && <p className="wp-error">{error}</p>}
       {!data && !error && <div className="wp-home-wait"><WpLoader block label="Loading licences…" /></div>}
-      {data && !desk && <>
+      {data && <>
         <Head eyebrow="Mini app" title="Well Planner" />
-        <section className="wp-card is-list wp-mlist">{list}</section>
+        <section className="wp-card is-list wp-mlist">{listBox}</section>
       </>}
-      {data && desk && <div className="wp-home is-full">
-        <HomeMap data={data} statusOf={statusOf} sel={sel} onBounds={setBounds} onSelect={(l) => setParam("sel", l)} />
-        <div className="wp-home-col">
-          {sel && data.licences.some((r) => r.licence === sel)
-            ? <Panel key={sel} row={data.licences.find((r) => r.licence === sel)!} status={statusOf(sel)} onClose={() => setParam("sel", "")} />
-            : <>
-              <div className="wp-home-title"><AppIcon icon={ICONS[miniAppById("wellPlanner").icon]} /><h1>Well Planner</h1><Link className="wp-btn is-small" to={BASE + "/settings"}><Settings size={15} aria-hidden="true" />Settings</Link></div>
-              {list}
-            </>}
-        </div>
-      </div>}
     </div>
   </PageShell>;
 }
@@ -154,7 +234,7 @@ function Panel({ row, status, onClose }: { row: LicenceRow; status: Status; onCl
   </div>;
 }
 
-function HomeMap({ data, statusOf, sel, onBounds, onSelect }: { data: HomeData; statusOf: (l: string) => Status; sel: string; onBounds: (b: Bounds) => void; onSelect: (licence: string) => void }) {
+function HomeMap({ data, statusOf, sel, onBounds, onSelect, matches, restoreViewRef, restoreTo }: { data: HomeData; statusOf: (l: string) => Status; sel: string; onBounds: (b: Bounds) => void; onSelect: (licence: string) => void; matches: Set<string> | null; restoreViewRef: { current: boolean }; restoreTo: Bounds | null }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -163,7 +243,7 @@ function HomeMap({ data, statusOf, sel, onBounds, onSelect }: { data: HomeData; 
   useEffect(() => { cb.current = { onBounds, onSelect }; });
   const area = useMemo(() => wellsArea(data.wells), [data.wells]);
   const selRow = data.licences.find((r) => r.licence === sel);
-  const licGeo = useMemo(() => ({ type: "FeatureCollection" as const, features: data.licences.filter((r) => r.lat != null && r.lon != null).map((r) => ({ type: "Feature" as const, properties: { l: r.licence, s: statusOf(r.licence), x: r.licence === sel ? 1 : 0 }, geometry: { type: "Point" as const, coordinates: [r.lon as number, r.lat as number] } })) }), [data, statusOf, sel]);
+  const licGeo = useMemo(() => ({ type: "FeatureCollection" as const, features: data.licences.filter((r) => r.lat != null && r.lon != null).map((r) => ({ type: "Feature" as const, properties: { l: r.licence, s: statusOf(r.licence), x: r.licence === sel ? 1 : 0, m: !matches || matches.has(r.licence) ? 1 : 0 }, geometry: { type: "Point" as const, coordinates: [r.lon as number, r.lat as number] } })) }), [data, statusOf, sel, matches]);
   const around = sel ? aroundCache.get(sel) : null;
   const [aroundTick, setAroundTick] = useState(0);
   useEffect(() => { // pick up the nearby AER wells once the panel has loaded them
@@ -172,6 +252,31 @@ function HomeMap({ data, statusOf, sel, onBounds, onSelect }: { data: HomeData; 
     return () => clearInterval(t);
   }, [sel]);
   const first = useRef(true);
+  const fitKey = useRef("");
+  useEffect(() => {
+    const m = map.current;
+    if (!restoreTo || !m) return;
+    restoreViewRef.current = true;
+    m.fitBounds([[restoreTo[0], restoreTo[1]], [restoreTo[2], restoreTo[3]]], { duration: 600 });
+    const t = setTimeout(() => { restoreViewRef.current = false; }, 1500);
+    return () => clearTimeout(t);
+  }, [restoreTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const preSearch = useRef<{ c: [number, number]; z: number } | null>(null);
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m || !matches) {
+      if (!matches) { fitKey.current = ""; if (preSearch.current && m) { m.flyTo({ center: preSearch.current.c, zoom: preSearch.current.z, duration: 700 }); preSearch.current = null; } }
+      return;
+    }
+    if (!fitKey.current && !preSearch.current) { const c = m.getCenter(); preSearch.current = { c: [c.lng, c.lat], z: m.getZoom() }; }
+    const k = [...matches].sort().join(",");
+    if (k === fitKey.current) return;
+    fitKey.current = k;
+    const pts = data.licences.filter((r) => matches.has(r.licence) && r.lat != null && r.lon != null);
+    if (!pts.length) return;
+    const lons = pts.map((r) => r.lon as number), lats = pts.map((r) => r.lat as number);
+    m.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 70, maxZoom: 11, duration: 700 });
+  }, [matches, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let disposed = false;
@@ -181,11 +286,15 @@ function HomeMap({ data, statusOf, sel, onBounds, onSelect }: { data: HomeData; 
       let cam: { c: [number, number]; z: number } | null = null;
       try { cam = JSON.parse(sessionStorage.getItem(CAM_KEY) || "null"); } catch { cam = null; }
       const here = data.licences.find((r) => r.licence === sel && r.lat != null);
-      const start = cam ? { center: cam.c, zoom: cam.z } : here ? { center: [here.lon as number, here.lat as number] as [number, number], zoom: 11.2 } : { bounds: area, fitBoundsOptions: { padding: { left: PANEL + 40, top: 40, right: 40, bottom: 40 } } };
+      const start = cam ? { center: cam.c, zoom: cam.z } : here ? { center: [here.lon as number, here.lat as number] as [number, number], zoom: 11.2 } : { bounds: area, fitBoundsOptions: { padding: 40 } };
       const m = new ml.Map({ container: el.current, style: SAT_STYLE, ...start, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false });
       m.touchZoomRotate.disableRotation();
       m.addControl(new ml.NavigationControl({ showCompass: false }), "top-right");
       map.current = m;
+      m.resize();
+      const ro = new ResizeObserver(() => { try { m.resize(); } catch { /* gone */ } });
+      if (el.current) ro.observe(el.current);
+      (m as unknown as { __ro?: ResizeObserver }).__ro = ro;
       const report = () => { const b = m.getBounds(); cb.current.onBounds([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]); try { const c = m.getCenter(); sessionStorage.setItem(CAM_KEY, JSON.stringify({ c: [c.lng, c.lat], z: m.getZoom() })); } catch { /* private */ } };
       m.on("load", () => {
         const empty = { type: "FeatureCollection" as const, features: [] };
@@ -201,6 +310,7 @@ function HomeMap({ data, statusOf, sel, onBounds, onSelect }: { data: HomeData; 
         m.addSource("lic", { type: "geojson", data: licGeo });
         m.addLayer({ id: "lic", type: "circle", source: "lic", paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, ["case", ["==", ["get", "x"], 1], 9, 4], 10, ["case", ["==", ["get", "x"], 1], 9, 6.5]],
+          "circle-opacity": ["case", ["==", ["get", "m"], 0], 0.25, 1],
           "circle-color": ["case", ["==", ["get", "x"], 1], "#f05a3c", ["match", ["get", "s"], "draft", "#f5a524", "ready", "#0c9a78", "#ffffff"]],
           "circle-stroke-color": ["case", ["==", ["get", "x"], 1], "#ffffff", ["match", ["get", "s"], "new", "#06202b", "#ffffff"]], "circle-stroke-width": ["case", ["==", ["get", "x"], 1], 3, 1.6] } });
         m.on("click", "lic", (e) => { const l = e.features?.[0]?.properties?.l; if (l) cb.current.onSelect(String(l)); });
@@ -218,7 +328,7 @@ function HomeMap({ data, statusOf, sel, onBounds, onSelect }: { data: HomeData; 
       });
       m.on("moveend", report);
     });
-    return () => { disposed = true; markers.forEach((k) => k.remove()); map.current?.remove(); map.current = null; setReady(false); };
+    return () => { disposed = true; markers.forEach((k) => k.remove()); (map.current as unknown as { __ro?: ResizeObserver } | null)?.__ro?.disconnect(); map.current?.remove(); map.current = null; setReady(false); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (ready) (map.current?.getSource("lic") as GeoJSONSource | undefined)?.setData(licGeo); }, [licGeo, ready]);
@@ -235,7 +345,8 @@ function HomeMap({ data, statusOf, sel, onBounds, onSelect }: { data: HomeData; 
   useEffect(() => {
     if (!ready || !map.current) return;
     if (first.current) { first.current = false; return; }
-    if (selRow?.lat != null && selRow.lon != null) map.current.flyTo({ center: [selRow.lon, selRow.lat], zoom: Math.max(map.current.getZoom(), 11.2), padding: { left: PANEL, top: 0, right: 0, bottom: 0 }, duration: 900 });
+    if (restoreViewRef.current) { restoreViewRef.current = false; return; }
+    if (selRow?.lat != null && selRow.lon != null) map.current.flyTo({ center: [selRow.lon, selRow.lat], zoom: Math.max(map.current.getZoom(), 11.2), padding: 40, duration: 900 });
   }, [sel, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!ready || !map.current) return;
@@ -244,7 +355,7 @@ function HomeMap({ data, statusOf, sel, onBounds, onSelect }: { data: HomeData; 
     for (const id of ["spuds", "aer"]) m.setLayoutProperty(id, "visibility", show.aer ? "visible" : "none");
   }, [show, ready]);
 
-  const reset = () => map.current?.fitBounds(area, { padding: { left: PANEL + 40, top: 40, right: 40, bottom: 40 } });
+  const reset = () => map.current?.fitBounds(area, { padding: 40 });
   return <div className="wp-home-map">
     <div ref={el} className="wp-map" />
     <div className="wp-layers"><button type="button" className={show.uniq ? "is-on" : ""} aria-pressed={show.uniq} onClick={() => setShow({ ...show, uniq: !show.uniq })}>UniqEnergy wells</button><button type="button" className={show.aer ? "is-on" : ""} aria-pressed={show.aer} onClick={() => setShow({ ...show, aer: !show.aer })}>AER wells</button><button type="button" onClick={reset}>Reset view</button></div>

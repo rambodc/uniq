@@ -220,3 +220,21 @@ a.wp-mini-row:hover b{text-decoration:underline}
   .wp-head-title h1{font-size:26px}
   .wp-head{align-items:flex-start}
 }
+
+/* Map containers stay absolutely filled: MapLibre's own .maplibregl-map{position:relative} loads later and would collapse them to height 0. */
+.wp-map,.wp-map.maplibregl-map,.wp-minimap.maplibregl-map{position:absolute;inset:0}
+.wp-minimap.maplibregl-map{position:relative;inset:auto}
+/* Wells-style desktop home: docked full-height left panel, map edge to edge on the right. */
+.wp-split{display:grid;grid-template-columns:408px minmax(0,1fr);height:100vh;height:100dvh;overflow:hidden;background:var(--portal-bg)}
+.wp-side{display:flex;flex-direction:column;min-height:0;background:var(--portal-panel-solid);border-right:1px solid var(--portal-line);position:relative;z-index:5}
+.wp-side-top{display:flex;align-items:center;gap:10px;padding:16px 20px 12px;flex:none}
+.wp-side-back{display:inline-flex;align-items:center;gap:6px;color:inherit;text-decoration:none;font-weight:600;font-size:14px}
+.wp-side-brand{display:inline-flex;align-items:center;gap:7px;margin-right:auto;color:inherit;text-decoration:none;font-weight:700}
+.wp-side .wp-home-title{padding:4px 20px 0}
+.wp-side .wp-home-tools{padding:14px 20px}
+.wp-side-panel{flex:1;min-height:0;overflow-y:auto}
+.wp-mapwrap{position:relative;min-width:0;min-height:0}
+.wp-mapwrap .wp-home-map{position:absolute;inset:0}
+.wp-more{display:flex;justify-content:center;align-items:center;min-height:44px;padding:8px;color:var(--portal-muted);font-size:13px}
+.wp-more.is-end{margin:0;opacity:.7}
+.wp-more-gap{display:block;height:1px}
