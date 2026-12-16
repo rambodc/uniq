@@ -22,7 +22,7 @@ Every portal page (not `/signin` or the public site) shows a floating "Report" c
 
 The first line of the message is the description (or `Fix what is marked on {route}`), so it becomes the build title. Then `Mini app: {name}` from the route (or `Dashboard (portal home)`), `Page: {route} ({origin}{route})`, and a line telling the agent the marks are part of the request and to build the fix. The image reaches Cursor as base64 in `prompt.images` (see Storage). Capture or prepare failures show an error toast or an inline error; upload or start failures show on the message with Retry, as for any Builder message.
 
-Limits: the capture is a DOM redraw, so cross-origin images without CORS, video, WebGL canvases (UniqGroup Logo's 3D scene), and some CSS effects (backdrop blur) may look blank or flat. It captures the portal page only, not other apps or browser chrome.
+Limits: the capture is a DOM redraw, so cross-origin images without CORS, video, WebGL canvases (the 3D app's scenes), and some CSS effects (backdrop blur) may look blank or flat. It captures the portal page only, not other apps or browser chrome.
 
 ## Firestore
 

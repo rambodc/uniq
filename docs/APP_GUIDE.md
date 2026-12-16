@@ -6,13 +6,13 @@ Per-app screens, collections, and files are in `docs/mini-apps/<id>.md`. The ind
 
 ## What UniqEnergy is
 
-UniqEnergy is a Calgary drilling fluids company: customized drilling fluid systems, specialty additives, and field support for Western Canadian wellbores. The public site is the catalogue and the contact form. The private workspace (signed-in staff and super admins) is a set of mini apps: contact inbox, Inventory Bot, Wells, UniqGroup Logo, User Access, profiles, and Builder.
+UniqEnergy is a Calgary drilling fluids company: customized drilling fluid systems, specialty additives, and field support for Western Canadian wellbores. The public site is the catalogue and the contact form. The private workspace (signed-in staff and super admins) is a set of mini apps: contact inbox, Inventory Bot, Wells, 3D, User Access, profiles, and Builder.
 
 The repo is `github.com/rambodc/uniq`. `production` is the default branch and the only permanent branch. Every change uses a short-lived branch that is deleted when its pull request merges. Production deploys come from `production`. The live site is https://uniqenergy.com. The Firebase project is `uniqenergy-de71c` (`.firebaserc`). Cloud Functions run in `us-central1`.
 
 ## How the code is split
 
-- `src/` is the Vite/React site. Public pages live in `src/public/`. The private workspace lives under `src/auth/`, `src/contact/`, `src/inventory/`, `src/wells/`, `src/uniqgroup/`, `src/users/`, `src/profile/`, and `src/builder/`. Voice (xAI realtime) lives in `src/aer/voice/`.
+- `src/` is the Vite/React site. Public pages live in `src/public/`. The private workspace lives under `src/auth/`, `src/contact/`, `src/inventory/`, `src/wells/`, `src/viewer3d/`, `src/users/`, `src/profile/`, and `src/builder/`. Voice (xAI realtime) lives in `src/aer/voice/`.
 - `functions/` is Cloud Functions (Node 22). `functions/index.js` exports every callable.
 - `functions/miniApps.js` is the one registry of mini apps. The browser imports it (`src/auth/miniApps.ts` only adds icons). Add a mini app in that file, then guard its callables, add its routes, and add a noindex header in `firebase.json`. Tests fail if one of those is missing.
 - `firestore.rules` deny client access except: a Wells user may read `wellsApp`; an Inventory Bot user may read the published Inventory Xpress and Product Usage counts; a super admin may read `builder`. The browser talks to Cloud Functions for everything else. `storage.rules` allow Inventory Bot ticket PDF reads and Builder uploads under `builder/{uid}/…` (signed-in, email-verified, own folder only, 20 MB). Profile photos and every other path stay closed. Builder callables still require a super admin before a file is sent on.
@@ -48,7 +48,7 @@ The account bar at the top of every private page links to the dashboard. Log out
 Access:
 
 - `super_admin` — every mini app, including User Access and Builder.
-- `staff` — Profile, plus the assignable mini apps listed on their `users/{uid}` record (`contact`, `inventoryBot`, `wells`, `uniqGroupLogo`).
+- `staff` — Profile, plus the assignable mini apps listed on their `users/{uid}` record (`contact`, `inventoryBot`, `wells`, `aer`, `wellPlanner`, `viewer3d`).
 
 `requireMiniApp(request, "<id>")` in `functions/core.js` is the check every private callable uses. It loads `users/{uid}` and allows the call only when the verified email matches the record, both names are present, the type is known, the record is not disabled, and that mini app is in `miniAppsFor(type, assigned)`. `isSuperAdmin(access)` is `access.type === "super_admin"`. Super-admin-only callables check that after `requireMiniApp` (Builder) or call `requireSuperAdmin` (User Access). Hiding a tile is not the check.
 
@@ -67,10 +67,6 @@ Warehouse tickets, rig inventory, and related tools. Document shapes and collect
 ### Wells — `/wells` — assigned staff and super admins
 
 Completed wells copied from the mud man app. Client read of `wellsApp` is allowed for people who can open this mini app **and have a valid photo check pass** (`wellsApp/main/photoCheck/{uid}`, server-written; see `docs/mini-apps/wells.md`, Photo check). Browsers cannot write it. Photo check is a generic per-mini-app feature (`MINI_APP_FEATURES` in `functions/miniApps.js`): a mini app that turns it on gets the gate, the pass doc in its own collection, a rule check, and `requireCheckedMiniApp` for its callables. The face detector's WASM and model are self-hosted under `/mediapipe/`; the IP area lookup uses the free anonymous tier of ipapi.is.
-
-### UniqGroup Logo — `/uniqgroup-logo` — assigned staff and super admins
-
-A 3D scene of the Uniq Group companies in orbit around the UniqEnergy globe.
 
 ### User Access — `/users` — super admins only
 

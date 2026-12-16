@@ -75,3 +75,21 @@ html.v3d-on,html.v3d-on body{overflow:hidden}
   .v3d-label{font-size:10px;padding:2px 6px}
 }
 @media (prefers-reduced-motion:reduce){.v3d-canvas,.v3d-panel{transition:none}}
+
+/* Uniq Group (moved here from the old UniqGroup Logo mini app): black space scene filling the 3D stage. */
+.v3d-stage.is-group{background:#000}
+.ug-stage{position:absolute;inset:0;overflow:hidden;background:#000}
+.ug-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity 1.2s ease}
+.ug-canvas.is-ready{opacity:1}
+.ug-still{position:absolute;left:50%;top:47%;width:min(43%,392px);transform:translate(-50%,-50%)}
+.ug-caption{position:absolute;left:0;right:0;bottom:max(4.5%,calc(env(safe-area-inset-bottom) + 18px));display:grid;gap:8px;justify-items:center;color:#cfe9d6;pointer-events:none;text-align:center}
+.ug-caption b{font-size:13px;letter-spacing:.6em;font-weight:600;opacity:.82;padding-left:.6em}
+.ug-caption span{font-size:11px;letter-spacing:.32em;opacity:.42;padding-left:.32em}
+@media (max-width:600px){.ug-caption{bottom:max(6%,calc(env(safe-area-inset-bottom) + 18px))}.ug-caption b{font-size:12px}.ug-caption span{font-size:9px;letter-spacing:.2em}}
+@media (prefers-reduced-motion:reduce){.ug-canvas{transition:none}}
+/* Keyboard and screen-reader access to the same company links the logos open; shown only when focused. */
+.ug-sites{position:absolute;left:50%;bottom:max(13%,calc(env(safe-area-inset-bottom) + 70px));transform:translateX(-50%);display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.ug-sites a{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ug-sites a:focus-visible{position:static;width:auto;height:auto;clip:auto;padding:7px 12px;border-radius:999px;color:#d9f5e1;font-size:12px;text-decoration:none;background:rgba(8,24,16,.6);border:1px solid rgba(150,255,190,.3);outline:2px solid #6dffa0;outline-offset:2px}
+.ug-loading{position:absolute;inset:0;z-index:1;display:grid;place-items:center;pointer-events:none;--portal-text:#eaf7f4;--portal-muted:#9fc3bd;color:#eaf7f4}
+.ug-loading .ld-brand{min-height:0}

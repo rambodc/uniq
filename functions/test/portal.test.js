@@ -9,7 +9,7 @@ import { contactRecipients, resolveContactRecipients } from "../notify.js";
 import { EMAIL_FROM, EMAIL_REPLY_TO, RESEND_ENDPOINT, WEBSITE_INQUIRY_NOTIFY, buildInquiryEmail, buildInviteEmail, inquiryNotifyRecipients, sendInquiryNotification, sendInviteEmail } from "../mailer.js";
 import { ASSIGNABLE_MINI_APP_IDS, EVERYONE_MINI_APP_IDS, MINI_APPS, MINI_APP_IDS, STAFF, SUPER_ADMIN, USER_TYPES, miniAppsFor } from "../miniApps.js";
 import { validateAvatar } from "../profile.js";
-import { assertActiveSuperAdminRemains, assertSelfChangeIsSafe, notYourself, validateAccess, validateUserFields } from "../users.js";
+import { assertActiveSuperAdminRemains, assertSelfChangeIsSafe, notYourself, userView, validateAccess, validateUserFields } from "../users.js";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const fakeDb = (records) => ({ collection: (name) => { assert.equal(name, "users"); return { doc: (id) => ({ get: async () => ({ exists: id in records, data: () => records[id] }) }) }; } });
@@ -27,7 +27,7 @@ const database = fakeDb({
 });
 
 test("registry is the UniqEnergy mini apps", () => {
-  assert.deepEqual(MINI_APP_IDS, ["profile", "contact", "inventoryBot", "wells", "aer", "wellPlanner", "uniqGroupLogo", "viewer3d", "users", "builder"]);
+  assert.deepEqual(MINI_APP_IDS, ["profile", "contact", "inventoryBot", "wells", "aer", "wellPlanner", "viewer3d", "users", "builder"]);
   assert.equal(new Set(MINI_APP_IDS).size, MINI_APPS.length);
   for (const app of MINI_APPS) {
     for (const key of ["id", "name", "description", "route", "icon", "accent"]) assert.equal(typeof app[key], "string");
@@ -35,7 +35,7 @@ test("registry is the UniqEnergy mini apps", () => {
     assert.match(app.accent, /^#[0-9a-f]{6}$/);
     assert.equal(app.superAdminOnly && app.everyone, false);
   }
-  assert.deepEqual(ASSIGNABLE_MINI_APP_IDS, ["contact", "inventoryBot", "wells", "aer", "wellPlanner", "uniqGroupLogo", "viewer3d"]);
+  assert.deepEqual(ASSIGNABLE_MINI_APP_IDS, ["contact", "inventoryBot", "wells", "aer", "wellPlanner", "viewer3d"]);
   assert.deepEqual(EVERYONE_MINI_APP_IDS, ["profile"]);
   assert.equal(MINI_APPS.find((app) => app.id === "users").superAdminOnly, true);
   assert.equal(MINI_APPS.find((app) => app.id === "users").name, "User Access");
@@ -111,6 +111,9 @@ test("user access rules keep one active super admin and never assign User Access
   assert.deepEqual(validateAccess({ type: "staff", miniApps: ["contact", "contact"] }), { type: "staff", miniApps: ["contact"] });
   assert.throws(() => validateAccess({ type: "staff", miniApps: ["users"] }), /super admins only/);
   assert.throws(() => validateAccess({ type: "staff", miniApps: ["profile"] }), /Everyone already has/);
+  // A removed mini app still saved on an old record is dropped, not refused.
+  assert.deepEqual(validateAccess({ type: "staff", miniApps: ["contact", "uniqGroupLogo"] }), { type: "staff", miniApps: ["contact"] });
+  assert.deepEqual(userView("u", { miniApps: ["wells", "uniqGroupLogo"] }).miniApps, ["wells"]);
   const ok = validateUserFields({ firstName: "  Ana  Maria ", lastName: "Ng", email: " ANA@Uniqenergy.com ", type: "staff", miniApps: ["contact"] });
   assert.equal(ok.email, "ana@uniqenergy.com");
   assert.equal(ok.firstName, "Ana Maria");

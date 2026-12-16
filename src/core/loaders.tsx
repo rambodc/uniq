@@ -13,7 +13,7 @@ export function Skel({ w, h = 12, r = 8, circle = false, className = "" }: { w?:
 
 /** The UniqEnergy globe inside a turning arc. By default it has no background and sits in the middle of the area that is loading,
  *  so the rest of the page stays usable. `page` gives it the portal background and the full height of the window: use it only
- *  where the whole page has to wait (opening the workspace, Builder, UniqGroup Logo, the Wells page code). `small` is for narrow areas. */
+ *  where the whole page has to wait (opening the workspace, Builder, the 3D app, the Wells page code). `small` is for narrow areas. */
 export function BrandLoader({ label = "Loading…", sub, page = false, small = false }: { label?: string; sub?: string; page?: boolean; small?: boolean }) {
   return <div className={`ld-brand${page ? " is-page" : ""}${small ? " is-small" : ""}`} role="status" aria-live="polite">
     <div className="ld-stage" aria-hidden="true">

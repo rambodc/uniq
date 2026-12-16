@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Globe, KeyRound, MapPin, Monitor, ScanFace, ShieldCheck, Smartphone, TriangleAlert } from "lucide-react";
-import { ICONS, miniAppById } from "../auth/miniApps";
+import { ICONS, findMiniApp } from "../auth/miniApps";
 import type { UserRecord } from "../core/api";
 import Avatar from "../auth/Avatar";
 import { dayLabel, deviceText, whenFull, type ActivityRow } from "./activity";
@@ -14,7 +14,7 @@ export default function ActivityList({ rows, people, showPerson }: { rows: Activ
   return <>{days.map((day) => <section key={day} className="ua-day"><h2>{day}</h2>
     <ul className="ua-log">{rows.filter((r) => dayLabel(r.at) === day).map((r) => {
       const person = people.get(r.uid);
-      const app = r.app ? miniAppById(r.app) : null; const AppIcon = app ? ICONS[app.icon] : null;
+      const app = r.app ? findMiniApp(r.app) ?? null : null; const AppIcon = app ? ICONS[app.icon] : null;
       const bad = r.face?.result === "mismatch"; const unsure = r.face?.result === "unsure";
       const body = <>
         {showPerson ? <Avatar src={person?.photo ?? null} firstName={person?.firstName ?? ""} lastName={person?.lastName ?? ""} size={40} />

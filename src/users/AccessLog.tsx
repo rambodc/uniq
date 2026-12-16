@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { Globe, ScanFace, MapPin, ShieldCheck, Trash2, TriangleAlert, User } from "lucide-react";
 import { loadMaplibre } from "../core/maplibre";
 import { PageShell } from "../auth/Shell";
-import { ICONS, miniAppById, type MiniAppId } from "../auth/miniApps";
+import { ICONS, findMiniApp, type MiniAppId } from "../auth/miniApps";
 import { getAccessEntry, messageOf, type AccessLogRow } from "../core/api";
 import { FREQUENCY_TEXT } from "../photocheck/parts";
 import "./users.css";
@@ -18,7 +18,7 @@ const when = (iso: string | null) => fmt(iso, { month: "short", day: "numeric", 
 const placeText = (e: AccessLogRow) => (e.locSource === "gps" && e.geo ? `${e.geo.lat.toFixed(4)}, ${e.geo.lon.toFixed(4)}` : e.ipArea?.label || "Unknown area");
 
 function AppChip({ app }: { app: MiniAppId }) {
-  const mini = miniAppById(app); const I = ICONS[mini.icon];
+  const mini = findMiniApp(app); if (!mini) return null; const I = ICONS[mini.icon];
   return <span className="pc-appchip" style={{ "--accent": mini.accent } as CSSProperties}><I size={14} aria-hidden="true" />{mini.name}</span>;
 }
 const Place = ({ e }: { e: AccessLogRow }) => <span className={`pc-place${e.locSource === "ip" ? " is-ip" : ""}`}>{e.locSource === "ip" ? <Globe size={14} aria-hidden="true" /> : <MapPin size={14} aria-hidden="true" />}{placeText(e)}{e.locSource === "ip" && <em>IP area</em>}</span>;

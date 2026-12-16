@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
 import { CENTRE_LOGO_URL, GROUP_LOGOS } from "./groupScene";
 import { BrandLoader } from "../core/loaders";
-import "./uniqgroup.css";
 
 /** Orbit phase (seconds) for the still frame shown when motion is reduced: every logo is clear of the mark. */
 const STILL_T = 7.1;
@@ -14,14 +11,11 @@ const LISTED = LIST_ORDER.map((id) => GROUP_LOGOS.find((logo) => logo.id === id)
 
 function canRenderWebGL() { try { const c = document.createElement("canvas"); return Boolean(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
 
-/** Full-screen deep-space view; the only chrome is a small floating Back button. */
-export default function UniqGroupLogoApp() {
+/** The Uniq Group scene (black space, orbiting company logos, caption), filling the 3D app's stage.
+ * The 3D app draws its own Back and top-left chrome over it. */
+export default function UniqGroupStage() {
   const stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [webgl] = useState(() => typeof document === "undefined" || canRenderWebGL()), [ready, setReady] = useState(false);
-  useEffect(() => {
-    document.documentElement.classList.add("ug-fullscreen");
-    return () => document.documentElement.classList.remove("ug-fullscreen");
-  }, []);
   useEffect(() => {
     if (!webgl) return;
     let disposed = false, cleanup = () => {};
@@ -39,11 +33,10 @@ export default function UniqGroupLogoApp() {
     }).catch(() => undefined);
     return () => { disposed = true; cleanup(); };
   }, [webgl]);
-  return <div className="ug-page" ref={stage}>
+  return <div className="ug-stage" ref={stage}>
     {webgl ? <canvas ref={canvas} className={ready ? "ug-canvas is-ready" : "ug-canvas"} aria-label="The UniqEnergy globe with UniqEnergy, Uniquem, Kemko, Alchem and Mud Master in orbit. Drag to turn the view; click a company logo to open its website." role="img" />
       : <img className="ug-still" src={CENTRE_LOGO_URL} alt="UniqEnergy" />}
     {webgl && !ready && <div className="ug-loading"><BrandLoader label="Preparing the Uniq Group…" /></div>}
-    <Link className="ug-back" to="/dashboard" aria-label="Back to the dashboard"><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></Link>
     <nav className="ug-sites" aria-label="Uniq Group companies">
       {LISTED.map((logo) => <a key={logo.id} href={logo.site} target="_blank" rel="noopener noreferrer">{logo.name}</a>)}
     </nav>

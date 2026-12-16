@@ -16,7 +16,9 @@ export function validateAccess(value) {
   if (type === SUPER_ADMIN) return { type, miniApps: [] };
   if (!Array.isArray(miniApps)) throw invalid("Choose the mini apps for this user.");
   for (const id of miniApps) {
-    if (typeof id !== "string" || !MINI_APP_IDS.includes(id)) throw invalid("One of the chosen mini apps does not exist.");
+    if (typeof id !== "string") throw invalid("One of the chosen mini apps does not exist.");
+    // A mini app that was removed (e.g. the old UniqGroup Logo) may still be saved on a record: drop it instead of refusing the save.
+    if (!MINI_APP_IDS.includes(id)) continue;
     if (EVERYONE_MINI_APP_IDS.includes(id)) throw invalid("Everyone already has that mini app.");
     if (!ASSIGNABLE_MINI_APP_IDS.includes(id)) throw invalid("That mini app is for super admins only.");
   }
@@ -57,7 +59,7 @@ export function userView(uid, data, lastSignInAt) {
     photo: photoThumb(data),
     email: data.email,
     type: data.type,
-    miniApps: data.miniApps,
+    miniApps: Array.isArray(data.miniApps) ? data.miniApps.filter((id) => MINI_APP_IDS.includes(id)) : [],
     disabled: data.disabled === true,
     wellsPricing: data.wellsPricing === true,
     createdAt: data.createdAt?.toDate?.().toISOString() ?? null,
