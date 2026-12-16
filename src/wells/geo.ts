@@ -4,6 +4,7 @@ import { collection, getDocsFromServer } from "firebase/firestore";
 import { retried, withTimeout } from "./data";
 import { db } from "../core/firebase";
 import type { WellRow } from "./data";
+import { plannerGeo, plannerReadOnly } from "./plannerReadOnly";
 
 export type GeoLeg = { i: number; md: number | null; pts: [number, number][] };
 export type GeoIndex = Map<string, GeoLeg[]>;
@@ -68,7 +69,7 @@ let geoLoad: Promise<GeoIndex> | null = null;
 /** All wells' legs, read once per session (a few small pages). */
 export function loadGeo(): Promise<GeoIndex> {
   if (!geoLoad) {
-    geoLoad = retried(async () => {
+    geoLoad = plannerReadOnly() ? plannerGeo().then((pages) => parseGeoPages(pages)) : retried(async () => {
       const snap = await withTimeout(getDocsFromServer(collection(db, "wellsApp", "main", "geo")), 45_000);
       if (snap.empty) throw Object.assign(new Error("No geo pages"), { code: "unavailable" }); // offline answers empty; never keep that
       return parseGeoPages(snap.docs.sort((a, b) => a.id.localeCompare(b.id)).map((d) => d.data()));

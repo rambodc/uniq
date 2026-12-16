@@ -116,3 +116,4 @@ export * from "./wellplanner-home.js";
 export * from "./wellplanner-aerwell.js";
 export * from "./photo-check-functions.js";
 export * from "./account-functions.js";
+export * from "./wellplanner-wellview.js";

@@ -19,10 +19,14 @@ import { SECTIONS, locate } from "./sections/registry";
 import SectionNav from "./sections/SectionNav";
 import { DetailWaiting, type Well } from "./sections/shared";
 import type { SectionCtx } from "./sections/types";
+import { plannerReadOnly, startPlannerWellSource, stopPlannerWellSource } from "./plannerReadOnly";
+import "./plannerReadOnly.css";
 
 /** The same well page in two places: the full page at /wells/:id/:tab, and (desktop) docked on the right of the Wells map.
  *  The map passes `panel`; everything below it is shared, only the frame (bar, tab links) differs. */
-export type WellPanel = { id: string; tab: string; onTab: (tab: string) => void; onBack3d?: () => void; onFull: () => void; onClose: () => void };
+export type WellPanel = { id: string; tab: string; onTab: (tab: string) => void; onBack3d?: () => void; onFull: () => void; onClose: () => void;
+  /** Well Planner, for people without Wells access: read-only, data from the Well Planner server function, no links into the Wells mini app. */
+  readOnly?: boolean; plannerHref?: (wellId: string) => string };
 
 export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   const keepFrom = useKeepFrom();
@@ -30,6 +34,17 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   const wellId = panel ? encodeURIComponent(panel.id) : params.wellId || "";
   const tab = panel ? panel.tab : [params.tab, params.sub].filter(Boolean).join("/") || "info";
   const id = decodeURIComponent(wellId);
+  const readOnly = !!panel?.readOnly;
+  // Read-only (Well Planner without Wells access): the loaders below read through the Well Planner server function.
+  const [source] = useState(() => (panel?.readOnly ? panel.id : ""));
+  if (source && !plannerReadOnly()) startPlannerWellSource(source);
+  useEffect(() => {
+    if (!source) return;
+    startPlannerWellSource(source);
+    return () => stopPlannerWellSource(source);
+  }, [source]);
+  // Another well opened from this page (same component, new id).
+  if (source && source !== panel?.id && panel?.readOnly) startPlannerWellSource(panel.id);
   const here = locate(tab);
   const [rows, setRows] = useState<WellRow[] | null>(null);
   const [well, setWell] = useState<Well | null | undefined>(undefined);
@@ -40,7 +55,7 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   const { user, showPricing } = useAuth();
   const uid = user?.uid;
   // Opening a well (from the map, a link or the address bar) puts it at the top of Recently viewed.
-  useEffect(() => { touchRecent(uid, id, true); }, [uid, id]);
+  useEffect(() => { if (!readOnly) touchRecent(uid, id, true); }, [uid, id, readOnly]);
 
   useEffect(() => {
     let active = true;
@@ -52,10 +67,10 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   }, [id]);
   // First open: no detail copy yet, so ask the box for it once.
   useEffect(() => {
-    if (well !== null || asked.current === id) return;
+    if (readOnly || well !== null || asked.current === id) return;
     asked.current = id;
     requestWellDetail(id).catch((error) => setAskError(messageOf(error, "The well's details could not be requested.")));
-  }, [well, id]);
+  }, [well, id, readOnly]);
   // The box finished: reload the detail copy.
   const doneAt = request?.status === "done" ? request.doneAt || "" : "";
   useEffect(() => {
@@ -82,10 +97,21 @@ export default function WellView({ panel }: { panel?: WellPanel } = {}) {
   // In the panel, "Open 3D view" shows the 3D page right there (its Back returns to this well) instead of leaving the map.
   const open3d = (e: React.MouseEvent) => {
     const a = (e.target as HTMLElement).closest?.("a[href*='/3d']");
-    if (a && panel && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); panel.onTab("3d"); }
+    if (a && panel && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); panel.onTab("3d"); return; }
+    if (!readOnly || !panel) return;
+    // Read-only: links into the Wells mini app would bounce to the dashboard. Another well opens its read-only page in a new tab;
+    // report pages, the Wells map and anything else under /wells are not opened.
+    const link = (e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null;
+    if (!link) return;
+    const url = new URL(link.href, window.location.origin);
+    if (url.origin !== window.location.origin || !/^\/wells(\/|$)/.test(url.pathname)) return;
+    e.preventDefault(); e.stopPropagation();
+    const m = /^\/wells\/([^/]+)(?:\/(info|fluids|aer|nearby))?\/?$/.exec(url.pathname);
+    const other = m ? decodeURIComponent(m[1]) : "";
+    if (other && other !== id && !/\/3d$/.test(url.pathname) && panel.plannerHref) window.open(panel.plannerHref(other), "_blank", "noopener");
   };
   const frame = (title: string, status: string | undefined, head: React.ReactNode, body: React.ReactNode) => panel
-    ? <div className="wt-panel"><div className="wt-panelbar"><button type="button" className="wt-full" onClick={panel.onFull}><ArrowUpRight size={16} aria-hidden="true" /> Open full page</button><button type="button" className="wt-x" aria-label="Close well page" onClick={panel.onClose}><X size={18} /></button></div><div className="wt-panelbody" onClickCapture={open3d}>{panel.tab === "3d" ? <div className="wx"><Well3DPage panel={{ id, onBack: () => (panel.onBack3d ? panel.onBack3d() : panel.onTab("info")) }} /></div> : <div className="wx">{head}{body}</div>}</div></div>
+    ? <div className={"wt-panel" + (readOnly ? " wt-ro" : "")}><div className="wt-panelbar">{readOnly ? <span className="wt-ro-note">Read-only</span> : <button type="button" className="wt-full" onClick={panel.onFull}><ArrowUpRight size={16} aria-hidden="true" /> Open full page</button>}<button type="button" className="wt-x" aria-label="Close well page" onClick={panel.onClose}><X size={18} /></button></div><div className="wt-panelbody" onClickCapture={open3d}>{panel.tab === "3d" ? <div className="wx"><Well3DPage panel={{ id, onBack: () => (panel.onBack3d ? panel.onBack3d() : panel.onTab("info")) }} /></div> : <div className="wx">{head}{body}</div>}</div></div>
     : <WellTempPage title={title} status={status} head={head}>{body}</WellTempPage>;
   if (rows && !row && well === null) return frame("Well", undefined, null, <p className="portal-empty">That well is not in the Wells index.</p>);
   const name = row?.name || String(well?.name || "Well");
