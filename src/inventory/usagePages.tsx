@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
+import { ArrowUpRight } from "lucide-react";
 import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
 import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
@@ -60,7 +61,32 @@ function Chart({ row, months, partial }: { row: Urow; months: string[]; partial:
     <text x={x(last + 1)} y={H - 14} textAnchor="middle">+30d</text><text x={x(last + 2)} y={H - 14} textAnchor="middle">+60d</text>
   </svg>;
 }
-function Panel({ row, pu }: { row: Urow; pu: Pu }) {
+const normKey = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+type RigUse = { id: string; name: string; rig: string; operator: string; paused: boolean; lastReport: string; counted: number };
+/** Rigs that hold this product now, from the On Rigs view (views/onRigs): each counted rig group's product lines.
+ *  A line belongs to the product when its key is one of the product's stock keys, or (keys differ between views for some products,
+ *  e.g. app_helix vs uniq:helix) when its product id or name matches and the pack is the same. Only rigs with a count above zero. */
+function rigsUsing(row: Urow, ix: Ix): RigUse[] {
+  const keys = new Set([row.key, ...(row.stockKeys || [])]);
+  const pid = (row as Urow & { productId?: string }).productId || "";
+  const pack = normKey(row.pack), name = normKey(row.name);
+  const mine = (p: Prow & { productId?: string }) => keys.has(p.key) || (normKey(p.pack) === pack && ((pid && p.productId === pid) || normKey(p.name) === name));
+  return ix.wells.filter((w) => w.role === "current").map((w) => ({ w, counted: w.products.filter(mine).reduce((a, p) => a + (Number(p.counted) || 0), 0) }))
+    .filter((x) => x.counted > 0).sort((a, b) => b.counted - a.counted || compareProductName(a.w.name, b.w.name))
+    .map(({ w, counted }) => ({ id: w.id, name: w.name, rig: w.rig, operator: w.operator, paused: w.paused, lastReport: w.lastReport, counted }));
+}
+function RigsUsing({ row, rigs }: { row: Urow; rigs: { data: Ix | null; error: string; loading: boolean } }) {
+  const list = rigs.data ? rigsUsing(row, rigs.data) : [];
+  return <section className="pu-rigs" aria-label={"Rigs using " + row.name}>
+    <h3 className="pu-h">Rigs using this product{list.length ? <small> · {list.length} {list.length === 1 ? "rig" : "rigs"}</small> : null}</h3>
+    {rigs.error ? <p className="ib-hint">The rig list could not be loaded right now.</p> : !rigs.data ? <p className="ib-hint">Loading rigs…</p> : !list.length ? <p className="ib-hint">No active rig has this product counted right now.</p> : <ul className="pu-riglist">
+      {list.map((r) => <li key={r.id}><a href={"/inventory-bot/rigs?rig=" + encodeURIComponent(r.id)} target="_blank" rel="noopener noreferrer">
+        <span className="pu-rign">{r.name}<small>{[r.rig && "Rig " + r.rig, r.operator, r.paused ? "Paused" : "Active", r.lastReport ? "last report " + day(r.lastReport) : "no report yet"].filter(Boolean).join(" · ")}</small></span>
+        <b>{qty(r.counted)}<small>{row.pack}</small></b><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}
+    </ul>}
+  </section>;
+}
+function Panel({ row, pu, rigs }: { row: Urow; pu: Pu; rigs: { data: Ix | null; error: string; loading: boolean } }) {
   const { months, partial, historyStart } = pu; const lastI = months.length - 1;
   return <div className="pu-panel">
     <div className="pu-detail-head"><ContainerIcon type={row.container} />
@@ -73,6 +99,7 @@ function Panel({ row, pu }: { row: Urow; pu: Pu }) {
       <section className={"cv " + row.status}><span>Days of cover</span><b>{cover(row.days)}</b><small>{LABEL[row.status]}</small></section>
       <section><span>12-month total</span><b>{qty(row.total)}</b><small>Average {qty(row.average)} / month</small></section>
     </div>
+    <RigsUsing row={row} rigs={rigs} />
     <h3 className="pu-h">Monthly usage and forecast</h3>
     <div className="pu-legend"><span><i className="a" />Used per month</span><span><i className="b" />This month so far (partial)</span><span><i className="c" />Forecast, next two 30-day periods</span></div>
     <div className="pu-twocol">
@@ -89,14 +116,14 @@ function Panel({ row, pu }: { row: Urow; pu: Pu }) {
     <p className="ib-foot">{pu.method} On hand = Xpress ({day(pu.places?.xpress || pu.stockDate)}) + MIM ({day(pu.places?.mim || pu.stockDate)}) + rigs ({day(pu.places?.rigs || pu.stockDate)}).</p>
   </div>;
 }
-function UsageTable({ pu, rows, sort, onSort, openKey, toggle, caption }: { pu: Pu; rows: Urow[]; sort: { key: SK; dir: "asc" | "desc" }; onSort: (k: SK) => void; openKey: string; toggle: (k: string) => void; caption?: string }) {
+function UsageTable({ pu, rigs, rows, sort, onSort, openKey, toggle, caption }: { pu: Pu; rigs: { data: Ix | null; error: string; loading: boolean }; rows: Urow[]; sort: { key: SK; dir: "asc" | "desc" }; onSort: (k: SK) => void; openKey: string; toggle: (k: string) => void; caption?: string }) {
   return <div className="ib-card ib-tablecard"><div className="ib-scroll"><table className="ib-table pu-table">
     <thead><tr><SortTh label="Product" k="name" sort={sort} onSort={onSort} /><SortTh label="12-month use" k="total" sort={sort} onSort={onSort} cls="n" /><SortTh label="On hand" k="onHand" sort={sort} onSort={onSort} cls="n" /><SortTh label="Next 30 days" k="forecast30" sort={sort} onSort={onSort} cls="n pu-opt" /><SortTh label="Cover" k="days" sort={sort} onSort={onSort} cls="n" /><SortTh label="Status" k="status" sort={sort} onSort={onSort} /></tr></thead>
     <tbody>{rows.map((row) => { const open = openKey === row.key; return <Fragment key={row.key}>
       <tr className={"ib-rowbtn" + (open ? " is-open" : "")}>
         <td data-label="Product"><button type="button" className="pu-name" aria-expanded={open} onClick={() => toggle(row.key)}>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<RowThumb name={row.name} pack={row.pack} /><span className="pu-title">{row.name} <span className="ix-pack">{row.pack}</span></span>{row.uniquem && <span className="pu-badge">Uniquem</span>}</button></td>
         <td className="n strong" data-label="12-month use">{qty(row.total)}</td><td className="n strong sp-td" data-label="On hand">{row.stock ? <TotalCell s={row.stock} /> : qty(row.onHand)}</td><td className="n pu-opt" data-label="Next 30 days">{qty(row.forecast30)}</td><td className="n" data-label="Cover">{cover(row.days)}</td><td data-label="Status"><Pill status={row.status} /></td></tr>
-      {open && <tr className="pu-expand"><td colSpan={6}><Panel row={row} pu={pu} /></td></tr>}</Fragment>; })}</tbody></table></div>{caption && <p className="ib-foot pu-cap">{caption}</p>}</div>;
+      {open && <tr className="pu-expand"><td colSpan={6}><Panel row={row} pu={pu} rigs={rigs} /></td></tr>}</Fragment>; })}</tbody></table></div>{caption && <p className="ib-foot pu-cap">{caption}</p>}</div>;
 }
 const WSTAT: Record<string, string> = { out: "Out of stock", low: "Under 1 month", soon: "1 to 2 months", ok: "OK", high: "Over 6 months", idle: "No pulls" };
 const WRANK: Record<string, number> = { out: 0, low: 1, soon: 2, ok: 3, high: 4, idle: 5 };
@@ -148,7 +175,7 @@ export function LowStockView({ low, sp, set }: { low: LowData; sp: URLSearchPara
   </>;
 }
 
-function UsageList({ pu, sp, set }: { pu: Pu; sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
+function UsageList({ pu, rigs, sp, set }: { pu: Pu; rigs: { data: Ix | null; error: string; loading: boolean }; sp: URLSearchParams; set: (p: Record<string, string | null>, push?: boolean) => void }) {
   const open = sp.get("open") || ""; const q = sp.get("q") || "";
   const chip = (sp.get("chip") || "all") as "all" | Status; const uq = sp.get("uniq") === "1";
   const chosen = readSort(sp); const hideZero = sp.get("z") === "1";
@@ -181,10 +208,10 @@ function UsageList({ pu, sp, set }: { pu: Pu; sp: URLSearchParams; set: (p: Reco
         <ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1" })} />
       </div>
       <MobileSort cols={[["name", "Product"], ["total", "12-month use", "num"], ["onHand", "On hand", "num"], ["forecast30", "Next 30 days", "num"], ["days", "Cover", "num"], ["status", "Status"]]} sort={chosen} onSort={mobileSort} />
-      <UsageTable pu={pu} rows={rows} sort={sort} onSort={onSort} openKey={open} toggle={toggle} caption={partial + ". No prices are shown."} />
+      <UsageTable pu={pu} rigs={rigs} rows={rows} sort={sort} onSort={onSort} openKey={open} toggle={toggle} caption={partial + ". No prices are shown."} />
       {!rows.length && <p className="ib-foot">No products match.</p>}
       {litreRows.length > 0 && <section className="ix-litre"><h2>Litre products (not in the unit counts)</h2><p>Pack 1 L stays on its own lines. These litres are not added to the counts above.</p>
-        <UsageTable pu={pu} rows={litreRows} sort={sort} onSort={onSort} openKey={open} toggle={toggle} caption="Litres follow the same forecast as packs." /></section>}
+        <UsageTable pu={pu} rigs={rigs} rows={litreRows} sort={sort} onSort={onSort} openKey={open} toggle={toggle} caption="Litres follow the same forecast as packs." /></section>}
   </>;
 }
 
@@ -216,12 +243,14 @@ export function UsagePage() {
   const [sp, set] = useParam();
   const { data: loaded, error, retry } = useLoad(loadUsage);
   const cnt = useLoad(loadInventoryCount);
+  const onRigs = useLoad(loadOnRigs);
+  const rigs = { data: onRigs.data?.data || null, error: onRigs.error, loading: !onRigs.data && !onRigs.error };
   const ready = !!loaded && (!!cnt.data || !!cnt.error);
   const pu = useMemo(() => (loaded && ready ? withStock(loaded.data, cnt.data?.data || null) : null), [loaded, ready, cnt.data]);
   useRestoreScroll(!!pu);
   return <Frame>
     <MainTabs on="usage" />
-    {error ? <Failed error={error} retry={retry} /> : !pu ? <BrandLoader label="Loading product usage…" /> : <UsageList pu={pu} sp={sp} set={set} />}
+    {error ? <Failed error={error} retry={retry} /> : !pu ? <BrandLoader label="Loading product usage…" /> : <UsageList pu={pu} rigs={rigs} sp={sp} set={set} />}
   </Frame>;
 }
 
@@ -259,7 +288,7 @@ function RigsView({ ix }: { ix: Ix }) {
   const matches = (x: Well) => { if (!words.length) return true; const hay = normSearch(x.name + " " + x.rig + " " + x.operator); return words.every((wd) => hay.includes(wd)) || matchScore(q, [x.name, x.rig, x.operator]) != null; };
   const found = counted.filter((x) => !(chip === "active" && x.paused) && !(chip === "paused" && !x.paused) && matches(x));
   const filtered = sortRows(found, sort, { well: ["text", (x) => x.name], status: ["text", (x) => (x.paused ? "Paused" : "Active")], sentIn: ["num", (x) => x.sentIn], products: ["num", (x) => x.productCount], counted: ["num", (x) => x.counted] }, (a, b) => compareProductName(a.name, b.name));
-  const shown = all || needle || sort ? filtered : filtered.slice(0, 8);
+  const shown = all || needle || sort || open ? filtered : filtered.slice(0, 8);
   return <>
     <div className="ix-asof"><div>What is on the rigs now · <b>Active wells</b> · {w.groups} rig groups ({w.active} active, {w.paused} paused) · {w.finished} likely finished, included in the rig count · test and completed wells not shown</div></div>
     <div className="ix-stats">

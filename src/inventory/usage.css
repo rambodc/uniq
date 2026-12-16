@@ -104,3 +104,14 @@
 
 .pu-stats.pu-stats4{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:1100px){.pu-stats.pu-stats4{grid-template-columns:repeat(2,1fr)}}
 .pu-panel>.sp-panel{margin:4px 0 12px}
+/* Rigs using this product (Product Usage expanded row). Whole row is the link; opens the rig on the Rigs page in a new tab. */
+.pu-rigs{display:grid;gap:8px}
+.pu-rigs .pu-h small{font-weight:500;color:var(--portal-muted)}
+.pu-riglist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.pu-riglist a{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;min-height:48px;padding:8px 12px;border:1px solid var(--portal-line);border-radius:12px;background:var(--portal-panel-solid);color:var(--portal-text);text-decoration:none}
+.pu-riglist a:hover,.pu-riglist a:focus-visible{border-color:var(--portal-accent,#12caa7)}
+.pu-rign{min-width:0;font-weight:700;overflow-wrap:anywhere}
+.pu-rign small,.pu-riglist b small{display:block;font-weight:500;color:var(--portal-muted);font-size:12.5px}
+.pu-riglist b{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pu-riglist a>svg{color:var(--portal-muted)}
+@media(max-width:640px){.pu-riglist a{gap:8px;padding:8px 10px}}
