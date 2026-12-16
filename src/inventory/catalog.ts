@@ -45,7 +45,9 @@ export const productFor = (c: Catalog, name: string): Product | undefined => c.b
 export const imageKeyFor = (c: Catalog, name: string) => c.images.get(fullKey(name)) || productFor(c, name)?.id || looseName(name) || nameKey(name) || name;
 /** Address of a product page: the product id when we know it, else the cleaned name. */
 export const productKey = (c: Catalog, name: string) => productFor(c, name)?.id || "n-" + (nameKey(name) || fullKey(name));
-export const productHref = (c: Catalog, name: string) => "/inventory-bot/product/" + encodeURIComponent(productKey(c, name));
+/** Address of a product page from a list row. The row's own name and pack size travel along (?row=&pack=) so the product page
+ *  can preselect the pack tab he tapped (Dec 16, 2026: tapping a tote opened the drum tab). */
+export const productHref = (c: Catalog, name: string, pack?: string, src?: "xpress" | "mim") => "/inventory-bot/product/" + encodeURIComponent(productKey(c, name)) + "?row=" + encodeURIComponent(name) + (pack ? "&pack=" + encodeURIComponent(pack) : "") + (src ? "&src=" + src : "");
 /** The pallet picture for one stock row. */
 export const palletFor = (c: Catalog, name: string, unit: string): Pick => { const p = productFor(c, name); return pickPallet(imageKeyFor(c, name), name, (unit || "").trim() ? unit : p?.unit || ""); };
 

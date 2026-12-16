@@ -119,7 +119,7 @@ export function XpressInventoryPage() {
       <div className="ib-card ib-tablecard">
         <table className="ib-table ib-inv">
           <thead><tr><SortTh label="Product" k="name" sort={sort} onSort={onSort} /><SortTh label="Warehouses" k="wh" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Committed" k="committed" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Available" k="available" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Active wells" k="wells" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Total" k="total" kind="num" cls="n" sort={sort} onSort={onSort} /></tr></thead>
-          <tbody>{shown.map((p) => { const isOpen = open === p.name; const pick = palletFor(cat, p.name, p.unit); const href = productHref(cat, p.name); return <Fragment key={p.name}>
+          <tbody>{shown.map((p) => { const isOpen = open === p.name; const pick = palletFor(cat, p.name, p.unit); const href = productHref(cat, p.name, p.unit); return <Fragment key={p.name}>
             <tr className={"ib-prow" + (isOpen ? " is-open" : "")}>
               <td className="ib-pn"><div className="ib-pcell">
                 <button type="button" className="ib-exp" aria-expanded={isOpen} aria-label={(isOpen ? "Hide" : "Show") + " warehouses for " + p.name} onClick={() => toggleOpen(p.name, isOpen)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button>
@@ -131,7 +131,7 @@ export function XpressInventoryPage() {
             {isOpen && <tr className="ib-expand"><td colSpan={6}><WhList p={p} href={href} /></td></tr>}
           </Fragment>; })}</tbody>
         </table>
-        <div className="ib-cards">{shown.map((p) => { const isOpen = open === p.name; const pick = palletFor(cat, p.name, p.unit); const href = productHref(cat, p.name); return <article className={"ib-pcard" + (isOpen ? " is-open" : "")} key={p.name}>
+        <div className="ib-cards">{shown.map((p) => { const isOpen = open === p.name; const pick = palletFor(cat, p.name, p.unit); const href = productHref(cat, p.name, p.unit); return <article className={"ib-pcard" + (isOpen ? " is-open" : "")} key={p.name}>
           <div className="ib-pcard-h">
             <ProductLink href={href} className="ib-thumblink"><Thumb pick={pick} name={p.name} size="md" /></ProductLink>
             <div className="ib-ptext"><h3><ProductLink href={href} className="ib-plink">{p.name}</ProductLink></h3>{meta(p)}</div>
@@ -355,14 +355,14 @@ export function MimInventoryPage() {
       <div className="ib-card ib-tablecard">
         <table className="ib-table ib-inv">
           <thead><tr><SortTh label="Product" k="name" sort={sort} onSort={onSort} /><th className="n">Warehouse</th><SortTh label="Committed" k="committed" kind="num" cls="n" sort={sort} onSort={onSort} /><SortTh label="Available" k="available" kind="num" cls="n" sort={sort} onSort={onSort} /><th className="n">Active wells</th><SortTh label="Total" k="total" kind="num" cls="n" sort={sort} onSort={onSort} /></tr></thead>
-          <tbody>{shown.map((p, i) => { const pick = palletFor(cat, p.name, p.pack); const href = productHref(cat, p.name); return <tr className="ib-prow" key={p.name + i}>
+          <tbody>{shown.map((p, i) => { const pick = palletFor(cat, p.name, p.pack); const href = productHref(cat, p.name, p.pack, "mim"); return <tr className="ib-prow" key={p.name + i}>
             <td className="ib-pn"><div className="ib-pcell">
               <ProductLink href={href} className="ib-thumblink"><Thumb pick={pick} name={p.name} /></ProductLink>
               <div className="ib-ptext"><ProductLink href={href} className="ib-plink">{p.name}</ProductLink><span className="ib-meta"><span className="ib-pack">{packLabel(pick, p.pack)}</span></span></div>
             </div></td>
             <td className="n"><span className="ib-whchip">{shortWh(data.warehouse)}</span></td><td className="n">{qty(p.committed)}</td><td className={"n " + tone(p.available)}>{qty(p.available)}</td><td className="n dim">—</td><td className="n"><StockCell v={p.total} max={max} /></td></tr>; })}</tbody>
         </table>
-        <div className="ib-cards">{shown.map((p, i) => { const pick = palletFor(cat, p.name, p.pack); const href = productHref(cat, p.name); return <article className="ib-pcard" key={p.name + i}>
+        <div className="ib-cards">{shown.map((p, i) => { const pick = palletFor(cat, p.name, p.pack); const href = productHref(cat, p.name, p.pack, "mim"); return <article className="ib-pcard" key={p.name + i}>
           <div className="ib-pcard-h">
             <ProductLink href={href} className="ib-thumblink"><Thumb pick={pick} name={p.name} size="md" /></ProductLink>
             <div className="ib-ptext"><h3><ProductLink href={href} className="ib-plink">{p.name}</ProductLink></h3><span className="ib-meta"><span className="ib-pack">{packLabel(pick, p.pack)}</span><span className="ib-cities">{shortWh(data.warehouse)}</span></span></div>
