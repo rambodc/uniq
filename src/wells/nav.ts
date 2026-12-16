@@ -26,7 +26,7 @@ export function useTrail() {
 /** Only our own Wells URLs are accepted as an origin. */
 export function fromOf(search: string): string | null {
   const v = new URLSearchParams(search).get("from");
-  return v && /^\/wells(?:[/?]|$)/.test(v) && v.length < 1500 ? v : null;
+  return v && /^\/(?:wells|well-planner)(?:[/?]|$)/.test(v) && v.length < 1500 ? v : null;
 }
 const join = (to: string, from: string) => `${to}${to.includes("?") ? "&" : "?"}from=${encodeURIComponent(from)}`;
 

@@ -1,0 +1,94 @@
+/* Well Planner home: the Wells map layout (.wh classes from wells/home/wellsHome.css) plus what the planner adds. */
+.wph{--wp-coral:#f05a3c;--wp-amber:#f5a524;--wp-green:#0c9a78}
+.wph .wh-side{box-shadow:none}
+.wph .wh-right{border-left:0;box-shadow:none}
+.wph .wh-side{border-right:0}
+.wph-mapwrap .wpm-map{position:absolute;inset:0}
+.wph .wh-top{gap:8px}
+.wph-gear{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:1px solid var(--wh-line2);background:var(--wh-raised);color:var(--wh-soft)}
+.wph-gear:hover{color:var(--portal-text)}
+.wph .wh-search{margin-top:2px}
+
+/* filters: issued date + operator */
+.wph-filters{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);margin-top:10px}
+.wph-fbtn{display:flex;align-items:center;justify-content:space-between;gap:6px;height:42px;padding:0 12px 0 13px;border-radius:12px;border:1px solid var(--wh-line2);background:var(--portal-input);font-size:13px;font-weight:600;text-align:left;min-width:0}
+.wph-fbtn span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wph-fbtn svg{flex:none;color:var(--portal-muted);transition:transform .15s}
+.wph-fbtn.open svg{transform:rotate(180deg)}
+.wph-fbtn.on,.wph-fbtn.open{border-color:var(--portal-teal);color:var(--portal-teal)}
+.wph-dates{margin-top:8px;padding:12px;border-radius:14px;border:1px solid var(--wh-line2);background:var(--wh-raised)}
+.wph-dchips{display:flex;flex-wrap:wrap;gap:6px}
+.wph-dchips button{height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--wh-line2);background:var(--wh-raised);font-size:12.5px;font-weight:700;color:var(--wh-soft)}
+.wph-dchips button.on{background:var(--portal-teal);border-color:var(--portal-teal);color:var(--wh-ink)}
+.wph-dform{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.wph-dform label{display:grid;gap:4px;min-width:0}
+.wph-dform span{font-size:11px;font-weight:700;color:var(--portal-muted)}
+.wph-dform input{height:38px;min-width:0;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--wh-line2);background:var(--portal-input);font-size:13.5px;color:var(--portal-text)}
+.wph-dnote{margin:10px 0 0;font-size:11.5px;line-height:1.45;color:var(--portal-muted)}
+.wph-dacts{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
+.wph-dbtn{height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--wh-line2);background:var(--wh-raised);font-size:13px;font-weight:700}
+.wph-dbtn.pri{background:var(--portal-teal);border-color:var(--portal-teal);color:var(--wh-ink)}
+.wph-dbtn:disabled{opacity:.45;cursor:default}
+
+/* five status tabs: label over count */
+.wph .wph-tabs{grid-template-columns:repeat(5,minmax(0,1fr));margin-top:12px}
+.wph .wph-tabs button{flex-direction:column;gap:1px;height:46px;padding:0 2px;font-size:12.5px;min-width:0}
+.wph .wph-tabs button span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wph .wph-tabs button b{padding:0;background:none;font-size:12px}
+.wph .wph-tabs button.on b{background:none}
+.wph-sort{letter-spacing:0;text-transform:none;font-weight:600}
+
+/* list rows */
+.wph-row{grid-template-columns:12px minmax(0,1fr) auto 16px}
+.wph-row .wp-status{min-height:22px;padding:0 8px;font-size:11px}
+.wph-dot{width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 20%,transparent)}
+.wph-dot.s-new{border:2px solid var(--portal-muted);color:var(--portal-muted)}
+.wph-dot.s-spudded{background:#6f8dff;color:#6f8dff}
+.wph-dot.s-draft{background:#f5a524;color:#f5a524}
+.wph-dot.s-ready{background:#0c9a78;color:#0c9a78}
+.wph-wait{display:grid;place-items:center;height:100%}
+
+/* map controls: small dark glass chips (never white), top left; zoom top right */
+.wph-tl{position:absolute;z-index:4;left:14px;top:14px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 80px)}
+.wph-tr{position:absolute;z-index:4;right:14px;top:14px}
+button.wpm-chip.wpm-chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(6,22,30,.58);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#eaf4f7;font:inherit;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
+button.wpm-chip.wpm-chip:hover{background:rgba(6,22,30,.74)}
+.wpm-chip:not(.on) .wpm-k{opacity:.35}
+button.wpm-chip.wpm-chip:not(.on){color:rgba(234,244,247,.6)}
+.wpm-k{width:9px;height:9px;border-radius:50%;flex:none}
+.wpm-k.lic{background:#fff;box-shadow:0 0 0 1.5px #24313a}
+.wpm-k.uniq{background:#1ce7be}
+.wpm-k.aer{background:#c9d3d8}
+.wpm-zoom{display:grid;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.16);background:rgba(6,22,30,.58);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.wpm-zoom button{display:grid;place-items:center;width:32px;height:32px;border:0;background:none;color:#eaf4f7;cursor:pointer}
+.wpm-zoom button+button{border-top:1px solid rgba(255,255,255,.14)}
+.wpm-ib{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:rgba(6,22,30,.58);backdrop-filter:blur(8px);color:#eaf4f7;cursor:pointer;padding:0}
+.wpm-seg{display:inline-flex;align-items:center;gap:2px;height:32px;padding:2px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(6,22,30,.58);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.wpm-seg em{font-style:normal;font-size:11px;font-weight:700;color:rgba(234,244,247,.7);padding:0 6px 0 9px}
+.wpm-seg.wpm-seg button{height:26px;padding:0 10px;border-radius:999px;border:0;background:none;color:#eaf4f7;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.wpm-seg.wpm-seg button.on{background:var(--portal-teal,#1ce7be);color:#032018}
+.wpm-cl{display:grid;place-items:center;width:var(--s,30px);height:var(--s,30px);border-radius:50%;padding:0;border:2px solid #1ce7be;background:rgba(28,231,190,.28);color:#fff;font:800 11.5px/1 system-ui,sans-serif;text-shadow:0 1px 2px rgba(0,0,0,.6);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.wpm-cl:hover{background:rgba(28,231,190,.45)}
+.wpm-ringlbl{transform:translateX(-50%);padding:2px 7px;border-radius:999px;background:rgba(6,22,30,.72);color:#fff;font:700 11px/1.4 system-ui,sans-serif;pointer-events:none}
+.wpm-map .maplibregl-ctrl-attrib{font-size:10px}
+
+/* phone: full-screen map and a bottom sheet; the list (sheet up) and the search are full pages with no map showing */
+.wph-sheet{display:none}
+@media (max-width:760px){
+  .wph.wh{display:block;position:fixed;inset:0}
+  .wph .wph-mapwrap{position:absolute;inset:0}
+  .wph-mopts{position:absolute;z-index:9;right:10px;top:calc(62px + env(safe-area-inset-top));display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+  .wph .wh-opt.on{border-color:var(--portal-teal);color:var(--portal-teal)}
+  .wph-sheet{display:flex;flex-direction:column;position:absolute;left:0;right:0;bottom:0;z-index:10;max-height:100%;background:var(--wh-panel);border-radius:22px 22px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.26);padding:0 12px calc(12px + env(safe-area-inset-bottom))}
+  .wph-sheet.is-full{top:0;z-index:12;border-radius:0;box-shadow:none;padding-top:env(safe-area-inset-top)}
+  .wph-sheet-top{flex:none;display:flex;align-items:center;gap:10px;padding:10px 0 0}
+  .wph-sheet-top b{flex:1;font-size:16px;font-weight:750}
+  .wph-grab{flex:none;display:grid;place-items:center;height:22px;margin:0 -12px;cursor:grab;touch-action:none}
+  .wph-grab i{display:block;width:40px;height:5px;border-radius:99px;background:var(--wh-line2)}
+  .wph-sheet.is-full .wph-grab{height:16px}
+  .wph-sheet-head{flex:none}
+  .wph-sheet-head .wph-tabs{margin:0 0 10px}
+  .wph-sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin:0 -12px;padding:0 12px 10px}
+  .wph-sheet-body .wph-filters{margin-top:10px}
+  .wph-ps{z-index:20}
+}

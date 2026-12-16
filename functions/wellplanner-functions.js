@@ -83,10 +83,11 @@ export const uniqWells = () => cached("wells", 10 * 60_000, async () => {
   }
   return out;
 });
-const LICENCE_SQL = "SELECT s.licence_number AS licence, ANY_VALUE(s.well_name) AS name, ANY_VALUE(s.licensee) AS operator, ANY_VALUE(s.lic_date) AS issued, ANY_VALUE(s.field) AS field, ANY_VALUE(s.terminating_zone) AS zone, ANY_VALUE(s.drilling_operation) AS drilling, ANY_VALUE(s.well_type) AS well_type, ANY_VALUE(s.substance) AS substance, ANY_VALUE(s.purpose) AS purpose, ANY_VALUE(s.projected_depth_m) AS md, ANY_VALUE(s.uwi_raw) AS uwi, ANY_VALUE(s.mineral_rights) AS mineral_rights, ANY_VALUE(s.aer_class) AS aer_class, ANY_VALUE(s.ns_dir) AS ns_dir, ANY_VALUE(s.ns_offset_m) AS ns_m, ANY_VALUE(s.ew_dir) AS ew_dir, ANY_VALUE(s.ew_offset_m) AS ew_m, ANY_VALUE(s.field_centre) AS field_centre, ANY_VALUE(l.latitude) AS lat, ANY_VALUE(l.longitude) AS lon FROM aer.aer_st1_licences s LEFT JOIN aer.aer_licence_list l ON l.licence_number = s.licence_number";
-const cleanLicence = (r) => ({
+export const LICENCE_SQL = "SELECT s.licence_number AS licence, ANY_VALUE(s.well_name) AS name, ANY_VALUE(s.licensee) AS operator, ANY_VALUE(s.lic_date) AS issued, ANY_VALUE(s.field) AS field, ANY_VALUE(s.terminating_zone) AS zone, ANY_VALUE(s.drilling_operation) AS drilling, ANY_VALUE(s.well_type) AS well_type, ANY_VALUE(s.substance) AS substance, ANY_VALUE(s.purpose) AS purpose, ANY_VALUE(s.projected_depth_m) AS md, ANY_VALUE(s.uwi_raw) AS uwi, ANY_VALUE(s.mineral_rights) AS mineral_rights, ANY_VALUE(s.aer_class) AS aer_class, ANY_VALUE(s.ns_dir) AS ns_dir, ANY_VALUE(s.ns_offset_m) AS ns_m, ANY_VALUE(s.ew_dir) AS ew_dir, ANY_VALUE(s.ew_offset_m) AS ew_m, ANY_VALUE(s.field_centre) AS field_centre, ANY_VALUE(s.ground_elevation_m) AS elev, ANY_VALUE(s.surface_location) AS surface, ANY_VALUE(l.latitude) AS lat, ANY_VALUE(l.longitude) AS lon FROM aer.aer_st1_licences s LEFT JOIN aer.aer_licence_list l ON l.licence_number = s.licence_number";
+export const cleanLicence = (r) => ({
   licence: r.licence, name: titleCase(r.name), operator: titleCase(r.operator), issued: r.issued, field: titleCase(r.field), zone: titleCase(r.zone),
   horizontal: /HORIZ/i.test(r.drilling || ""), wellType: titleCase([r.drilling && /HORIZ/i.test(r.drilling) ? "Horizontal" : "", r.well_type].filter(Boolean).join(" ")),
+  drilling: titleCase(r.drilling), type: titleCase(r.well_type), elevation: r.elev ?? null, surface: r.surface || "",
   substance: titleCase(r.substance), purpose: titleCase(r.purpose), md: r.md, uwi: r.uwi, mineralRights: titleCase(r.mineral_rights), aerClass: r.aer_class, fieldCentre: titleCase(r.field_centre),
   surfaceOffsets: r.ns_m != null ? r.ns_dir + " " + r.ns_m + " m, " + r.ew_dir + " " + r.ew_m + " m" : "", lsd: (String(r.uwi || "").match(/\/(\d{2}-\d{2}-\d{3}-\d{2}W\d)\//) || [])[1] || "",
   ...(typeof r.lat === "number" && typeof r.lon === "number" ? { lat: r.lat, lon: r.lon, approx: false } : { ...(dlsApprox(r.uwi) || { lat: null, lon: null }), approx: true }),
@@ -130,145 +131,8 @@ export async function nearbyWells(lat, lon) {
 export async function settings() {
   const snap = await main().get();
   const d = snap.exists ? snap.data() : {};
-  return { licenceDays: [30, 45, 60, 90].includes(d.licenceDays) ? d.licenceDays : DEFAULT_SETTINGS.licenceDays };
+  return { licenceDays: [45, 50, 60, 90, 100].includes(d.licenceDays) ? d.licenceDays : DEFAULT_SETTINGS.licenceDays };
 }
-
-/** About 100 AER wells spudded in the last 120 days (surface locations), for the home map. */
-/** About 100 AER wells spudded in the last 120 days (surface locations), with a short summary for the map panel. */
-const recentSpuds = () => cached("spuds120v2", 30 * 60_000, async () => {
-  try {
-    const rows = await bq("SELECT s.licence_number AS licence, ANY_VALUE(sp.well_name) AS name, ANY_VALUE(s.licensee) AS operator, ANY_VALUE(sp.activity_date) AS spud, ANY_VALUE(g.final_total_depth) AS td, ANY_VALUE(l.terminating_zone) AS zone, ANY_VALUE(s.sh_actual_latitude) AS lat, ANY_VALUE(s.sh_actual_longitude) AS lon FROM aer.aer_st49_spuds sp JOIN aer.aer_st37_surface_hole s USING (licence_number) LEFT JOIN aer.aer_st37_well_geometry g USING (licence_number) LEFT JOIN aer.aer_st1_licences l USING (licence_number) WHERE s.sh_actual_latitude IS NOT NULL AND sp.activity_date >= DATE_SUB(CURRENT_DATE('America/Edmonton'), INTERVAL 120 DAY) GROUP BY s.licence_number ORDER BY spud DESC LIMIT 100", {});
-    return rows.map((r) => ({ licence: r.licence, name: titleCase(r.name), operator: titleCase(r.operator), spud: r.spud, td: r.td ? Math.round(r.td) : null, formation: titleCase(r.zone), lat: Math.round(r.lat * 1e4) / 1e4, lon: Math.round(r.lon * 1e4) / 1e4 }));
-  } catch (e) { console.warn("wellplanner spuds", String(e?.message || e).slice(0, 200)); return []; }
-});
-
-export const wpHome = onCall({ ...callable, timeoutSeconds: 120, memory: "512MiB" }, async (request) => {
-  await requireMiniApp(request, APP);
-  const s = await settings();
-  const [licences, wells, progSnap, spuds] = await Promise.all([recentLicences(s.licenceDays), uniqWells(), programs().select("status", "updatedAt").get(), recentSpuds()]);
-  const status = {};
-  for (const d of progSnap.docs) status[d.id] = { status: d.get("status") || "draft", updatedAt: d.get("updatedAt") || null };
-  // Programs for licences older than the window still show on the list.
-  const missing = Object.keys(status).filter((id) => !licences.some((l) => l.licence === id)).slice(0, 50);
-  const extra = [];
-  for (const id of missing) { try { const f = await licenceFacts(id); if (f) extra.push(f); } catch { /* skip */ } }
-  const rows = [...licences, ...extra].map((l) => ({ licence: l.licence, name: l.name, operator: l.operator, issued: l.issued, lat: l.lat, lon: l.lon, horizontal: l.horizontal, zone: l.zone, field: l.field, approx: l.approx === true }));
-  return { days: s.licenceDays, licences: rows, status, spuds, wells: wells.map((w) => [w.id, w.name, Math.round(w.lat * 1e5) / 1e5, Math.round(w.lon * 1e5) / 1e5]) };
-});
-
-/** Read-only summary of one UniqEnergy well for the Well Planner map panel (wellsApp, read only; nothing is written).
- *  Products come from the well's own doc; prices only when this person has Show pricing on. */
-const wellDoc = async (id) => {
-  const root = db.collection("wellsApp").doc("main").collection("wells");
-  const snap = await root.doc(id).get();
-  if (!snap.exists) return null;
-  const d = snap.data() || {};
-  const parts = Array.isArray(d.xParts) ? await Promise.all(d.xParts.map((pid) => root.doc(String(pid)).get())) : [];
-  return { d, parts: parts.map((p) => p.data() || {}) };
-};
-const joinedX = (d, parts, key) => {
-  const all = {};
-  for (const src of [d, ...parts]) for (const [k, v] of Object.entries(src?.x || {})) all[k] = v;
-  if (all[key] != null) return all[key];
-  const pieces = Object.keys(all).filter((k) => k.startsWith(key + "~")).sort((a, b) => Number(a.split("~")[1]) - Number(b.split("~")[1]));
-  return pieces.length ? pieces.map((k) => all[k]).join("") : null;
-};
-const wellStatus = (v) => { const s = String(v || "").trim(); return s ? titleCase(s.replace(/[-_]+/g, " ")) : ""; };
-/** Recent mud reports of a well (newest first), from its own doc. */
-const wellReports = (doc, day) => {
-  try {
-    if (!doc) return [];
-    const raw = joinedX(doc.d, doc.parts, "reports");
-    if (!raw) return [];
-    const rep = JSON.parse(raw);
-    return (rep.r || []).map(([rid, r]) => ({ id: String(rid), n: Number(r.reportNumber) || null, date: day(r.reportDay) || day(r.date) || day(r.created_readable), section: titleCase(r.holeSectionType || ""), mud: titleCase(String(r.propertyType || "").replace(/([a-z])([A-Z])/g, "$1 $2")) }))
-      .sort((a, b) => (b.n || 0) - (a.n || 0) || String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 8);
-  } catch { return []; }
-};
-/** Document PDFs of a well, newest first. Money documents only when Show pricing is on. */
-const wellDocuments = (doc, showPricing) => {
-  try {
-    if (!doc) return [];
-    const raw = joinedX(doc.d, doc.parts, "g.documents");
-    if (!raw) return [];
-    const out = [];
-    for (const [, page] of JSON.parse(raw)) for (const e of page?.entries || []) {
-      if (!e?.pdfUrl || (e.money && !showPricing)) continue;
-      const date = e.year && e.month && e.day ? e.year + "-" + String(e.month).padStart(2, "0") + "-" + String(e.day).padStart(2, "0") : null;
-      out.push({ name: titleCase(String(e.name || "Document").replace(/_/g, " ")), kind: e.source === "tickets" ? "Ticket" : "PDF", date, url: String(e.pdfUrl) });
-    }
-    return out.sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 8);
-  } catch { return []; }
-};
-export const wpWell = onCall({ ...callable, timeoutSeconds: 60, memory: "512MiB" }, async (request) => {
-  const access = await requireMiniApp(request, APP);
-  const id = String(request.data?.id ?? "").trim();
-  if (!id || id.length > 200 || id.includes("/")) throw new HttpsError("invalid-argument", "Choose a well.");
-  const row = (await uniqWells()).find((w) => w.id === id) || null;
-  const doc = await wellDoc(id).catch(() => null);
-  if (!row && !doc) throw new HttpsError("not-found", "That well was not found.");
-  const d = doc?.d || {}, derived = d.derived || {};
-  const showPricing = access.showPricing === true;
-  let products = [];
-  try {
-    const raw = doc ? joinedX(d, doc.parts, "g.products") : null;
-    if (raw) products = JSON.parse(raw).map(([, p]) => p).filter((p) => p && Number(p.totalUsed) > 0).sort((a, b) => Number(b.totalUsed) - Number(a.totalUsed))
-      .map((p) => ({ name: String(p.name || ""), unit: String(p.unit || ""), used: Math.round(Number(p.totalUsed) * 10) / 10, ...(showPricing && Number(p.price) > 0 ? { price: Math.round(Number(p.price) * 100) / 100 } : {}) }));
-  } catch { products = []; }
-  if (!products.length) {
-    try { products = (await bq("SELECT TRIM(name) AS name, TRIM(unit) AS unit, total_used AS used FROM wells.products WHERE well_id = @id AND total_used > 0 ORDER BY total_used DESC", { id })).map((p) => ({ name: p.name, unit: p.unit, used: Math.round(p.used * 10) / 10 })); } catch { /* none */ }
-  }
-  const day = (v) => { const s = v == null ? "" : typeof v === "object" && typeof v.toDate === "function" ? v.toDate().toISOString() : String(v); const m = s.match(/\d{4}-\d{2}-\d{2}/); return m ? m[0] : null; };
-  return {
-    id, name: row?.name || String(d.name || ""), operator: row?.operator || String(d.operator_name || ""), licence: String(row?.licence || d.license || ""),
-    spud: day(derived.spudDay) || day(row?.spud) || day(d.spud_date), released: day(derived.releasedDay) || day(row?.released) || day(d.released_date),
-    td: Number(d.totalDepth) || row?.td || null, formation: row?.formation || String(d.formation || ""), field: row?.field || String(d.fieldName || ""),
-    reports: Number(derived.reportCount) || row?.reports || 0, lastReport: day(derived.lastReportDate) || day(row?.last),
-    contractor: String(d.contractor_name || row?.contractor || ""), rig: d.rig_name != null ? String(d.rig_name) : "",
-    status: wellStatus(d.status), location: String(d.location || d.address || ""), province: String(d.province || ""),
-    reportList: wellReports(doc, day), documents: wellDocuments(doc, showPricing),
-    products: products.slice(0, 40), showPricing,
-  };
-});
-
-/**
- * One page of the home list (10 at a time). Same sources as wpHome: the last N days of aer.aer_st1_licences plus licences that have a
- * program. With bounds, New licences outside the map area are left out; Draft and Ready programs are always listed. A search (q) is a
- * parameterized CONTAINS on the licence number, well name, field, UWI and LSD, and ignores the map area.
- */
-const PAGE = 10;
-export const wpList = onCall({ ...callable, timeoutSeconds: 120, memory: "512MiB" }, async (request) => {
-  await requireMiniApp(request, APP);
-  const s = await settings();
-  const d = request.data || {};
-  const q = String(d.q ?? "").trim().toLowerCase().slice(0, 80);
-  const tab = ["all", "new", "draft", "ready"].includes(d.tab) ? d.tab : "all";
-  const offset = Math.max(0, Math.min(5000, Math.floor(Number(d.offset) || 0)));
-  const limit = Math.max(PAGE, Math.min(500, Math.floor(Number(d.limit) || PAGE)));
-  const b = Array.isArray(d.bounds) && d.bounds.length === 4 && d.bounds.every((v) => Number.isFinite(Number(v))) ? d.bounds.map(Number) : null;
-  const [licences, progSnap] = await Promise.all([recentLicences(s.licenceDays), programs().select("status", "updatedAt").get()]);
-  const status = {};
-  for (const p of progSnap.docs) status[p.id] = { status: p.get("status") || "draft", updatedAt: p.get("updatedAt") || null };
-  const missing = Object.keys(status).filter((id) => !licences.some((l) => l.licence === id)).slice(0, 50);
-  const extra = [];
-  for (const id of missing) { try { const f = await licenceFacts(id); if (f) extra.push(f); } catch { /* skip */ } }
-  let all = [...licences, ...extra];
-  if (q) {
-    // Text filter in BigQuery, parameterized (no string concatenation).
-    const hits = new Set((await bq("SELECT DISTINCT s.licence_number AS licence FROM aer.aer_st1_licences s WHERE s.licence_number IN UNNEST(@ids) AND (STRPOS(LOWER(s.licence_number), @q) > 0 OR STRPOS(LOWER(IFNULL(s.well_name, '')), @q) > 0 OR STRPOS(LOWER(IFNULL(s.field, '')), @q) > 0 OR STRPOS(LOWER(IFNULL(s.uwi_raw, '')), @q) > 0 OR STRPOS(LOWER(IFNULL(s.licensee, '')), @q) > 0)", { ids: all.map((l) => l.licence), q })).map((r) => r.licence));
-    all = all.filter((l) => hits.has(l.licence) || [l.licence, l.name, l.field, l.uwi, l.lsd, l.operator].some((v) => String(v || "").toLowerCase().includes(q)));
-  }
-  const st = (l) => status[l.licence]?.status || "new";
-  const inArea = (l) => !b || (l.lat != null && l.lon != null && l.lon >= b[0] && l.lon <= b[2] && l.lat >= b[1] && l.lat <= b[3]);
-  const scoped = all.filter((l) => q || st(l) !== "new" || inArea(l));
-  const counts = { all: scoped.length, new: 0, draft: 0, ready: 0 };
-  for (const l of scoped) counts[st(l)]++;
-  const rows = scoped.filter((l) => tab === "all" || st(l) === tab).sort((a, c) => String(c.issued || "").localeCompare(String(a.issued || "")) || String(c.licence).localeCompare(String(a.licence)));
-  const page = rows.slice(offset, offset + limit).map((l) => ({ licence: l.licence, name: l.name, operator: l.operator, issued: l.issued, lat: l.lat, lon: l.lon, horizontal: l.horizontal, zone: l.zone, field: l.field, approx: l.approx === true }));
-  const out = { rows: page, total: rows.length, counts, next: offset + limit < rows.length ? offset + limit : null };
-  if (q) out.matches = all.filter((l) => l.lat != null && l.lon != null).slice(0, 500).map((l) => l.licence);
-  return out;
-});
 
 export const wpLicence = onCall({ ...callable, timeoutSeconds: 120, memory: "512MiB" }, async (request) => {
   await requireMiniApp(request, APP);
@@ -390,7 +254,7 @@ export const wpSettings = onCall(callable, async (request) => {
 export const wpSaveSettings = onCall(callable, async (request) => {
   const access = await requireMiniApp(request, APP);
   const days = Number(request.data?.licenceDays);
-  if (![30, 45, 60, 90].includes(days)) throw new HttpsError("invalid-argument", "Pick 30, 45, 60 or 90 days.");
+  if (![45, 50, 60, 90, 100].includes(days)) throw new HttpsError("invalid-argument", "Pick 45, 50, 60, 90 or 100 days.");
   await main().set({ licenceDays: days, updatedAt: nowIso(), updatedBy: who(access) }, { merge: true });
   return { settings: await settings() };
 });
