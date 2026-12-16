@@ -42,7 +42,7 @@ export default function Well3DPage({ panel }: { panel?: { id: string; onBack: ()
   const meta = [row?.lsd || String(well?.location || ""), row?.licence || well?.license ? `Licence ${row?.licence || well?.license}` : "", String(well?.operator_name || row?.operator || "")].filter(Boolean).join(" · ");
   const frame = (children: React.ReactNode) => panel
     ? <div className="wo-3dpanel"><button type="button" className="wo-3dback" onClick={panel.onBack}><ArrowLeft size={16} aria-hidden="true" /> Back to {name}</button>{children}</div>
-    : <WellsPage title={name} eyebrow="Wells · Well · 3D view" backTo={back}>{children}</WellsPage>;
+    : <WellsPage title={name} eyebrow="Uniq Wells · Well · 3D view" backTo={back}>{children}</WellsPage>;
   if (well === null) return frame(<p className="portal-empty">This well&apos;s details are not loaded yet. Open its Well Info first.</p>);
   const dens = model?.reports.map((r) => r.density).filter((d): d is number => d != null) || [];
   const lo = dens.length ? Math.min(...dens) : 0, hi = dens.length ? Math.max(...dens) : 0;

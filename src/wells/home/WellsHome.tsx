@@ -721,6 +721,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const mapBox = <section className={`wh-mapwrap${optsOpen ? " opts" : ""}`} aria-label="Wells map">
     <div className="wh-map" ref={box} />
     <Link className="wh-fback" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={20} aria-hidden="true" /></Link>
+    <h1 className="wh-mtitle">Uniq Wells</h1>
     <button type="button" className={`wh-opt${optsOpen ? " on" : ""}`} aria-label={optsOpen ? "Hide map options" : "Map options"} aria-expanded={optsOpen} onClick={() => setOptsOpen(!optsOpen)}>{optsOpen ? <X size={20} aria-hidden="true" /> : <Layers size={20} aria-hidden="true" />}</button>
     {failed && <p className="wh-fail">The map could not start in this browser.</p>}
     {error && !rows && <div className="wh-maperr">{loadNote}</div>}
@@ -747,6 +748,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
         <Link className="wh-brand" to="/dashboard" aria-label="UniqEnergy home"><img src="/brand/uniqenergy-mark-64.png" alt="" width={22} height={22} /><span>UniqEnergy</span></Link>
         <ThemeToggle />
       </div>
+      <h1 className="wh-ptitle">Uniq Wells</h1>
       <div className="wh-scroll">
         {error && !rows && loadNote}
         {searchBox("wh-q", "Search name, UWI, operator or rig…")}

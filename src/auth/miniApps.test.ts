@@ -17,7 +17,7 @@ describe("mini-app registry", () => {
   it("has an icon and one route for each app", () => {
     for (const app of MINI_APPS) expect(ICONS[app.icon]).toBeTruthy();
     expect(MINI_APPS.map((app) => app.id)).toEqual(["profile", "contact", "inventoryBot", "wells", "aer", "wellPlanner", "uniqGroupLogo", "viewer3d", "users", "builder"]);
-    expect(MINI_APPS.map((app) => app.name)).toEqual(["Profile", "Contact Form", "Inventory", "Wells", "AER", "Well Planner", "UniqGroup Logo", "3D", "User Access", "Builder"]);
+    expect(MINI_APPS.map((app) => app.name)).toEqual(["Profile", "Contact Form", "Inventory", "Uniq Wells", "AER", "Well Planner", "UniqGroup Logo", "3D", "User Access", "Builder"]);
   });
   it("guards every route and marks it noindex", () => {
     const app = read("src/App.tsx");

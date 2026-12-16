@@ -197,6 +197,7 @@ export default function PlannerHome() {
     </>}
     {phone && <>
       <Link className="wh-fback" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={20} aria-hidden="true" /></Link>
+      <h1 className="wh-mtitle">Well Planner</h1>
       <button type="button" className={"wh-opt" + (optsOpen ? " on" : "")} aria-label="Map layers" aria-expanded={optsOpen} onClick={() => setOptsOpen(!optsOpen)}><LayersIcon size={19} /></button>
       {optsOpen && <div className="wph-mopts"><LayerChips layers={layers} onChange={setLayers} /><button type="button" className="wpm-chip" onClick={resetView}><RotateCcw size={13} aria-hidden="true" />Reset view</button></div>}
     </>}
@@ -247,6 +248,7 @@ export default function PlannerHome() {
         <Link className="wph-gear" to={BASE + "/settings"} aria-label="Well Planner settings" title="Settings"><SettingsIcon size={17} /></Link>
         <ThemeToggle />
       </div>
+      <h1 className="wh-ptitle">Well Planner</h1>
       <div className="wh-scroll" ref={listRef} onScroll={onListScroll}>
         {searchBox("wph-q")}
         {filters}
