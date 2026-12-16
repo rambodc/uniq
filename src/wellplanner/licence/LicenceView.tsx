@@ -58,10 +58,23 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
   }, [licence]);
   useEffect(() => () => cbAround.current?.(null), []);
 
-  // Report from the panel opens the full page with ?print=1: print once the page and its map have loaded.
+  // Report from the panel opens the full page with ?print=1: print once the page and its map have loaded, then drop
+  // ?print=1 from the URL (same history entry) so Back, refresh or reopening the page never opens the print dialog again.
+  const printed = useRef(false);
   useEffect(() => {
-    if (!printAsked || !data || !around) return;
-    const t = setTimeout(() => window.print(), 2500);
+    if (!printAsked || printed.current || !data || !around) return;
+    const strip = () => {
+      const u = new URL(window.location.href);
+      if (!u.searchParams.has("print")) return;
+      u.searchParams.delete("print");
+      window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
+    };
+    const t = setTimeout(() => {
+      printed.current = true;
+      window.addEventListener("afterprint", strip, { once: true });
+      window.print();
+      strip();
+    }, 2500);
     return () => clearTimeout(t);
   }, [printAsked, data, around]);
   const l = data?.licence;
