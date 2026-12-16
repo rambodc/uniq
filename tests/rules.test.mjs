@@ -170,65 +170,6 @@ test("Wells users read the list, detail, AER summaries and requests, never the o
   await assertFails(setDoc(doc(ann, "wellsApp/main/geo/000"), { wells: [] }));
 });
 
-test("AER users read only their own chats; _system and every write stay closed", async () => {
-  const record = { email: "ann@uniqenergy.com", firstName: "Ann", lastName: "Nguyen", type: "staff", miniApps: ["aer"], disabled: false };
-  const bucketName = "uniqenergy-de71c.firebasestorage.app";
-  await environment.withSecurityRulesDisabled(async (context) => {
-    const db = context.firestore();
-    await setDoc(doc(db, "users/ann"), record);
-    await setDoc(doc(db, "users/bob"), { ...record, email: "bob@uniqenergy.com" });
-    await setDoc(doc(db, "users/nope"), { ...record, email: "nope@uniqenergy.com", miniApps: ["wells"] });
-    await setDoc(doc(db, "users/off"), { ...record, email: "off@uniqenergy.com", disabled: true });
-    await setDoc(doc(db, "users/boss"), { ...record, email: "boss@uniqenergy.com", type: "super_admin", miniApps: [] });
-    await setDoc(doc(db, "aer/ann"), { unreadCount: 1 });
-    await setDoc(doc(db, "aer/ann/chats/c1"), { title: "Q" });
-    await setDoc(doc(db, "aer/ann/chats/c1/messages/m1"), { role: "user", text: "hi" });
-    await setDoc(doc(db, "aer/off/chats/c1"), { title: "Q" });
-    await setDoc(doc(db, "aer/_system/jobs/j1"), { uid: "ann", nonce: "secret" });
-    await setDoc(doc(db, "aer/_system/config/settings"), { enabled: true });
-    await uploadBytes(ref(context.storage(`gs://${bucketName}`), "aer/ann/c1/m2/table.csv"), new Uint8Array([1, 2]));
-  });
-  const ctx = (uid) => environment.authenticatedContext(uid, { email: `${uid}@uniqenergy.com`, email_verified: true });
-  const ann = ctx("ann").firestore();
-  for (const path of ["aer/ann", "aer/ann/chats/c1", "aer/ann/chats/c1/messages/m1"]) {
-    await assertSucceeds(getDoc(doc(ann, path)));
-    await assertFails(getDoc(doc(ctx("bob").firestore(), path)));
-    await assertFails(getDoc(doc(ctx("nope").firestore(), path)));
-    await assertFails(getDoc(doc(ctx("boss").firestore(), path)));
-    await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), path)));
-  }
-  await assertFails(getDoc(doc(ctx("off").firestore(), "aer/off/chats/c1")));
-  await assertFails(getDoc(doc(ann, "aer/_system/jobs/j1")));
-  await assertFails(getDoc(doc(ann, "aer/_system/config/settings")));
-  await assertFails(getDoc(doc(ctx("boss").firestore(), "aer/_system/jobs/j1")));
-  await assertFails(setDoc(doc(ann, "aer/ann/chats/c2"), { title: "x" }));
-  await assertFails(setDoc(doc(ann, "aer/ann/chats/c1/messages/m9"), { role: "user", text: "x" }));
-  await assertFails(setDoc(doc(ann, "aer/_system/jobs/j2"), { uid: "ann" }));
-  await assertSucceeds(getBytes(ref(ctx("ann").storage(`gs://${bucketName}`), "aer/ann/c1/m2/table.csv")));
-  await assertFails(getBytes(ref(ctx("bob").storage(`gs://${bucketName}`), "aer/ann/c1/m2/table.csv")));
-  await assertFails(getBytes(ref(ctx("nope").storage(`gs://${bucketName}`), "aer/nope/c1/m2/table.csv")));
-  await assertFails(uploadBytes(ref(ctx("ann").storage(`gs://${bucketName}`), "aer/ann/c1/m3/x.csv"), new Uint8Array([1])));
-});
-
-test("AER Insights summaries: AER users read them, customers also needs Wells, nobody writes", async () => {
-  const record = { email: "ins@uniqenergy.com", firstName: "In", lastName: "Sights", type: "staff", miniApps: ["aer"], disabled: false };
-  await environment.withSecurityRulesDisabled(async (context) => {
-    const db = context.firestore();
-    await setDoc(doc(db, "users/ins"), record);
-    await setDoc(doc(db, "users/both"), { ...record, email: "both@uniqenergy.com", miniApps: ["aer", "wells"] });
-    await setDoc(doc(db, "users/wellsonly"), { ...record, email: "wellsonly@uniqenergy.com", miniApps: ["wells"] });
-    await setDoc(doc(db, "aer/_insights/summaries/core"), { json: "{}" });
-    await setDoc(doc(db, "aer/_insights/summaries/customers"), { json: "{}" });
-  });
-  const ctx = (uid) => environment.authenticatedContext(uid, { email: `${uid}@uniqenergy.com`, email_verified: true }).firestore();
-  await assertSucceeds(getDoc(doc(ctx("ins"), "aer/_insights/summaries/core")));
-  await assertFails(getDoc(doc(ctx("ins"), "aer/_insights/summaries/customers")));
-  await assertSucceeds(getDoc(doc(ctx("both"), "aer/_insights/summaries/customers")));
-  await assertFails(getDoc(doc(ctx("wellsonly"), "aer/_insights/summaries/core")));
-  await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), "aer/_insights/summaries/core")));
-  await assertFails(setDoc(doc(ctx("both"), "aer/_insights/summaries/core"), { json: "x" }));
-});
-
 test("Wells Recently viewed: each Wells user reads and writes only their own list of up to 10", async () => {
   const record = { email: "ann@uniqenergy.com", firstName: "Ann", lastName: "Nguyen", type: "staff", miniApps: ["wells"], disabled: false };
   await environment.withSecurityRulesDisabled(async (context) => {

@@ -1,6 +1,9 @@
-// Client for aerRender (render/ codebase): sends Grok's HTML and gets back the PDF / images and the rendered text.
+// Client for aerRender (render/ codebase): sends an HTML document and gets back the PDF / images and the rendered text.
 // target() -> the renderer URL; token(url) -> an ID token for it (the answer job's own service account).
-import { AnswerError } from "./aer-answer.js";
+/** A render problem the caller can show or retry (code "rejected"). */
+export class AnswerError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
 
 /** Sends one HTML document to aerRender. Returns { pdf, png, jpg (Buffers), text, pages, blocked }. Render problems become AnswerError("rejected") so Grok can fix them. */
 export async function renderDocument(request, { fetchImpl = globalThis.fetch, target, token }) {

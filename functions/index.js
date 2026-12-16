@@ -105,10 +105,8 @@ export const getAccess = onCall(callable, async (request) => {
 export * from "./profile-functions.js";
 export * from "./users-functions.js";
 export * from "./inventory-v2.js";
-export * from "./voice-functions.js";
 export * from "./builder-functions.js";
 export * from "./wells-functions.js";
-export * from "./aer-functions.js";
 export * from "./wellplanner-functions.js";
 export * from "./wellplanner-program.js";
 export * from "./wellplanner-ready.js";

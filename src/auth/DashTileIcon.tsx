@@ -6,7 +6,6 @@ const C: Record<string, { top: string; mid: string; bot: string }> = {
   contact: { top: "#7cc4ff", mid: "#2f9bf6", bot: "#1358c9" },
   inventoryBot: { top: "#ffd76a", mid: "#f0ae16", bot: "#b87404" },
   wells: { top: "#5fe3d3", mid: "#18b9a9", bot: "#0a6f68" },
-  aer: { top: "#cfa0ff", mid: "#a45cf2", bot: "#6423bd" },
   wellPlanner: { top: "#ff9a80", mid: "#f05a3c", bot: "#b62c17" },
   uniqGroupLogo: { top: "#74e894", mid: "#29c956", bot: "#118a36" },
   viewer3d: { top: "#ffab7d", mid: "#f2622e", bot: "#b53a12" },
@@ -64,15 +63,6 @@ function Glyph({ id, p, u }: { id: string; p: Pal; u: (s: string) => string }) {
         <rect x="17" y="44" width="46" height="4.2" rx="1.6" fill={p.soft} />
         <path d="M40 48.5v5c0 6.5 3.5 8.5 10 8.5H64" fill="none" stroke="#8dfff0" strokeWidth="3.8" strokeLinecap="round" />
         <circle cx="64.5" cy="62" r="3.6" fill="#ffcf5a" stroke={M} strokeWidth="1.6" />
-      </g>;
-    case "aer": // database of well records with a location pin
-      return <g>
-        <path d="M13 25v32c0 4 8.5 7.2 19 7.2S51 61 51 57V25" fill={M} />
-        <path d="M13 36c0 4 8.5 7.2 19 7.2S51 40 51 36M13 47c0 4 8.5 7.2 19 7.2S51 51 51 47" stroke={p.shade} strokeWidth="1.8" fill="none" />
-        <ellipse cx="32" cy="25" rx="19" ry="7" fill={p.soft} />
-        <ellipse cx="32" cy="25" rx="11" ry="3.6" fill="#b98af5" opacity=".5" />
-        <path d="M59 30c-6.6 0-11.5 5-11.5 11.2C47.5 50 59 61 59 61s11.5-11 11.5-19.8C70.5 35 65.6 30 59 30Z" fill="#ff5f4d" stroke={M} strokeWidth="2" strokeLinejoin="round" />
-        <circle cx="59" cy="41.2" r="4.2" fill={W} />
       </g>;
     case "wellPlanner": // program clipboard with a mud droplet and checklist
       return <g>

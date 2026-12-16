@@ -12,7 +12,7 @@ The repo is `github.com/rambodc/uniq`. `production` is the default branch and th
 
 ## How the code is split
 
-- `src/` is the Vite/React site. Public pages live in `src/public/`. The private workspace lives under `src/auth/`, `src/contact/`, `src/inventory/`, `src/wells/`, `src/viewer3d/`, `src/users/`, `src/profile/`, and `src/builder/`. Voice (xAI realtime) lives in `src/aer/voice/`.
+- `src/` is the Vite/React site. Public pages live in `src/public/`. The private workspace lives under `src/auth/`, `src/contact/`, `src/inventory/`, `src/wells/`, `src/viewer3d/`, `src/users/`, `src/profile/`, and `src/builder/`.
 - `functions/` is Cloud Functions (Node 22). `functions/index.js` exports every callable.
 - `functions/miniApps.js` is the one registry of mini apps. The browser imports it (`src/auth/miniApps.ts` only adds icons). Add a mini app in that file, then guard its callables, add its routes, and add a noindex header in `firebase.json`. Tests fail if one of those is missing.
 - `firestore.rules` deny client access except: a Wells user may read `wellsApp`; an Inventory Bot user may read the published Inventory Xpress and Product Usage counts; a super admin may read `builder`. The browser talks to Cloud Functions for everything else. `storage.rules` allow Inventory Bot ticket PDF reads and Builder uploads under `builder/{uid}/…` (signed-in, email-verified, own folder only, 20 MB). Profile photos and every other path stay closed. Builder callables still require a super admin before a file is sent on.
@@ -48,7 +48,7 @@ The account bar at the top of every private page links to the dashboard. Log out
 Access:
 
 - `super_admin` — every mini app, including User Access and Builder.
-- `staff` — Profile, plus the assignable mini apps listed on their `users/{uid}` record (`contact`, `inventoryBot`, `wells`, `aer`, `wellPlanner`, `viewer3d`).
+- `staff` — Profile, plus the assignable mini apps listed on their `users/{uid}` record (`contact`, `inventoryBot`, `wells`, `wellPlanner`, `viewer3d`).
 
 `requireMiniApp(request, "<id>")` in `functions/core.js` is the check every private callable uses. It loads `users/{uid}` and allows the call only when the verified email matches the record, both names are present, the type is known, the record is not disabled, and that mini app is in `miniAppsFor(type, assigned)`. `isSuperAdmin(access)` is `access.type === "super_admin"`. Super-admin-only callables check that after `requireMiniApp` (Builder) or call `requireSuperAdmin` (User Access). Hiding a tile is not the check.
 
