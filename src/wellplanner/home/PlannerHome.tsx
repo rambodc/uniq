@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Map as MlMap } from "maplibre-gl";
 import { ArrowLeft, ChevronDown, ChevronRight, Layers as LayersIcon, Minus, Plus, RotateCcw, Search, Settings as SettingsIcon, X } from "lucide-react";
 import { ThemeToggle } from "../../auth/Theme";
 import { BrandLoader } from "../../core/loaders";
+import { useAuth } from "../../auth/AuthContext";
 import { errorText, loadHome, searchLicences, type AroundData, type HomeData, type HomeRow } from "../api";
 import { BASE, StatusChip, usePhone } from "../ui";
 import LicenceView from "../licence/LicenceView";
@@ -15,7 +16,9 @@ import "../../wells/home/wellsHome.css";
 import "../licence/licence.css";
 import "./home.css";
 
-const WellView = lazy(() => import("../../wells/WellView"));
+// The real Wells well page, imported directly. It cannot be lazy-loaded: WellsApp is part of the main bundle, so the build puts
+// WellView inside the entry chunk, and a lazy import of that chunk has no default export (React error #306 in the right panel).
+import WellView from "../../wells/WellView";
 
 /** Kept for this tab, so Back to the home shows the list at once (and reloads quietly). */
 let memo: HomeData | null = null;
@@ -40,6 +43,8 @@ const sub = (r: HomeRow) => (r.status === "spudded" && r.spud
 export default function PlannerHome() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const canWells = can("wells");
   const phone = usePhone();
   const [data, setData] = useState<HomeData | null>(memo);
   const [error, setError] = useState("");
@@ -256,9 +261,9 @@ export default function PlannerHome() {
         panel={{ onFull: () => navigate(licHref(selLic) + (panelR !== 5 ? "?r=" + panelR : "")), onClose: () => update({ sel: "" }), onExpand: (r) => navigate(licHref(selLic) + "?x=1" + (r !== 5 ? "&r=" + r : "")) }} />
     </aside>}
     {selWell && <aside className="wh-right" aria-label="Well page">
-      <Suspense fallback={<div className="wph-wait"><BrandLoader label="Loading the well…" /></div>}>
-        <WellView panel={{ id: selWell, tab: st.pt || "info", onTab: (t) => update({ pt: t }), onClose: () => update({ sel: "", pt: "" }), onFull: () => window.open(wellHref(selWell, st.pt || "info", here()), "_blank", "noopener") }} />
-      </Suspense>
+      {canWells ? <WellView panel={{ id: selWell, tab: st.pt || "info", onTab: (t) => update({ pt: t }), onClose: () => update({ sel: "", pt: "" }), onFull: () => window.open(wellHref(selWell, st.pt || "info", here()), "_blank", "noopener") }} />
+        : <div className="wt-panel"><div className="wt-panelbar"><span /><button type="button" className="wt-x" aria-label="Close well page" onClick={() => update({ sel: "", pt: "" })}><X size={18} /></button></div>
+          <div className="wt-panelbody"><p className="portal-empty">You need access to the Wells mini app to see this well. Ask your admin to turn on Wells for your account.</p></div></div>}
     </aside>}
   </div>;
 }
