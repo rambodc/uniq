@@ -10,6 +10,28 @@ import { looseName, nameKey, palletFor, productFor, useCatalog } from "./catalog
 import { Thumb, packLabel } from "./Thumb";
 import { warehouseLabel } from "./warehouseNames";
 
+const norm = (x: string) => (x || "").toLowerCase().replace(/[^a-z0-9.]/g, "");
+/** The pack row a list row belongs to: the row whose Xpress or MIM names include the tapped name (narrowed by pack size when the
+ *  name is shared by several packs), else the row with the same pack size, else the only row that pack size fits. */
+function fromRow<T extends { key: string; name: string; pack: string; xpressNames?: string[]; mimRows?: { name: string }[] }>(rows: T[], row: string | null, pack: string | null, src: string | null = null): T | undefined {
+  if (!row && !pack) return undefined;
+  const pk = norm(pack || "");
+  const samePack = (r: T) => !!pk && norm(r.pack) === pk;
+  if (row) {
+    const n = row.trim().toUpperCase();
+    const listed = (r: T) => r.name.trim().toUpperCase() === n || (r.xpressNames || []).some((x) => x.trim().toUpperCase() === n) || (r.mimRows || []).some((m) => m.name.trim().toUpperCase() === n);
+    // A MIM-only pack can list the Xpress name too (DISPERSE 72L (20L) sits on both 19 L and the MIM 72 L row): prefer the pack Xpress itself lists.
+    const xp = rows.filter((r) => (r.xpressNames || []).some((x) => x.trim().toUpperCase() === n));
+    const mim = rows.filter((r) => (r.mimRows || []).some((m) => m.name.trim().toUpperCase() === n));
+    const named = src === "mim" && mim.length ? mim : xp.length ? xp : rows.filter(listed);
+    if (named.length === 1) return named[0];
+    const both = named.filter(samePack);
+    if (both.length) return both[0];
+    if (named.length > 1) return named[0];
+  }
+  return rows.find(samePack);
+}
+
 const STATUS: Record<string, string> = { order: "Order now", soon: "Order soon", ok: "Healthy", over: "Overstock", unstocked: "Not stocked", idle: "No usage" };
 const monthLabel = (m: string) => new Date(m + "-15T12:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 const city = (code: string, name: string) => warehouseLabel(code, name).split(" – ")[0];
@@ -18,7 +40,7 @@ const city = (code: string, name: string) => warehouseLabel(code, name).split(" 
 export default function ProductPage() {
   const { id = "" } = useParams();
   const cat = useCatalog();
-  const { to: back, onBack } = useBackTo("/inventory-bot");
+  const { to: back, onBack } = useBackTo("/inventory-bot/xpress");
   const dl = useDetailLink();
   const xp = useLoad(loadXpressInventory);
   const mim = useLoad(loadMimInventory);
@@ -44,7 +66,8 @@ export default function ProductPage() {
   ];
   /* One row per pack from the shared stock model (Xpress + MIM + Rigs), the same rows Inventory Count and Product Usage show. */
   const crows = (cnt.data?.data.rows || []).filter((c) => (product ? c.productId === product.id || c.key.split("|")[0] === product.id || productFor(cat, c.name)?.id === product.id : nameKey(c.name) === slug || looseName(c.name) === slug)).sort((a, b) => b.total - a.total);
-  const sel = crows.find((c) => c.key === sp.get("pk")) || crows[0];
+  /* Pack tab: ?pk= (a tab picked on this page), else the list row he tapped (?row= its name, ?pack= its pack size), else the first tab. */
+  const sel = crows.find((c) => c.key === sp.get("pk")) || fromRow(crows, sp.get("row"), sp.get("pack"), sp.get("src")) || crows[0];
   const heroPick = sel ? palletFor(cat, sel.name, sel.pack) : palletFor(cat, title, product?.unit || "");
   const variants = [...new Set([...(product?.xpressNames || []), ...(product?.mimNames || []), ...pkgs.map((r) => r.name)])];
   const pkn = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
