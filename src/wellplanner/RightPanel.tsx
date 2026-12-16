@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChevronRight, ExternalLink, X } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
-import { aroundCache, errorText, licenceCache, loadAround, loadLicence, loadWell, startDraft, wellCache, type AerWell, type HomeData, type LicenceData, type LicenceRow, type AroundData, type Spud, type Status, type WellSummary } from "./api";
+import { aroundCache, errorText, licenceCache, loadAround, loadLicence, loadWell, startDraft, wellCache, type AerWell, type HomeData, type LicenceData, type LicenceRow, type AroundData, type Spud, type Status, type WellSummary, type AerWellDetail } from "./api";
+import { aerWellCache, loadAerWell } from "./api";
 import { BASE, StatusChip, fmtDate, qty, WpLoader } from "./ui";
 import Formations from "./Formations";
 import type { Pick } from "./HomeMap";
@@ -97,20 +98,62 @@ function WellPanel({ id }: { id: string }) {
   </div>;
 }
 
-/** Short summary of an AER well (recent spud or near the selected licence). There is no AER well page, so no link. */
+const MON_S = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthLabel = (m: string) => { const [y, mm] = m.split("-"); return MON_S[Number(mm) - 1] + " " + y; };
+
+/** Small monthly production chart: oil, gas and water bars side by side, oldest on the left. */
+function ProductionChart({ rows }: { rows: AerWellDetail["production"] }) {
+  const W = 320, H = 120, pad = 4, n = rows.length, gw = (W - pad * 2) / Math.max(1, n);
+  const max = Math.max(1, ...rows.flatMap((r) => [r.oil, r.gas, r.water]));
+  const colors = { oil: "#2f9e6b", gas: "#e0524a", water: "#3b82c4" } as const;
+  const bw = Math.max(1.5, (gw - 2) / 3);
+  return <div className="wp-prod">
+    <svg viewBox={"0 0 " + W + " " + H} role="img" aria-label="Monthly production" preserveAspectRatio="none">
+      {rows.map((r, i) => (["oil", "gas", "water"] as const).map((k, j) => { const h = (r[k] / max) * (H - 8); return <rect key={r.m + k} x={pad + i * gw + 1 + j * bw} y={H - 4 - h} width={bw} height={h} fill={colors[k]} rx={0.5} />; }))}
+      <line x1={0} x2={W} y1={H - 4} y2={H - 4} className="wp-prod-axis" />
+    </svg>
+    <div className="wp-prod-x"><span>{monthLabel(rows[0].m)}</span><span>{monthLabel(rows[n - 1].m)}</span></div>
+    <div className="wp-prod-legend"><span><i style={{ background: colors.oil }} />Oil (m³)</span><span><i style={{ background: colors.gas }} />Gas (10³ m³)</span><span><i style={{ background: colors.water }} />Water (m³)</span></div>
+  </div>;
+}
+
+/** Summary of an AER well (recent spud or near the selected licence), plus details loaded only when it is opened. There is no AER well page, so no link. */
 function AerPanel({ id, data }: { id: string; data: HomeData }) {
   let a: (AerWell | Spud) | undefined = (data.spuds || []).find((s) => s.licence === id);
   let km: number | null = null;
   if (!a) for (const [, v] of aroundCache) { const hit = v.aer.find((x) => x.licence === id); if (hit) { a = hit; km = hit.km; break; } }
-  if (!a) return <p className="wp-empty">Details for this AER well are not loaded.</p>;
+  const [d, setD] = useState<AerWellDetail | null>(aerWellCache.get(id) || null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (!d) loadAerWell(id).then((x) => live && setD(x)).catch(() => live && setFailed(true));
+    return () => { live = false; };
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!a && !d && failed) return <p className="wp-empty">Details for this AER well are not loaded.</p>;
+  const name = a?.name || d?.name || "Licence " + id;
+  const operator = a?.operator || d?.operator || "";
+  const spud = a?.spud || d?.spud || null;
+  const td = d?.td ?? a?.td ?? null;
+  const formation = d?.formation || a?.formation || "";
   return <div className="wp-panel">
-    <div className="wp-panel-head"><div className="wp-row-text"><b>{a.name || "Licence " + a.licence}</b><small>{a.operator}</small></div></div>
+    <div className="wp-panel-head"><div className="wp-row-text"><b>{name}</b><small>{operator}</small></div></div>
     <div className="wp-panel-sec"><dl className="wp-mini-kv">
-      <dt>Licence</dt><dd className="is-mono">{a.licence}</dd>
-      <dt>Spud</dt><dd>{a.spud ? fmtDate(a.spud) : "—"}</dd>
-      <dt>Depth</dt><dd>{a.td ? qty(a.td) + " m" : "—"}</dd>
-      <dt>Formation</dt><dd>{a.formation || "—"}</dd>
+      <dt>Licence</dt><dd className="is-mono">{id}</dd>
+      <dt>Spud</dt><dd>{spud ? fmtDate(spud) : "—"}</dd>
+      <dt>Total depth</dt><dd>{td ? qty(td) + " m" : "—"}{d?.tvd ? <small className="wp-muted"> · TVD {qty(d.tvd)} m</small> : null}</dd>
+      <dt>Formation</dt><dd>{formation || (d || failed ? "—" : "…")}</dd>
+      {d && <><dt>Status</dt><dd>{d.status || "—"}{d.statusDate && d.status ? <small className="wp-muted"> · {fmtDate(d.statusDate)}</small> : null}</dd>
+      <dt>Fluid</dt><dd>{d.fluid || "—"}</dd>
+      <dt>Well type</dt><dd>{d.wellType || "—"}</dd></>}
       {km != null && <><dt>From licence</dt><dd>{km.toFixed(1)} km</dd></>}
     </dl></div>
+    {!d && !failed && <WpLoader label="Loading well details…" />}
+    {d && <div className="wp-panel-sec"><p className="wp-card-title">Production <span>monthly</span></p>
+      {d.production.length ? <ProductionChart rows={d.production} /> : <p className="wp-muted">No production reported</p>}</div>}
+    {d?.frac && <div className="wp-panel-sec"><p className="wp-card-title">Frac</p>
+      {d.frac.jobs.slice(0, 4).map((j, i) => <p key={i} className="wp-mini-row"><b>{j.start ? fmtDate(j.start) : "—"}{j.end && j.end !== j.start ? " – " + fmtDate(j.end) : ""}</b><span>{[j.stages ? j.stages + " stages" : "", j.water ? qty(j.water) + " m³ water" : ""].filter(Boolean).join(" · ")}</span></p>)}
+      {d.frac.purposes.length > 0 && <p className="wp-muted">Main additives: {d.frac.purposes.join(", ")}</p>}</div>}
+    {d && d.pressureTests.length > 0 && <div className="wp-panel-sec"><p className="wp-card-title">Pressure tests</p>
+      {d.pressureTests.map((t, i) => <p key={i} className="wp-mini-row"><b>{t.date ? fmtDate(t.date) : "—"}</b><span>{[t.kind, t.kpa ? qty(t.kpa) + " kPa" : "", t.depth ? "at " + qty(t.depth) + " m" : ""].filter(Boolean).join(" · ")}</span></p>)}</div>}
   </div>;
 }
