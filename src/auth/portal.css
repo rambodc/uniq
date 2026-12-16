@@ -257,3 +257,7 @@ a.portal-bar-avatar:focus-visible{outline:2px solid var(--portal-teal);outline-o
   100%{box-shadow:0 1px 0 color-mix(in srgb,#fff 48%,transparent) inset,0 6px 14px color-mix(in srgb,var(--chip,var(--accent,var(--portal-teal))) 38%,transparent),0 2px 4px rgba(0,0,0,.18)}
 }
 @media(prefers-reduced-motion:reduce){.portal-tiles .portal-tile,.portal-tiles .portal-tile .portal-tile-icon{animation:none}}
+/* Dashboard tiles: glossy custom icons (Direction A, Dec 16, 2026). The SVG draws its own tile, shine and rim. */
+.dash-tile-wrap{background:none!important;box-shadow:none!important;overflow:visible}
+.dash-tile-wrap::after{display:none}
+.portal-tiles .portal-app-icon.dash-tile-wrap.is-launcher svg.dash-tile-icon{width:100%;height:100%;filter:drop-shadow(0 8px 14px rgba(0,0,0,.18))}
