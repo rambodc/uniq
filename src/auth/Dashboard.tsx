@@ -17,7 +17,7 @@ export default function Dashboard() {
         const Icon = ICONS[icon];
         return <Link key={id} className="portal-tile" style={{ "--accent": accent, "--i": index } as CSSProperties} to={route}>
           <AppIcon icon={Icon} launcher />
-          <span className="portal-tile-name">{name}</span>
+          <span className="portal-tile-name">{id === "wells" ? "Uniq Wells" : name}</span>
         </Link>;
       })}
     </section>
