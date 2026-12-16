@@ -123,6 +123,7 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
           {status === "new" && homeRow?.status === "spudded" && homeRow.spud && <p className="wpl-spud">Spudded {niceDate(homeRow.spud)}{homeRow.contractor ? " · " + homeRow.contractor : ""}{homeRow.rig ? " · Rig " + homeRow.rig : ""}</p>}
         </div>
         {mode !== "phone" && desk && <div className="wpl-acts">
+          {mode === "panel" && <button type="button" className="wp-btn" onClick={() => navigate(licHref(licence))}>Full page</button>}
           {status === "new" ? <button type="button" className="wp-btn is-primary" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start draft"}</button>
             : <Link className="wp-btn is-primary" to={BASE + "/p/" + l.licence}>Open draft</Link>}
         </div>}
