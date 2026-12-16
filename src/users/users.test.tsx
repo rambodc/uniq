@@ -8,7 +8,7 @@ import AppAccessList from "./AppAccessList";
 import { cleanInput, inviteBadge, lastSeen, matchesSearch, validateUser } from "./userHelpers";
 import { dayLabel, whenFull } from "./activity";
 
-const user = (over: Partial<UserRecord> = {}): UserRecord => ({ uid: "ann", firstName: "Ann", lastName: "Nguyen", photo: null, email: "ann@uniqenergy.com", type: "staff", miniApps: ["contact", "inventoryBot", "wells", "uniqGroupLogo"], disabled: false, createdAt: null, updatedAt: null, createdBy: "x", invite: null, lastSignInAt: null, you: false, ...over });
+const user = (over: Partial<UserRecord> = {}): UserRecord => ({ uid: "ann", firstName: "Ann", lastName: "Nguyen", photo: null, email: "ann@uniqenergy.com", type: "staff", miniApps: ["contact", "inventoryBot", "wells", "viewer3d"], disabled: false, createdAt: null, updatedAt: null, createdBy: "x", invite: null, lastSignInAt: null, you: false, ...over });
 const html = (node: React.ReactNode) => renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>);
 
 describe("User Access", () => {

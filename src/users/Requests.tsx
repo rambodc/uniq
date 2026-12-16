@@ -2,7 +2,7 @@ import { Spinner } from "../core/loaders";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, CircleCheck, Inbox, ScanFace } from "lucide-react";
-import { ICONS, miniAppById } from "../auth/miniApps";
+import { ICONS, findMiniApp } from "../auth/miniApps";
 import { approveFaceRequest, messageOf } from "../core/api";
 import Avatar from "../auth/Avatar";
 import { dateOnly, whenFull, type FaceRequest } from "./activity";
@@ -27,7 +27,7 @@ export default function Requests({ counts, requests, toast }: { counts: TabCount
     {requests.error && <div className="users-alert" role="alert">{requests.error}</div>}
     <h2 className="ua-h2">Waiting for you <span>{pending.length}</span></h2>
     {requests.loading ? <div className="users-state" role="status"><span className="users-spinner" aria-hidden="true" /><p>Loading requests…</p></div> : pending.length === 0 ? <div className="users-state"><Inbox size={22} aria-hidden="true" /><p>No requests waiting.</p></div> : <ul className="ua-reqs">{pending.map((r) => {
-      const app = miniAppById(r.app); const I = ICONS[app.icon];
+      const app = findMiniApp(r.app); if (!app) return null; const I = ICONS[app.icon];
       return <li key={r.id} className="ua-req">
         <div className="ua-req-head">
           <Avatar src={r.photo} firstName="" lastName="" size={48} />

@@ -23,7 +23,7 @@ Pure helpers (search, invite badge, validation) are in `src/users/userHelpers.ts
 
 - `email`, `firstName`, `lastName`
 - `type` (`super_admin` or `staff`)
-- `miniApps` — staff only, and only ids from `ASSIGNABLE_MINI_APP_IDS` (`contact`, `inventoryBot`, `wells`, `uniqGroupLogo`). `profile` is `everyone` and is not stored. `users` and `builder` are super-admin-only and cannot be assigned.
+- `miniApps` — staff only, and only ids from `ASSIGNABLE_MINI_APP_IDS` (`contact`, `inventoryBot`, `wells`, `aer`, `wellPlanner`, `viewer3d`). `profile` is `everyone` and is not stored. `users` and `builder` are super-admin-only and cannot be assigned.
 - `disabled` (boolean)
 - `photo` — not edited here (`null` on create; Profile owns it)
 - `invite` — `null`, or `{ status, at, by, resendId, error, checkedAt }`. `status` is `sent`, `delivered`, `delayed`, `bounced`, `complained`, or `failed`.

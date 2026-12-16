@@ -2,7 +2,7 @@ import { Spinner } from "../core/loaders";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
 import { Ban, Check, ChevronDown, ChevronRight, CircleUser, Clock, KeyRound, Pencil, RotateCcw, ScanFace, ScrollText, Send, ShieldCheck, TriangleAlert } from "lucide-react";
-import { ICONS, PHOTO_CHECK_APP_IDS, USER_TYPE_LABELS, miniAppById, type MiniAppId } from "../auth/miniApps";
+import { ICONS, PHOTO_CHECK_APP_IDS, USER_TYPE_LABELS, findMiniApp, miniAppById, type MiniAppId } from "../auth/miniApps";
 import { approveFaceRequest, getUser, messageOf, sendUserInvite, setPhotoCheckFrequency, setWellsPricing, setUserDisabled, updateUser, type ActivityRow, type PhotoCheckFrequency, type UserRecord } from "../core/api";
 import { PageShell } from "../auth/Shell";
 import Avatar from "../auth/Avatar";
@@ -97,7 +97,7 @@ function Overview({ user, log, loading, pending, base, people }: { user: UserRec
   const rows = log;
   const lastDevice = rows.find((r) => r.kind === "signin");
   const wells = user.photoCheck?.wells;
-  const apps = user.type === "super_admin" ? null : user.miniApps;
+  const apps = user.type === "super_admin" ? null : user.miniApps.filter((id) => findMiniApp(id));
   return <div className="ua-grid">
     {pending && <Link className="users-alert ua-span" to={`${base}/face`} role="alert"><TriangleAlert size={18} aria-hidden="true" /><span>{user.firstName} asked for a Face ID reset.</span><span className="users-link">Review</span></Link>}
     <section className="ua-card"><h2><span className="ua-h-icon" style={{ "--tab": "#2f8cff" } as CSSProperties}><KeyRound size={15} aria-hidden="true" /></span>Sign-in</h2>
@@ -123,7 +123,7 @@ function Overview({ user, log, loading, pending, base, people }: { user: UserRec
 }
 
 function AppChip({ id }: { id: MiniAppId }) {
-  const app = miniAppById(id); const I = ICONS[app.icon];
+  const app = findMiniApp(id); if (!app) return null; const I = ICONS[app.icon];
   return <span className="pc-appchip" style={{ "--accent": app.accent } as CSSProperties}><I size={14} aria-hidden="true" />{app.name}</span>;
 }
 

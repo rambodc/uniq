@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Crosshair, Pause, Play, RotateCcw, Sparkles, Tag, Waves, ArrowDownToLine, LogOut, SlidersHorizontal, X } from "lucide-react";
 import { ThemeToggle } from "../auth/Theme";
@@ -9,13 +9,23 @@ import type { EngineStatus, ModelScene } from "./modelScene";
 import { GROUND_LABELS, QUALITIES, QUALITY_LABELS, TIMES, TIME_LABELS, detectQuality, isPhone, loadSettings, presetSettings, saveSettings, type GroundStyle, type ViewerSettings } from "./settings";
 import "./viewer3d.css";
 
+const UniqGroupStage = lazy(() => import("./UniqGroupStage"));
+
+/** Entries in the panel's Models list. Rig is first and the default; Uniq Group is its own scene, not a GLB model. */
+const UNIQ_GROUP = { id: "uniq-group", name: "Uniq Group", description: "The UniqEnergy globe with UniqEnergy, Uniquem, Kemko, Alchem and Mud Master in orbit." };
+const CHOICES = [...MODELS.map(({ id, name, description }) => ({ id, name, description })), UNIQ_GROUP];
+
 function canRenderWebGL() { try { const c = document.createElement("canvas"); return Boolean(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
 
 /** Full-screen 3D viewer: the scene fills the window; all controls live in one panel docked on the right. */
 export default function Viewer3DApp() {
   const [params, setParams] = useSearchParams();
-  const model = modelById(params.get("model"));
-  const pickModel = (id: string) => { if (id !== model.id) setParams({ model: id }, { replace: true }); };
+  const wanted = params.get("model");
+  const uniqGroup = wanted === UNIQ_GROUP.id;
+  const model = modelById(wanted);
+  const current = uniqGroup ? UNIQ_GROUP.id : model.id;
+  const pickModel = (id: string) => { if (id !== current) setParams({ model: id }, { replace: true }); };
+  if (uniqGroup) return <UniqGroupViewer onPick={pickModel} />;
   return <ModelViewer key={model.id} model={model} onPick={pickModel} />;
 }
 
@@ -167,7 +177,7 @@ function ModelViewer({ model, onPick: pickModel }: { model: ViewerModel; onPick:
           <section className="v3d-models" aria-label="Models">
             <h2>Models</h2>
             <div className="v3d-list">
-              {MODELS.map((m) => <button key={m.id} type="button" className={m.id === model.id ? "v3d-model is-on" : "v3d-model"} aria-pressed={m.id === model.id} onClick={() => pickModel(m.id)}>
+              {CHOICES.map((m) => <button key={m.id} type="button" className={m.id === model.id ? "v3d-model is-on" : "v3d-model"} aria-pressed={m.id === model.id} onClick={() => pickModel(m.id)}>
                 <b>{m.name}</b><span>{m.description}</span>
               </button>)}
             </div>
@@ -181,4 +191,40 @@ function ModelViewer({ model, onPick: pickModel }: { model: ViewerModel; onPick:
       </aside>
   </div>;
 
+}
+
+/** The Uniq Group in the 3D stage. The right panel keeps only the Models list: the rig's tabs and Look controls do not apply. */
+function UniqGroupViewer({ onPick }: { onPick: (id: string) => void }) {
+  const [panelOpen, setPanelOpen] = useState(() => { try { return localStorage.getItem(PANEL_KEY) === "open"; } catch { return false; } });
+  const togglePanel = () => setPanelOpen((v) => { try { localStorage.setItem(PANEL_KEY, v ? "closed" : "open"); } catch { /* private mode */ } return !v; });
+  const panelToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => { document.documentElement.classList.add("v3d-on"); return () => document.documentElement.classList.remove("v3d-on"); }, []);
+  return <div className={panelOpen ? "v3d is-open" : "v3d"} style={{ "--accent": miniAppById("viewer3d").accent } as CSSProperties}>
+    <div className="v3d-stage is-group">
+      <Suspense fallback={<div className="ug-loading"><BrandLoader label="Preparing the Uniq Group…" /></div>}><UniqGroupStage /></Suspense>
+      <div className="v3d-topleft">
+        <Link className="v3d-back" to="/dashboard"><ArrowLeft size={17} aria-hidden="true" /><span>Back</span></Link>
+        <Link className="v3d-brand" to="/dashboard" aria-label="UniqEnergy dashboard"><img src="/brand/uniqenergy-mark-64.png" alt="" width={26} height={26} /><span>UniqEnergy</span></Link>
+      </div>
+      <div className="v3d-topright">
+        <span className="v3d-theme"><ThemeToggle /></span>
+        <button ref={panelToggle} type="button" className="v3d-panelbtn" aria-expanded={panelOpen} aria-controls="v3d-panel" onClick={togglePanel}>
+          {panelOpen ? <X size={17} aria-hidden="true" /> : <SlidersHorizontal size={17} aria-hidden="true" />}<span>{panelOpen ? "Close" : "Options"}</span>
+        </button>
+      </div>
+    </div>
+    <aside id="v3d-panel" className="v3d-panel" aria-label="3D viewer controls">
+      <div className="v3d-top">
+        <section className="v3d-models" aria-label="Models">
+          <h2>Models</h2>
+          <div className="v3d-list">
+            {CHOICES.map((m) => <button key={m.id} type="button" className={m.id === UNIQ_GROUP.id ? "v3d-model is-on" : "v3d-model"} aria-pressed={m.id === UNIQ_GROUP.id} onClick={() => onPick(m.id)}>
+              <b>{m.name}</b><span>{m.description}</span>
+            </button>)}
+          </div>
+        </section>
+      </div>
+      <button type="button" className="v3d-pclose" aria-label="Close the options panel" onClick={() => { togglePanel(); panelToggle.current?.focus(); }}><X size={18} aria-hidden="true" /></button>
+    </aside>
+  </div>;
 }

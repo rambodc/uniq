@@ -5,7 +5,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
 /**
- * The UniqGroup Logo scene: the real UniqEnergy mark in the centre, the five group companies orbiting it on a
+ * The Uniq Group scene: the real UniqEnergy mark in the centre, the five group companies orbiting it on a
  * tilted Saturn-style ring, on a solid black backdrop (light rays behind the mark, faint distant stars on desktop, thin rings with its electrons).
  *
  * The centre mark is the official artwork file itself, on a plane that always faces the camera, drawn in a
