@@ -4,7 +4,6 @@ import { loadMaplibre } from "../core/maplibre";
 import { aroundCache, type AerWell, type HomeData, type Spud, type Status } from "./api";
 import { SAT_STYLE, wellsArea } from "./map";
 
-type Bounds = [number, number, number, number];
 export type Pick = { kind: "lic"; id: string } | { kind: "well"; id: string } | { kind: "aer"; id: string } | null;
 export type Layers = { lic: boolean; uniq: boolean; aer: boolean };
 const CAM_KEY = "wp.home.cam", LAYERS_KEY = "wp.layers";
@@ -13,16 +12,16 @@ export const loadLayers = (): Layers => { try { const v = JSON.parse(localStorag
 /** Cluster count labels: HTML markers, so no glyph server is needed. */
 type ClusterMark = { marker: Marker; el: HTMLButtonElement };
 
-export default function HomeMap({ data, statusOf, pick, onBounds, onPick, matches, aroundFor, restoreViewRef, restoreTo }: {
-  data: HomeData; statusOf: (l: string) => Status; pick: Pick; onBounds: (b: Bounds) => void; onPick: (p: Pick) => void;
-  matches: Set<string> | null; aroundFor: string; restoreViewRef: { current: boolean }; restoreTo: Bounds | null;
+export default function HomeMap({ data, statusOf, pick, onPick, matches, aroundFor, restoreViewRef }: {
+  data: HomeData; statusOf: (l: string) => Status; pick: Pick; onPick: (p: Pick) => void;
+  matches: Set<string> | null; aroundFor: string; restoreViewRef: { current: boolean };
 }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const [ready, setReady] = useState(false);
   const [show, setShow] = useState<Layers>(loadLayers);
-  const cb = useRef({ onBounds, onPick });
-  useEffect(() => { cb.current = { onBounds, onPick }; });
+  const cb = useRef({ onPick });
+  useEffect(() => { cb.current = { onPick }; });
   const area = useMemo(() => wellsArea(data.wells), [data.wells]);
   const selLic = pick?.kind === "lic" ? pick.id : "";
   const selRow = data.licences.find((r) => r.licence === selLic);
@@ -35,14 +34,6 @@ export default function HomeMap({ data, statusOf, pick, onBounds, onPick, matche
   }, [aroundFor]);
   const first = useRef(true);
   const fitKey = useRef("");
-  useEffect(() => {
-    const m = map.current;
-    if (!restoreTo || !m) return;
-    restoreViewRef.current = true;
-    m.fitBounds([[restoreTo[0], restoreTo[1]], [restoreTo[2], restoreTo[3]]], { duration: 600 });
-    const t = setTimeout(() => { restoreViewRef.current = false; }, 1500);
-    return () => clearTimeout(t);
-  }, [restoreTo]); // eslint-disable-line react-hooks/exhaustive-deps
   const preSearch = useRef<{ c: [number, number]; z: number } | null>(null);
   useEffect(() => {
     const m = map.current;
@@ -81,7 +72,7 @@ export default function HomeMap({ data, statusOf, pick, onBounds, onPick, matche
       const ro = new ResizeObserver(() => { try { m.resize(); } catch { /* gone */ } });
       if (el.current) ro.observe(el.current);
       (m as unknown as { __ro?: ResizeObserver }).__ro = ro;
-      const report = () => { const b = m.getBounds(); cb.current.onBounds([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]); try { const c = m.getCenter(); sessionStorage.setItem(CAM_KEY, JSON.stringify({ c: [c.lng, c.lat], z: m.getZoom() })); } catch { /* private */ } };
+      const report = () => { try { const c = m.getCenter(); sessionStorage.setItem(CAM_KEY, JSON.stringify({ c: [c.lng, c.lat], z: m.getZoom() })); } catch { /* private */ } };
       m.on("load", () => {
         const empty = { type: "FeatureCollection" as const, features: [] };
         // UniqEnergy wells: one clustered source, clustered inside MapLibre (no re-fetching when panning).

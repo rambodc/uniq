@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ChevronRight, ExternalLink, X } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
-import { aroundCache, errorText, licenceCache, loadAround, loadLicence, loadWell, startDraft, wellCache, type AerWell, type HomeData, type LicenceData, type LicenceRow, type AroundData, type Spud, type Status, type WellSummary, type AerWellDetail } from "./api";
+import { aroundCache, errorText, licenceCache, loadAround, loadLicence, loadWell, wellCache, type AerWell, type HomeData, type LicenceData, type LicenceRow, type AroundData, type Spud, type Status, type WellSummary, type AerWellDetail } from "./api";
 import { aerWellCache, loadAerWell } from "./api";
 import { BASE, StatusChip, fmtDate, qty, WpLoader } from "./ui";
 import Formations from "./Formations";
@@ -21,8 +21,7 @@ export function RightPanel({ pick, data, statusOf, licenceRow, onClose, onPick }
 function LicencePanel({ row, status, onPick }: { row: LicenceRow; status: Status; onPick: (p: Pick) => void }) {
   const [lic, setLic] = useState<LicenceData | null>(licenceCache.get(row.licence) || null);
   const [around, setAround] = useState<AroundData | null>(aroundCache.get(row.licence) || null);
-  const [error, setError] = useState(""), [starting, setStarting] = useState(false);
-  const navigate = useNavigate();
+  const [error, setError] = useState("");
   const { can } = useAuth();
   useEffect(() => {
     let live = true;
@@ -30,10 +29,6 @@ function LicencePanel({ row, status, onPick }: { row: LicenceRow; status: Status
     if (!around) loadAround(row.licence).then((d) => live && setAround(d)).catch(() => live && setAround({ aer: [], formations: { well: null, avg: [] } }));
     return () => { live = false; };
   }, [row.licence]); // eslint-disable-line react-hooks/exhaustive-deps
-  const start = async () => {
-    setStarting(true); setError("");
-    try { await startDraft(row.licence, lic?.templates[0]?.id || "t1"); licenceCache.delete(row.licence); navigate(BASE + "/p/" + row.licence); } catch (e) { setError(errorText(e)); setStarting(false); }
-  };
   const f = lic?.licence;
   const systems = new Map<string, number>();
   for (const w of lic?.nearby || []) if (w.systemName) systems.set(w.systemName, (systems.get(w.systemName) || 0) + 1);
@@ -57,13 +52,12 @@ function LicencePanel({ row, status, onPick }: { row: LicenceRow; status: Status
       {around.aer.slice(0, 3).map((w) => <button key={w.licence} type="button" className="wp-mini-row wp-mini-btn" onClick={() => onPick({ kind: "aer", id: w.licence })}><b>{w.name || "Licence " + w.licence}</b><span>{w.km.toFixed(1)} km{w.td ? " · TD " + qty(w.td) + " m" : ""}</span></button>)}</div>}
     {!lic && !error && <WpLoader label="Loading nearby data…" />}
     <div className="wp-panel-actions">
-      <Link className="wp-btn" to={BASE + "/licence/" + row.licence}>Open licence<ChevronRight size={15} aria-hidden="true" /></Link>
-      {status === "new" ? <button type="button" className="wp-btn is-primary" disabled={starting || !lic} onClick={start}>{starting ? "Starting…" : "Start draft"}</button> : <Link className="wp-btn is-primary" to={BASE + "/p/" + row.licence}>Open program</Link>}
+      <Link className="wp-btn is-primary" to={BASE + "/licence/" + row.licence}>Open licence<ChevronRight size={15} aria-hidden="true" /></Link>
     </div>
   </div>;
 }
 
-/** Read-only summary of a UniqEnergy well. The full well page opens in Wells, in a new tab. */
+/** Read-only, condensed version of the Wells well view for the right panel. The full well page opens in Wells, in a new tab. */
 function WellPanel({ id }: { id: string }) {
   const [w, setW] = useState<WellSummary | null>(wellCache.get(id) || null);
   const [error, setError] = useState("");
@@ -75,25 +69,34 @@ function WellPanel({ id }: { id: string }) {
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <p className="wp-error">{error}</p>;
   if (!w) return <WpLoader label="Loading well…" />;
-  return <div className="wp-panel">
-    <div className="wp-panel-head"><div className="wp-row-text"><b>{w.name}</b><small>{[w.operator, w.licence && "Licence " + w.licence].filter(Boolean).join(" · ")}</small></div></div>
-    <div className="wp-kpis">
-      <div><b>{w.td ? qty(w.td) + " m" : "—"}</b><small>Total depth</small></div>
-      <div><b>{w.reports}</b><small>Mud reports</small></div>
-      <div><b>{w.lastReport ? fmtDate(w.lastReport) : "—"}</b><small>Last report</small></div>
+  const reports = w.reportList || [], docs = w.documents || [];
+  return <div className="wp-panel wp-wv">
+    <div className="wp-wv-head">
+      <p className="wp-wv-op">{w.operator || "Operator not recorded"}</p>
+      <h2>{w.name}</h2>
+      <p className="wp-wv-sub">{[w.licence && "Licence " + w.licence, w.location, w.province].filter(Boolean).join(" · ")}</p>
+      {w.status && <span className="wp-wv-status">{w.status}</span>}
     </div>
-    <div className="wp-panel-sec"><dl className="wp-mini-kv">
-      <dt>Spud</dt><dd>{w.spud ? fmtDate(w.spud) : "—"}</dd>
-      <dt>Released</dt><dd>{w.released ? fmtDate(w.released) : "—"}</dd>
-      <dt>Formation</dt><dd>{w.formation || "—"}</dd>
-      <dt>Field</dt><dd>{w.field || "—"}</dd>
-      {(w.contractor || w.rig) && <><dt>Drilled by</dt><dd>{[w.contractor, w.rig && "Rig " + w.rig].filter(Boolean).join(" · ")}</dd></>}
-    </dl></div>
+    {(w.contractor || w.rig) && <div className="wp-wv-card is-drill"><small>Drilling company</small><b>{w.contractor || "Not recorded"}</b>{w.rig && <span>Rig {w.rig}</span>}</div>}
+    <div className="wp-wv-facts">
+      <div className="wp-wv-card"><small>Spud → Released</small><b>{w.spud ? fmtDate(w.spud) : "—"} → {w.released ? fmtDate(w.released) : "—"}</b><span>{w.reports} mud report{w.reports === 1 ? "" : "s"}</span></div>
+      <div className="wp-wv-card"><small>Total depth</small><b>{w.td ? qty(w.td) + " m MD" : "—"}</b></div>
+      <div className="wp-wv-card"><small>Formation · Field</small><b>{w.formation || "—"}</b>{w.field && <span>{w.field} field</span>}</div>
+      <div className="wp-wv-card"><small>Last report</small><b>{w.lastReport ? fmtDate(w.lastReport) : "—"}</b></div>
+    </div>
     <div className="wp-panel-sec"><p className="wp-card-title">Products used {w.showPricing && <span>with price</span>}</p>
       {!w.products.length && <p className="wp-muted">No products recorded.</p>}
       {w.products.length > 0 && <table className="wp-table"><thead><tr><th>Product</th><th className="is-num">Used</th>{w.showPricing && <th className="is-num">Price</th>}</tr></thead>
         <tbody>{w.products.map((p, i) => <tr key={p.name + i}><td>{p.name}<small className="wp-muted"> {p.unit}</small></td><td className="is-num">{qty(p.used)}</td>{w.showPricing && <td className="is-num">{p.price != null ? "$" + p.price.toFixed(2) : "—"}</td>}</tr>)}</tbody></table>}
     </div>
+    <div className="wp-panel-sec"><p className="wp-card-title">Recent mud reports <span>{w.reports}</span></p>
+      {!reports.length && <p className="wp-muted">No mud reports recorded.</p>}
+      {reports.map((r) => can("wells")
+        ? <a key={r.id} className="wp-mini-row" href={"/wells/" + encodeURIComponent(id) + "/fluids/reports/" + encodeURIComponent(r.id)} target="_blank" rel="noopener noreferrer"><b>{r.n ? "Report " + r.n : "Report"}{r.date ? " · " + fmtDate(r.date) : ""}</b><span>{[r.section, r.mud].filter(Boolean).join(" · ")}</span></a>
+        : <p key={r.id} className="wp-mini-row"><b>{r.n ? "Report " + r.n : "Report"}{r.date ? " · " + fmtDate(r.date) : ""}</b><span>{[r.section, r.mud].filter(Boolean).join(" · ")}</span></p>)}
+    </div>
+    {docs.length > 0 && <div className="wp-panel-sec"><p className="wp-card-title">Documents</p>
+      {docs.map((d, i) => <a key={i} className="wp-mini-row" href={d.url} target="_blank" rel="noopener noreferrer"><b>{d.name}</b><span>{[d.kind, d.date ? fmtDate(d.date) : ""].filter(Boolean).join(" · ")}</span></a>)}</div>}
     {can("wells") && <div className="wp-panel-actions"><a className="wp-btn is-primary" href={"/wells/" + encodeURIComponent(id)} target="_blank" rel="noopener noreferrer">Open in Wells<ExternalLink size={15} aria-hidden="true" /></a></div>}
   </div>;
 }

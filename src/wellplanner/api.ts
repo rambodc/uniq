@@ -27,7 +27,7 @@ export type TemplateItem = { id: string; name: string; title: string; version: n
 
 export type ListPage = { rows: LicenceRow[]; total: number; counts: { all: number; new: number; draft: number; ready: number }; next: number | null; matches?: string[] };
 export const loadList = (d: { tab: string; q: string; bounds: [number, number, number, number] | null; offset: number; limit: number; desk: boolean }) => call<ListPage>("wpList", d, 90_000);
-export type WellSummary = { id: string; name: string; operator: string; licence: string; spud: string | null; released: string | null; td: number | null; formation: string; field: string; reports: number; lastReport: string | null; contractor: string; rig: string; products: { name: string; unit: string; used: number; price?: number }[]; showPricing: boolean };
+export type WellSummary = { id: string; name: string; operator: string; licence: string; spud: string | null; released: string | null; td: number | null; formation: string; field: string; reports: number; lastReport: string | null; contractor: string; rig: string; status?: string; location?: string; province?: string; reportList?: { id: string; n: number | null; date: string | null; section: string; mud: string }[]; documents?: { name: string; kind: string; date: string | null; url: string }[]; products: { name: string; unit: string; used: number; price?: number }[]; showPricing: boolean };
 export const wellCache = new Map<string, WellSummary>();
 export const loadWell = (id: string) => call<WellSummary>("wpWell", { id }, 60_000).then((d) => { wellCache.set(id, d); return d; });
 export type AerWellDetail = {

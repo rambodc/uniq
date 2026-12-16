@@ -18,11 +18,10 @@ import { RightPanel } from "./RightPanel";
 
 type Tab = "all" | Status;
 const TABS: { id: Tab; label: string }[] = [{ id: "all", label: "All" }, { id: "new", label: "New" }, { id: "draft", label: "Draft" }, { id: "ready", label: "Ready" }];
-const SCROLL_KEY = "wp.home.scroll", LIST_KEY = "wp.home.list", BOUNDS_KEY = "wp.home.bounds", PAGE = 10;
+const SCROLL_KEY = "wp.home.scroll", LIST_KEY = "wp.home.list", PAGE = 10;
 let memo: HomeData | null = null;
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayHead = (s: string | null) => { if (!s) return "Older"; const d = new Date(s + "T12:00:00"); return DAY[d.getDay()] + ", " + MON[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear(); };
-type Bounds = [number, number, number, number];
 
 export default function Home() {
   const [params, setParams] = useSearchParams();
@@ -33,16 +32,10 @@ export default function Home() {
   const picked = !!(sel || wellId || aerId);
   const [data, setData] = useState<HomeData | null>(memo);
   const [error, setError] = useState("");
-  const [bounds, setBounds] = useState<Bounds | null>(null);
   const [note, setNote] = useState("");
   const desk = useIsDesktop();
   const listRef = useRef<HTMLDivElement>(null);
-  const lastB = useRef<Bounds | null>(null);
-  useEffect(() => { if (lastB.current && !picked) { try { sessionStorage.setItem(BOUNDS_KEY, JSON.stringify(lastB.current)); } catch { /* private */ } } }, [bounds, picked]);
   const restoreViewRef = useRef(false);
-  const [restoreTo, setRestoreTo] = useState<Bounds | null>(null);
-  const selRef = useRef(picked);
-  useEffect(() => { selRef.current = picked; }, [picked]);
   const sentinel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -57,19 +50,22 @@ export default function Home() {
   useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 300); return () => clearTimeout(t); }, [q]);
   const searching = term.length > 0;
   // Desktop list follows the map area (once the map has reported it); a search ignores the map area. Phones list everything.
-  const areaKey = desk && !searching ? (bounds ? bounds.map((v) => v.toFixed(3)).join(",") : null) : "";
-  const key = [tab, term.toLowerCase(), areaKey, desk ? "d" : "m"].join("|");
+  // The list never follows the map: it always shows all licences (tabs, search, infinite scroll).
+  const key = [tab, term.toLowerCase(), desk ? "d" : "m"].join("|");
   const [list, setList] = useState<{ key: string; rows: LicenceRow[]; next: number | null; total: number; counts: ListPage["counts"]; matches: string[] | null } | null>(null);
   const [listErr, setListErr] = useState(""), [more, setMore] = useState(false);
   const seq = useRef(0);
   // Coming back via Back: ask for everything that was loaded before, in one page, so the scroll position can be restored.
-  const [want] = useState(() => { try { const saved = JSON.parse(sessionStorage.getItem(LIST_KEY) || "null"); return saved && saved.n > PAGE ? Number(saved.n) : 0; } catch { return 0; } });
-  const wantUsed = useRef(false);
   useEffect(() => {
-    if (!data || areaKey === null) return;
+    if (!data) return;
     const id = ++seq.current;
-    const n = wantUsed.current ? 0 : want; wantUsed.current = true;
-    loadList({ tab, q: term, bounds: areaKey ? bounds : null, offset: 0, limit: n > PAGE ? n : PAGE, desk }).then((p) => {
+    // Re-fetch as many rows as were loaded before (Back), as long as tab and search are the same.
+    let n = PAGE;
+    try {
+      const sv = JSON.parse(sessionStorage.getItem(LIST_KEY) || "null");
+      if (sv && sv.key === key && sv.n > PAGE) n = Number(sv.n);
+    } catch { /* ignore */ }
+    loadList({ tab, q: term, bounds: null, offset: 0, limit: n > PAGE ? n : PAGE, desk }).then((p) => {
       if (id !== seq.current) return;
       setListErr(""); setList({ key, rows: p.rows, next: p.next, total: p.total, counts: p.counts, matches: term ? p.matches || [] : null });
     }).catch((e) => id === seq.current && setListErr(errorText(e, "The list could not be loaded. Try again.")));
@@ -80,7 +76,7 @@ export default function Home() {
     const id = seq.current;
     setMore(true);
     try {
-      const p = await loadList({ tab, q: term, bounds: areaKey ? bounds : null, offset: list.next, limit: PAGE, desk });
+      const p = await loadList({ tab, q: term, bounds: null, offset: list.next, limit: PAGE, desk });
       if (id !== seq.current) return;
       setList((cur) => cur && cur.key === key ? { ...cur, rows: [...cur.rows, ...p.rows.filter((r) => !cur.rows.some((x) => x.licence === r.licence))], next: p.next, total: p.total, counts: p.counts } : cur);
     } catch (e) { if (id === seq.current) setListErr(errorText(e, "More licences could not be loaded.")); }
@@ -116,7 +112,6 @@ export default function Home() {
     const back = !!wasSel.current && !picked; wasSel.current = picked;
     if (!back || !desk) return;
     const y = Number(sessionStorage.getItem(SCROLL_KEY) || 0);
-    if (lastB.current) { setBounds(lastB.current); setRestoreTo(lastB.current); }
     restoring.current = true;
     requestAnimationFrame(() => { if (listRef.current) listRef.current.scrollTop = y; requestAnimationFrame(() => { restoring.current = false; }); });
   }, [picked, desk]);
@@ -178,7 +173,7 @@ export default function Home() {
       {listBox}
     </aside>
     <section className="wp-mapwrap">
-      <HomeMap data={data} statusOf={statusOf} pick={pick} onBounds={(b) => { if (!selRef.current) { lastB.current = b; setBounds(b); } else if (!lastB.current) { try { const sb = JSON.parse(sessionStorage.getItem(BOUNDS_KEY) || "null"); if (Array.isArray(sb) && sb.length === 4) lastB.current = sb as Bounds; } catch { /* private */ } } }} onPick={setPick} matches={matchSet} aroundFor={aroundFor} restoreViewRef={restoreViewRef} restoreTo={restoreTo} />
+      <HomeMap data={data} statusOf={statusOf} pick={pick} onPick={setPick} matches={matchSet} aroundFor={aroundFor} restoreViewRef={restoreViewRef} />
       {!data.wells.length && <div className="wp-map-load"><WpLoader label="Loading wells…" /></div>}
     </section>
     {pick && <aside className="wp-right" aria-label="Details">
