@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageShell from "../auth/Shell";
 import { useAuth } from "../auth/AuthContext";
@@ -6,12 +7,19 @@ import { aroundCache, errorText, licenceCache, loadAround, loadLicence, startDra
 import { BASE, DesktopNote, Head, StatusChip, fmtDate, qty, useBack, useIsDesktop, useScrollMemory, WpLoader } from "./ui";
 import MiniMap from "./MiniMap";
 import Formations from "./Formations";
+import { RightPanel } from "./RightPanel";
+import type { Pick } from "./HomeMap";
+import type { HomeData } from "./api";
 
 export default function LicencePage() {
   const { licence = "" } = useParams();
   const [data, setData] = useState<LicenceData | null>(licenceCache.get(licence) || null);
   const [around, setAround] = useState<AroundData | null>(aroundCache.get(licence) || null);
   const [error, setError] = useState("");
+  const [params, setParams] = useSearchParams();
+  const sel = params.get("sel") || "", wellId = params.get("well") || "", aerId = params.get("aer") || "";
+  const pick: Pick = sel ? { kind: "lic", id: sel } : wellId ? { kind: "well", id: wellId } : aerId ? { kind: "aer", id: aerId } : null;
+  const setPick = (p: Pick) => { const n = new URLSearchParams(params); n.delete("sel"); n.delete("well"); n.delete("aer"); if (p) n.set(p.kind === "lic" ? "sel" : p.kind === "well" ? "well" : "aer", p.id); setParams(n, { replace: true }); };
   const [tab, setTab] = useState<"uniq" | "aer">("uniq");
   const [starting, setStarting] = useState(false), [startError, setStartError] = useState("");
   const back = useBack(BASE);
@@ -41,7 +49,7 @@ export default function LicencePage() {
   for (const w of data?.nearby || []) for (const p of w.products.slice(0, 8)) products.set(p.name, (products.get(p.name) || 0) + 1);
   const topProducts = [...products.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map((x) => x[0]);
   const aerNear = (around?.aer || []).filter((w) => w.km <= 5);
-  return <PageShell title={l?.name || "Licence"} appId="wellPlanner" back onBack={back} hideHead>
+  return <PageShell title={l?.name || "Licence"} appId="wellPlanner" back onBack={(e) => { if (pick) { e?.preventDefault(); setPick(null); return; } back(e); }} hideHead>
     <div className="wp">
       {error && <p className="wp-error">{error}</p>}
       {!data && !error && <WpLoader block label="Loading licence…" />}
@@ -51,7 +59,7 @@ export default function LicencePage() {
         <p className="wp-muted">{[l.operator, l.field, l.zone, "Issued " + fmtDate(l.issued)].filter(Boolean).join(" · ")}</p>
         {startError && <p className="wp-error">{startError}</p>}
         {!desk && <DesktopNote what="plan this well" />}
-        {desk && <div className="wp-lgrid">
+        {desk && <div className="wp-lwrap"><div className="wp-lgrid">
           <section className="wp-card">
             <p className="wp-card-title">The well</p>
             <dl className="wp-mini-kv">
@@ -63,7 +71,7 @@ export default function LicencePage() {
             <Formations data={around} zone={l.zone} max={12} />
           </section>
           <section className="wp-card is-flush wp-lmap">
-            {l.lat != null && l.lon != null ? <MiniMap center={{ lat: l.lat, lon: l.lon }} wells={data.nearby} aer={aerNear} /> : <p className="wp-empty">This licence has no location yet.</p>}
+            {l.lat != null && l.lon != null ? <MiniMap center={{ lat: l.lat, lon: l.lon }} wells={data.nearby.map((w) => ({ ...w, id: w.id }))} aer={aerNear.map((w) => ({ ...w, id: w.licence }))} pick={pick} onPick={setPick} hereLicence={l.licence} /> : <p className="wp-empty">This licence has no location yet.</p>}
           </section>
           <section className="wp-card">
             <p className="wp-card-title">What nearby UniqEnergy wells ran</p>
@@ -81,8 +89,13 @@ export default function LicencePage() {
             </table></div>
             {tab === "aer" && !around && <WpLoader label="Loading AER wells…" />}
           </section>
+        </div>
+        {pick && <aside className="wp-right wp-lright" aria-label="Details"><RightPanel pick={pick} data={miniHome()} statusOf={() => status} licenceRow={l} onClose={() => setPick(null)} onPick={setPick} /></aside>}
         </div>}
       </>}
     </div>
   </PageShell>;
 }
+
+/** The licence page has no home data; the AER panel finds nearby AER wells in the around cache, and spuds are not needed here. */
+function miniHome(): HomeData { return { days: 45, licences: [], status: {}, wells: [], spuds: [] }; }

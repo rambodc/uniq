@@ -8,10 +8,10 @@ import { bq, cached, licenceFacts, licenceId } from "./wellplanner-functions.js"
 import { formationTops } from "./wellplanner-program.js";
 import { HttpsError } from "firebase-functions/v2/https";
 
-const AER_SQL = "SELECT s.licence_number AS licence, ANY_VALUE(v.well_name) AS name, ANY_VALUE(s.licensee) AS operator, ANY_VALUE(s.spud_date) AS spud, ANY_VALUE(g.final_total_depth) AS td, " +
+const AER_SQL = "SELECT s.licence_number AS licence, ANY_VALUE(v.well_name) AS name, ANY_VALUE(s.licensee) AS operator, ANY_VALUE(s.spud_date) AS spud, ANY_VALUE(g.final_total_depth) AS td, ANY_VALUE(l1.terminating_zone) AS zone, " +
   "ANY_VALUE(s.sh_actual_latitude) AS lat, ANY_VALUE(s.sh_actual_longitude) AS lon, " +
   "ST_DISTANCE(ST_GEOGPOINT(ANY_VALUE(s.sh_actual_longitude), ANY_VALUE(s.sh_actual_latitude)), ST_GEOGPOINT(@lon, @lat)) / 1000 AS km " +
-  "FROM aer.aer_st37_surface_hole s LEFT JOIN aer.aer_st37_well_geometry g USING (licence_number) LEFT JOIN aer.v_well_locations_approx v USING (licence_number) " +
+  "FROM aer.aer_st37_surface_hole s LEFT JOIN aer.aer_st37_well_geometry g USING (licence_number) LEFT JOIN aer.v_well_locations_approx v USING (licence_number) LEFT JOIN aer.aer_st1_licences l1 USING (licence_number) " +
   "WHERE s.sh_actual_latitude IS NOT NULL AND s.licence_number != @licence AND s.spud_date IS NOT NULL AND ST_DWITHIN(ST_GEOGPOINT(s.sh_actual_longitude, s.sh_actual_latitude), ST_GEOGPOINT(@lon, @lat), 100000) " +
   "GROUP BY s.licence_number ORDER BY km LIMIT 80";
 const NEAREST_SQL = "SELECT uwi, ANY_VALUE(uwi_formatted) AS label, ST_DISTANCE(ANY_VALUE(location), ST_GEOGPOINT(@lon, @lat)) / 1000 AS km, COUNT(*) AS n FROM ags.gfa_v4_picks " +
@@ -28,7 +28,7 @@ const nearestPicks = (lat, lon) => cached("near-picks" + lat.toFixed(3) + lon.to
 });
 const aerAround = (licence, lat, lon) => cached("aer-around" + licence, 10 * 60_000, async () => {
   try {
-    return (await bq(AER_SQL, { licence, lat, lon })).map((r) => ({ licence: r.licence, name: titleCase(r.name), operator: titleCase(r.operator), spud: r.spud, td: r.td ? Math.round(r.td) : null, lat: r.lat, lon: r.lon, km: Math.round(r.km * 10) / 10 }));
+    return (await bq(AER_SQL, { licence, lat, lon })).map((r) => ({ licence: r.licence, name: titleCase(r.name), operator: titleCase(r.operator), spud: r.spud, td: r.td ? Math.round(r.td) : null, formation: titleCase(r.zone), lat: r.lat, lon: r.lon, km: Math.round(r.km * 10) / 10 }));
   } catch (e) { console.warn("wellplanner aer around", String(e?.message || e).slice(0, 200)); return []; }
 });
 
