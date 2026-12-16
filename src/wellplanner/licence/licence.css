@@ -2,7 +2,6 @@
 .wpl{--wp-coral:#f05a3c;display:grid;gap:14px;min-width:0;color:var(--portal-text)}
 .wpl *{box-sizing:border-box}
 .wpl-page{display:block}
-.wpl-printhead{display:none}
 .wpl-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
 .wpl-head-t{min-width:0}
 .wpl-eyebrow{margin:0 0 4px;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--wp-coral)}
@@ -82,11 +81,4 @@
 .wpl-xt b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wpl-xt small{font-size:12px;color:var(--portal-muted)}
 .wpl-x .wpl-map{flex:1;height:auto;border-radius:0;border:0}
-
-/* Report: the page printed on white with the UniqEnergy logo */
-@media print{
-  .portal-bar,.portal-back-link,.wpl-acts,.wpl-tabs,.wpl-mtl,.wpl-mtr,.wpl-mbl,.tp-bar{display:none!important}
-  .wpl-printhead{display:block;margin-bottom:8px}.wpl-printhead img{height:42px;width:auto}
-  .wpl-card,.wpl-kpi{break-inside:avoid}
-}
 .wpl.is-phone{padding:0 14px 28px}

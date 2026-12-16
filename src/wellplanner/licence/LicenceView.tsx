@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { Map as MlMap } from "maplibre-gl";
 import { ArrowUpRight, ChevronRight, Maximize2, Minimize2, Minus, Monitor, Plus, RotateCcw, X } from "lucide-react";
 import { useAuth } from "../../auth/AuthContext";
@@ -45,8 +45,6 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
   const cbAround = useRef(onAround);
   useEffect(() => { cbAround.current = onAround; });
   const compact = mode !== "full";
-  const loc = useLocation();
-  const printAsked = mode === "full" && new URLSearchParams(loc.search).get("print") === "1";
 
   useEffect(() => {
     let live = true;
@@ -58,25 +56,6 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
   }, [licence]);
   useEffect(() => () => cbAround.current?.(null), []);
 
-  // Report from the panel opens the full page with ?print=1: print once the page and its map have loaded, then drop
-  // ?print=1 from the URL (same history entry) so Back, refresh or reopening the page never opens the print dialog again.
-  const printed = useRef(false);
-  useEffect(() => {
-    if (!printAsked || printed.current || !data || !around) return;
-    const strip = () => {
-      const u = new URL(window.location.href);
-      if (!u.searchParams.has("print")) return;
-      u.searchParams.delete("print");
-      window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
-    };
-    const t = setTimeout(() => {
-      printed.current = true;
-      window.addEventListener("afterprint", strip, { once: true });
-      window.print();
-      strip();
-    }, 2500);
-    return () => clearTimeout(t);
-  }, [printAsked, data, around]);
   const l = data?.licence;
   const status = data?.program?.status || "new";
   const homeRow = around?.licences.find((x) => x.licence === licence);
@@ -133,7 +112,6 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
   </div>;
 
   const body = <div className={"wpl" + (compact ? " is-compact" : "") + (mode === "phone" ? " is-phone" : "")}>
-    <div className="wpl-printhead"><img src="/brand/uniqenergy-logo-light-text.png" alt="UniqEnergy" /></div>
     {error && <p className="wp-error">{error}</p>}
     {!data && !error && <WpLoader block label="Loading licence…" />}
     {l && <>
@@ -145,7 +123,6 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
           {status === "new" && homeRow?.status === "spudded" && homeRow.spud && <p className="wpl-spud">Spudded {niceDate(homeRow.spud)}{homeRow.contractor ? " · " + homeRow.contractor : ""}{homeRow.rig ? " · Rig " + homeRow.rig : ""}</p>}
         </div>
         {mode !== "phone" && desk && <div className="wpl-acts">
-          <button type="button" className="wp-btn" onClick={() => (panel ? navigate(licHref(licence) + "?print=1") : window.print())}>Report</button>
           {status === "new" ? <button type="button" className="wp-btn is-primary" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start draft"}</button>
             : <Link className="wp-btn is-primary" to={BASE + "/p/" + l.licence}>Open draft</Link>}
         </div>}
