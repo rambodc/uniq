@@ -36,7 +36,7 @@ export default function ReportPage() {
   const ready = state?.key === key ? state : null;
   const report = ready ? ready.report : undefined;
   const title = report ? `Report #${String(report.reportNumber ?? "")}${report.reportDay ? ` · ${dayLabel(report.reportDay)}` : ""}` : "Report";
-  return <WellsPage title={title} eyebrow={well ? `Wells · ${String(well.name || "")}` : "Wells"} backTo={`/wells/${encodeURIComponent(id)}/fluids/reports`}>
+  return <WellsPage title={title} eyebrow={well ? `Uniq Wells · ${String(well.name || "")}` : "Uniq Wells"} backTo={`/wells/${encodeURIComponent(id)}/fluids/reports`}>
     {report === undefined ? <SkelCard label="Loading report…" cards={3} lines={4} /> : !report || !ready ? <h2>That report is not in the copy.</h2> : <Body id={id} well={well} report={report} reportId={reportKey} inventory={ready.inventory} all={ready.all} />}
   </WellsPage>;
 }
