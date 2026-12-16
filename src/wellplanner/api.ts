@@ -6,7 +6,7 @@ async function call<T>(name: string, data: unknown = {}, timeout = 60_000): Prom
   const run = () => httpsCallable<unknown, T>(functions, name, { timeout })(data).then((r) => r.data);
   try { return await run(); } catch (error) {
     const code = String((error as { code?: string })?.code ?? "");
-    if (!/unavailable|deadline-exceeded/.test(code) || !/^wp(Home|Licence|MudSystems|MudSystem|Templates|Settings|Program|History|List|Well)$/.test(name)) throw error;
+    if (!/unavailable|deadline-exceeded/.test(code) || !/^wp(Home|Licence|MudSystems|MudSystem|Templates|Settings|Program|History|List|Well|AerWell)$/.test(name)) throw error;
     await new Promise((r) => setTimeout(r, 800));
     return run();
   }
@@ -30,6 +30,14 @@ export const loadList = (d: { tab: string; q: string; bounds: [number, number, n
 export type WellSummary = { id: string; name: string; operator: string; licence: string; spud: string | null; released: string | null; td: number | null; formation: string; field: string; reports: number; lastReport: string | null; contractor: string; rig: string; products: { name: string; unit: string; used: number; price?: number }[]; showPricing: boolean };
 export const wellCache = new Map<string, WellSummary>();
 export const loadWell = (id: string) => call<WellSummary>("wpWell", { id }, 60_000).then((d) => { wellCache.set(id, d); return d; });
+export type AerWellDetail = {
+  licence: string; name: string; operator: string; status: string; statusDate: string | null; licenceStatus: string; fluid: string; wellType: string; spud: string | null;
+  td: number | null; tvd: number | null; formation: string; formationTvd: number | null; production: { m: string; oil: number; gas: number; water: number }[];
+  frac: { jobs: { start: string | null; end: string | null; stages: number | null; water: number | null }[]; purposes: string[] } | null;
+  pressureTests: { date: string | null; kind: string; kpa: number | null; depth: number | null }[];
+};
+export const aerWellCache = new Map<string, AerWellDetail>();
+export const loadAerWell = (licence: string) => call<AerWellDetail>("wpAerWell", { licence }, 60_000).then((d) => { aerWellCache.set(licence, d); return d; });
 export const loadHome = () => call<HomeData>("wpHome", {}, 90_000);
 export const licenceCache = new Map<string, LicenceData>();
 export const aroundCache = new Map<string, AroundData>();

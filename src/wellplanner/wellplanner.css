@@ -272,3 +272,11 @@ a.wp-mini-row:hover b{text-decoration:underline}
 .wp-minimap-wrap .wp-layers{right:50px;top:10px}
 .wp-lwrap{position:relative}
 .wp-lright{border:1px solid var(--portal-line);border-radius:16px;overflow:hidden;box-shadow:var(--portal-shadow)}
+
+/* AER well details: small monthly production chart */
+.wp-prod svg{display:block;width:100%;height:120px}
+.wp-prod-axis{stroke:var(--portal-line);stroke-width:1}
+.wp-prod-x{display:flex;justify-content:space-between;color:var(--portal-muted);font-size:11px;margin-top:2px}
+.wp-prod-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin-top:6px}
+.wp-prod-legend span{display:inline-flex;align-items:center;gap:5px}
+.wp-prod-legend i{width:9px;height:9px;border-radius:2px;display:inline-block}
