@@ -40,7 +40,7 @@ const city = (code: string, name: string) => warehouseLabel(code, name).split(" 
 export default function ProductPage() {
   const { id = "" } = useParams();
   const cat = useCatalog();
-  const { to: back, onBack } = useBackTo("/inventory-bot");
+  const { to: back, onBack } = useBackTo("/inventory-bot/xpress");
   const dl = useDetailLink();
   const xp = useLoad(loadXpressInventory);
   const mim = useLoad(loadMimInventory);

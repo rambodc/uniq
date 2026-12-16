@@ -29,14 +29,14 @@ export function MainTabs({ on, title, notes = true }: { on: "xpress" | "mim" | "
   return <><h2 className="ib-pagetitle">{title ?? PAGE_TITLE[on]}</h2>{notes && <RunNotes />}<nav className="inv-tabs ib-tabs" aria-label="Inventory">
     {tab("usage", "/inventory-bot/usage", "Product Usage")}
     {tab("count", "/inventory-bot/count", "Inventory Count")}
-    {tab("xpress", "/inventory-bot", "Xpress Inventory")}
+    {tab("xpress", "/inventory-bot/xpress", "Xpress Inventory")}
     {tab("mim", "/inventory-bot/mim", "MIM Inventory")}
     {tab("rigs", "/inventory-bot/rigs", "On Rigs")}
   </nav></>;
 }
 function SubTabs({ on, count }: { on: "inv" | "tickets"; count?: number }) {
   return <div className="ib-sub" role="tablist" aria-label="Xpress">
-    <Link role="tab" aria-selected={on === "inv"} to="/inventory-bot" className={on === "inv" ? "on" : ""}>Inventory</Link>
+    <Link role="tab" aria-selected={on === "inv"} to="/inventory-bot/xpress" className={on === "inv" ? "on" : ""}>Inventory</Link>
     <Link role="tab" aria-selected={on === "tickets"} to="/inventory-bot/tickets" className={on === "tickets" ? "on" : ""}>Tickets{count ? <b>{nf(count)}</b> : null}</Link>
   </div>;
 }
