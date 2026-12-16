@@ -104,7 +104,7 @@
 
 .pu-stats.pu-stats4{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:1100px){.pu-stats.pu-stats4{grid-template-columns:repeat(2,1fr)}}
 .pu-panel>.sp-panel{margin:4px 0 12px}
-/* Rigs using this product (Product Usage expanded row). Whole row is the link; opens the rig on the Rigs page in a new tab. */
+/* Wells using this product (Product Usage expanded row). Whole row is the link; opens the well page in the Wells mini app in a new tab. */
 .pu-rigs{display:grid;gap:8px}
 .pu-rigs .pu-h small{font-weight:500;color:var(--portal-muted)}
 .pu-riglist{list-style:none;margin:0;padding:0;display:grid;gap:6px}

@@ -77,10 +77,10 @@ function rigsUsing(row: Urow, ix: Ix): RigUse[] {
 }
 function RigsUsing({ row, rigs }: { row: Urow; rigs: { data: Ix | null; error: string; loading: boolean } }) {
   const list = rigs.data ? rigsUsing(row, rigs.data) : [];
-  return <section className="pu-rigs" aria-label={"Rigs using " + row.name}>
-    <h3 className="pu-h">Rigs using this product{list.length ? <small> · {list.length} {list.length === 1 ? "rig" : "rigs"}</small> : null}</h3>
-    {rigs.error ? <p className="ib-hint">The rig list could not be loaded right now.</p> : !rigs.data ? <p className="ib-hint">Loading rigs…</p> : !list.length ? <p className="ib-hint">No active rig has this product counted right now.</p> : <ul className="pu-riglist">
-      {list.map((r) => <li key={r.id}><a href={"/inventory-bot/rigs?rig=" + encodeURIComponent(r.id)} target="_blank" rel="noopener noreferrer">
+  return <section className="pu-rigs" aria-label={"Wells using " + row.name}>
+    <h3 className="pu-h">Wells using this product{list.length ? <small> · {list.length} {list.length === 1 ? "well" : "wells"}</small> : null}</h3>
+    {rigs.error ? <p className="ib-hint">The well list could not be loaded right now.</p> : !rigs.data ? <p className="ib-hint">Loading wells…</p> : !list.length ? <p className="ib-hint">No active well has this product counted right now.</p> : <ul className="pu-riglist">
+      {list.map((r) => <li key={r.id}><a href={"/wells/" + encodeURIComponent(r.id)} target="_blank" rel="noopener noreferrer">
         <span className="pu-rign">{r.name}<small>{[r.rig && "Rig " + r.rig, r.operator, r.paused ? "Paused" : "Active", r.lastReport ? "last report " + day(r.lastReport) : "no report yet"].filter(Boolean).join(" · ")}</small></span>
         <b>{qty(r.counted)}<small>{row.pack}</small></b><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}
     </ul>}
