@@ -1,0 +1,17 @@
+/* Well Planner read-only well view (people with Well Planner but not Wells): no refresh (it asks the Wells backend),
+   no links into the Wells mini app (report pages, the Wells map), and a "Read-only" label where "Open full page" is. */
+.wt-ro .wx-refresh{display:none}
+.wt-ro a[href*="/fluids/reports/"],.wt-ro a[href*="well="],.wt-ro .wo-map-hit{pointer-events:none;cursor:default}
+.wt-ro a[href*="/fluids/reports/"]{color:inherit;text-decoration:none}
+.wt-ro a.wt-more{display:none}
+.wt-ro-note{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;opacity:.7}
+/* phone: the read-only well page fills the screen (the panel frame styles are desktop-only in wellsHome.css) */
+@media (max-width:760px){
+  .wph.wh.wph-wellpage{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;background:var(--portal-bg,#06202b);color:var(--portal-text,inherit);padding-top:env(safe-area-inset-top)}
+  .wph-wellpage .wt-panel{display:flex;flex-direction:column;min-height:0;height:100%}
+  .wph-wellpage .wt-panelbar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--wh-line2,rgba(163,215,225,.24))}
+  .wph-wellpage .wt-x{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--wh-line2,rgba(163,215,225,.24));border-radius:50%;background:none;color:inherit;cursor:pointer}
+  .wph-wellpage .wt-full{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--wh-line2,rgba(163,215,225,.24));border-radius:999px;background:none;color:inherit;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+  .wph-wellpage .wph-wellback{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px 0 8px;border:0;border-radius:999px;background:none;color:inherit;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+  .wph-wellpage .wt-panelbody{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 28px}
+}

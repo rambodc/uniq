@@ -131,7 +131,7 @@ export default function PlannerHome() {
     update({ sel: "lic:" + id, pt: "" });
   };
   const pickWell = (id: string) => {
-    if (phone) { navigate(wellHref(id, "info", here())); return; }
+    if (phone) { if (canWells) navigate(wellHref(id, "info", here())); else navigate(BASE + "/well/" + encodeURIComponent(id) + "?back=" + encodeURIComponent(here())); return; }
     update({ sel: "well:" + id, pt: "" });
   };
 
@@ -261,9 +261,9 @@ export default function PlannerHome() {
         panel={{ onFull: () => navigate(licHref(selLic) + (panelR !== 5 ? "?r=" + panelR : "")), onClose: () => update({ sel: "" }), onExpand: (r) => navigate(licHref(selLic) + "?x=1" + (r !== 5 ? "&r=" + r : "")) }} />
     </aside>}
     {selWell && <aside className="wh-right" aria-label="Well page">
-      {canWells ? <WellView panel={{ id: selWell, tab: st.pt || "info", onTab: (t) => update({ pt: t }), onClose: () => update({ sel: "", pt: "" }), onFull: () => window.open(wellHref(selWell, st.pt || "info", here()), "_blank", "noopener") }} />
-        : <div className="wt-panel"><div className="wt-panelbar"><span /><button type="button" className="wt-x" aria-label="Close well page" onClick={() => update({ sel: "", pt: "" })}><X size={18} /></button></div>
-          <div className="wt-panelbody"><p className="portal-empty">You need access to the Wells mini app to see this well. Ask your admin to turn on Wells for your account.</p></div></div>}
+      <WellView key={selWell} panel={{ id: selWell, tab: st.pt || "info", onTab: (t) => update({ pt: t }), onClose: () => update({ sel: "", pt: "" }), readOnly: !canWells,
+        plannerHref: (other) => BASE + "?" + writeState({ ...st, sel: "well:" + other, pt: "" }, defDays).toString(),
+        onFull: () => window.open(wellHref(selWell, st.pt || "info", here()), "_blank", "noopener") }} />
     </aside>}
   </div>;
 }
