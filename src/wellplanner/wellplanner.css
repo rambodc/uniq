@@ -280,3 +280,32 @@ a.wp-mini-row:hover b{text-decoration:underline}
 .wp-prod-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin-top:6px}
 .wp-prod-legend span{display:inline-flex;align-items:center;gap:5px}
 .wp-prod-legend i{width:9px;height:9px;border-radius:2px;display:inline-block}
+
+/* Right panel fits its width: no sideways scrolling */
+.wp-right, .wp-right-in, .wp-right .wp-panel{overflow-x:hidden;max-width:100%;min-width:0}
+.wp-right .wp-panel > *{max-width:100%;min-width:0}
+.wp-right .wp-mini-row{min-width:0}
+.wp-right .wp-mini-row b{flex:1 1 auto;min-width:0}
+.wp-right .wp-mini-row span{flex:none;max-width:55%;white-space:normal;text-align:right;overflow-wrap:anywhere}
+.wp-right .wp-table{table-layout:fixed;width:100%}
+.wp-right .wp-table th{white-space:normal;overflow-wrap:anywhere;padding:6px}
+.wp-right .wp-table td{overflow-wrap:anywhere;padding:6px}
+.wp-right .wp-fm td:first-child{align-items:flex-start}
+.wp-right .wp-panel-head .wp-row-text{min-width:0}
+.wp-right .wp-panel-head b, .wp-right .wp-panel-head small{overflow-wrap:anywhere}
+.wp-right .wp-kpis > div{min-width:0}
+.wp-right .wp-kpis b{overflow-wrap:anywhere}
+
+/* UniqEnergy well panel: condensed Wells well view */
+.wp-wv-head{display:grid;gap:3px}
+.wp-wv-head h2{margin:0;font-size:19px;line-height:1.2;letter-spacing:-.01em;overflow-wrap:anywhere}
+.wp-wv-op{margin:0;color:var(--portal-muted);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.wp-wv-sub{margin:0;color:var(--portal-muted);font-size:12.5px;overflow-wrap:anywhere}
+.wp-wv-status{justify-self:start;margin-top:4px;padding:3px 9px;border-radius:999px;background:rgba(28,231,190,.16);color:inherit;font-size:12px;font-weight:700}
+.wp-wv-facts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.wp-wv-card{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--portal-line);border-left:3px solid #1ce7be;border-radius:12px;min-width:0}
+.wp-wv-card.is-drill{border-left-color:#f5a524}
+.wp-wv-card small{color:var(--portal-muted);font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.wp-wv-card b{font-size:13.5px;overflow-wrap:anywhere}
+.wp-wv-card span{color:var(--portal-muted);font-size:12px;overflow-wrap:anywhere}
+.wp-wv-facts .wp-wv-card:first-child{grid-column:1/-1}

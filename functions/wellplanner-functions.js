@@ -173,6 +173,33 @@ const joinedX = (d, parts, key) => {
   const pieces = Object.keys(all).filter((k) => k.startsWith(key + "~")).sort((a, b) => Number(a.split("~")[1]) - Number(b.split("~")[1]));
   return pieces.length ? pieces.map((k) => all[k]).join("") : null;
 };
+const wellStatus = (v) => { const s = String(v || "").trim(); return s ? titleCase(s.replace(/[-_]+/g, " ")) : ""; };
+/** Recent mud reports of a well (newest first), from its own doc. */
+const wellReports = (doc, day) => {
+  try {
+    if (!doc) return [];
+    const raw = joinedX(doc.d, doc.parts, "reports");
+    if (!raw) return [];
+    const rep = JSON.parse(raw);
+    return (rep.r || []).map(([rid, r]) => ({ id: String(rid), n: Number(r.reportNumber) || null, date: day(r.reportDay) || day(r.date) || day(r.created_readable), section: titleCase(r.holeSectionType || ""), mud: titleCase(String(r.propertyType || "").replace(/([a-z])([A-Z])/g, "$1 $2")) }))
+      .sort((a, b) => (b.n || 0) - (a.n || 0) || String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 8);
+  } catch { return []; }
+};
+/** Document PDFs of a well, newest first. Money documents only when Show pricing is on. */
+const wellDocuments = (doc, showPricing) => {
+  try {
+    if (!doc) return [];
+    const raw = joinedX(doc.d, doc.parts, "g.documents");
+    if (!raw) return [];
+    const out = [];
+    for (const [, page] of JSON.parse(raw)) for (const e of page?.entries || []) {
+      if (!e?.pdfUrl || (e.money && !showPricing)) continue;
+      const date = e.year && e.month && e.day ? e.year + "-" + String(e.month).padStart(2, "0") + "-" + String(e.day).padStart(2, "0") : null;
+      out.push({ name: titleCase(String(e.name || "Document").replace(/_/g, " ")), kind: e.source === "tickets" ? "Ticket" : "PDF", date, url: String(e.pdfUrl) });
+    }
+    return out.sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 8);
+  } catch { return []; }
+};
 export const wpWell = onCall({ ...callable, timeoutSeconds: 60, memory: "512MiB" }, async (request) => {
   const access = await requireMiniApp(request, APP);
   const id = String(request.data?.id ?? "").trim();
@@ -198,6 +225,8 @@ export const wpWell = onCall({ ...callable, timeoutSeconds: 60, memory: "512MiB"
     td: Number(d.totalDepth) || row?.td || null, formation: row?.formation || String(d.formation || ""), field: row?.field || String(d.fieldName || ""),
     reports: Number(derived.reportCount) || row?.reports || 0, lastReport: day(derived.lastReportDate) || day(row?.last),
     contractor: String(d.contractor_name || row?.contractor || ""), rig: d.rig_name != null ? String(d.rig_name) : "",
+    status: wellStatus(d.status), location: String(d.location || d.address || ""), province: String(d.province || ""),
+    reportList: wellReports(doc, day), documents: wellDocuments(doc, showPricing),
     products: products.slice(0, 40), showPricing,
   };
 });
