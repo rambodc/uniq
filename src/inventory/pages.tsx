@@ -27,11 +27,11 @@ const PAGE_TITLE = { xpress: "Xpress", mim: "MIM", rigs: "On Rigs", usage: "Prod
 export function MainTabs({ on, title, notes = true }: { on: "xpress" | "mim" | "usage" | "rigs" | "count"; title?: string; notes?: boolean }) {
   const tab = (id: typeof on, to: string, label: string) => <Link to={to} className={on === id ? "active" : ""} aria-current={on === id ? "page" : undefined}>{label}</Link>;
   return <><h2 className="ib-pagetitle">{title ?? PAGE_TITLE[on]}</h2>{notes && <RunNotes />}<nav className="inv-tabs ib-tabs" aria-label="Inventory">
+    {tab("usage", "/inventory-bot/usage", "Product Usage")}
+    {tab("count", "/inventory-bot/count", "Inventory Count")}
     {tab("xpress", "/inventory-bot", "Xpress Inventory")}
     {tab("mim", "/inventory-bot/mim", "MIM Inventory")}
     {tab("rigs", "/inventory-bot/rigs", "On Rigs")}
-    {tab("usage", "/inventory-bot/usage", "Product Usage")}
-    {tab("count", "/inventory-bot/count", "Inventory Count")}
   </nav></>;
 }
 function SubTabs({ on, count }: { on: "inv" | "tickets"; count?: number }) {
