@@ -1,7 +1,7 @@
 // Template 1 (Standard Mud Program) page renderer, shared by the browser (page previews) and Cloud Functions (the PDF).
 // Pure: takes the program's values plus live facts and returns HTML strings. Every text value is escaped. The pages never
 // mention Grok or where the information came from, and call the operator's own wells "UniqEnergy wells".
-import { TEMPLATE_1, fmtDate, km, productKey } from "./wellplanner.js";
+import { TEMPLATE_1, cleanLayout, fmtDate, km, pageTitleOf, productKey, visiblePages } from "./wellplanner.js";
 
 const PW = 816, PH = 1056;
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -14,7 +14,7 @@ const SW = ["#d6ccb9", "#b9ac95", "#998b74", "#6f6352", "#5a4f45"];
 
 export const REPORT_CSS = '@page{size:8.5in 11in;margin:0}*{box-sizing:border-box;margin:0;padding:0}' +
  '.wpr{font-family:"IBM Plex Sans",system-ui,sans-serif;color:#1f2326;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
- '.wpr .page{width:816px;height:1056px;position:relative;overflow:hidden;background:#f4f2ee;page-break-after:always;break-after:page}' +
+ '.wpr .page{width:816px;height:1056px;position:relative;overflow:hidden;background:#fff;page-break-after:always;break-after:page}' +
  '.wpr .hdr{position:absolute;left:40px;right:40px;top:22px;height:40px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(31,35,38,.12);padding-bottom:8px}' +
  '.wpr .hdr img{height:34px}.wpr .hdr .r{font-size:9px;color:#6b6f72;text-align:right;line-height:1.45}.wpr .hdr .r b{color:#1f2326;font-weight:600}' +
  '.wpr .ftr{position:absolute;left:40px;right:40px;bottom:20px;display:flex;justify-content:space-between;font-size:8px;color:#7b7f82;border-top:1px solid rgba(31,35,38,.10);padding-top:7px}' +
@@ -24,15 +24,15 @@ export const REPORT_CSS = '@page{size:8.5in 11in;margin:0}*{box-sizing:border-bo
  '.wpr h3{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:#6b6f72;font-weight:600;margin-bottom:9px;display:flex;justify-content:space-between;align-items:baseline}' +
  '.wpr h3 em{font-style:normal;letter-spacing:.02em;text-transform:none;color:#8b8f92;font-weight:400}' +
  '.wpr p.lead{font-size:11.5px;line-height:1.6;color:#3a3f42;max-width:600px;margin-top:8px;white-space:pre-line}' +
- '.wpr .card{background:#fff;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(60,50,35,.06);padding:16px 18px}' +
- '.wpr .glass{background:rgba(250,249,246,.9);border:1px solid rgba(255,255,255,.85);border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 10px 30px rgba(60,50,35,.08);padding:16px 18px}' +
+ '.wpr .card{background:#fff;border:1px solid #e3e5e7;border-radius:6px;padding:16px 18px}' +
+ '.wpr .glass{background:#fff;border:1px solid #e3e5e7;border-radius:6px;padding:16px 18px}' +
  '.wpr table{border-collapse:collapse;width:100%;font-size:9.8px}.wpr td,.wpr th{padding:5px 6px 5px 0;border-bottom:1px solid rgba(31,35,38,.08);text-align:left;font-weight:400;vertical-align:top}' +
- '.wpr th{font-size:8.3px;color:#8b8f92;font-weight:500;letter-spacing:.04em;border-bottom:1px solid rgba(31,35,38,.2)}' +
+ '.wpr th{background:#f1f2f3;font-size:8.3px;color:#5d6266;font-weight:600;letter-spacing:.04em;border-bottom:1px solid rgba(31,35,38,.2)}' +
  '.wpr td.n,.wpr th.n{text-align:right;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:9.3px;white-space:nowrap}.wpr th.n{font-family:inherit;font-size:8.3px}' +
  '.wpr tr:last-child td{border-bottom:0}.wpr tr.tot td{border-top:1px solid rgba(31,35,38,.3);font-weight:600}' +
  '.wpr .figs{display:flex;border-top:1px solid rgba(31,35,38,.16)}.wpr .fig{padding:10px 22px 0 0;margin-right:22px;border-right:1px solid rgba(31,35,38,.12)}.wpr .fig:last-child{border-right:0}' +
  '.wpr .fig .v{font-size:20px;font-weight:300}.wpr .fig .l{font-size:9px;color:#6b6f72;margin-top:2px}' +
- '.wpr .kv{display:grid;grid-template-columns:110px 1fr;font-size:10px}.wpr .kv div{padding:5px 0;border-bottom:1px solid rgba(31,35,38,.07)}.wpr .kv div:nth-child(odd){color:#7b7f82}' +
+ '.wpr .kv{display:grid;grid-template-columns:110px 1fr;font-size:10px}.wpr .kv div{padding:5px 0;border-bottom:1px solid rgba(31,35,38,.07)}.wpr .kv div:nth-child(odd){color:#5d6266;background:#f6f7f7;padding-left:6px}' +
  '.wpr .pill{display:inline-block;font-size:8px;padding:2px 6px;border-radius:999px;border:1px solid rgba(31,35,38,.2);color:#4a4e51}' +
  '.wpr .risk-High{background:#5a4f45;color:#fff;border-color:#5a4f45}.wpr .risk-Medium{background:#d9cfbf;border-color:#d9cfbf}.wpr .risk-Low{background:#fff}' +
  '.wpr ul.pr{list-style:none;font-size:10px;line-height:1.5;color:#33373a}.wpr ul.pr li{padding-left:12px;position:relative;margin-bottom:3px}' +
@@ -43,6 +43,7 @@ export const REPORT_CSS = '@page{size:8.5in 11in;margin:0}*{box-sizing:border-bo
  '.wpr .mapbox{position:relative;border-radius:6px;overflow:hidden;background:#c9c3b6}.wpr .mapbox img{display:block;width:100%;height:100%;object-fit:cover}.wpr .mapbox svg{position:absolute;inset:0}' +
  '.wpr .empty{color:#9b9488;font-size:10px;font-style:italic}.wpr .sw{display:inline-block;width:8px;height:8px;border-radius:1px;margin-right:7px}' +
  '.wpr .bar{height:8px;background:#b9ac95;border-radius:1px}' +
+ '.wpr .cb h3{margin-top:2px}.wpr .cb .lead{max-width:none;margin-top:0}.wpr .cb table td,.wpr .cb table th{padding-left:6px}' +
  '.wpr .pp{position:relative;outline:2px dashed #f05a3c;outline-offset:4px;border-radius:4px;background:rgba(240,90,60,.05)}' +
  '.wpr .pp-n{position:absolute;left:-14px;top:-14px;z-index:3;width:22px;height:22px;border-radius:50%;background:#f05a3c;color:#fff;font:700 11px/22px system-ui,sans-serif;text-align:center}';
 
@@ -107,13 +108,17 @@ export function renderProgram(input) {
   const preparedFor = v.prepared_for || L.operator || "";
   const plan = v.plan || {};
   const iv = v.intervals || [];
-  const blk = (id, html) => (marks[id] ? '<div class="pp"><span class="pp-n">' + marks[id] + "</span>" + html + "</div>" : html);
+  const layout = cleanLayout(input.layout);
+  const VIS = visiblePages(layout);
+  const pos = (n) => { const i = VIS.indexOf(String(n)); return i >= 0 ? i + 1 : Number(n) || 0; };
+  const ed = input.editable === true;
+  const blk = (id, html) => { const inner = marks[id] ? '<div class="pp" data-pp="' + esc(id) + '"><span class="pp-n">' + marks[id] + "</span>" + html + "</div>" : html; return ed ? '<div class="fx" data-f="' + esc(id) + '">' + inner + "</div>" : inner; };
   const lead = (id) => blk(id, v[id] ? '<p class="lead">' + esc(v[id]) + "</p>" : '<p class="lead empty">To be written.</p>');
   const page = (n, inner, opts = {}) => '<div class="page" id="p' + n + '">' + (opts.noHeader ? "" : '<div class="hdr"><img src="' + esc(logo) + '" alt="UniqEnergy"><div class="r"><b>Drilling Fluid Program</b> · ' + esc(name) + "<br>Prepared for " + esc(preparedFor) + " · " + esc(rev) + " · " + esc(date) + "</div></div>") +
-    inner + '<div class="ftr"><span>Planned values are estimates to confirm before drilling.</span><span>Standard Mud Program · ' + esc(rev) + " · " + esc(date) + "</span><span>" + n + " / " + TOC.length + "</span></div></div>";
-  const title = (n, t) => '<div class="eyebrow">' + String(n).padStart(2, "0") + " · " + esc(TOC[n - 1]) + "</div><h2>" + esc(t) + "</h2>";
-  const table = (cols, rows, opts = {}) => rows.length ? "<table" + (opts.cls ? ' class="' + opts.cls + '"' : "") + "><thead><tr>" + cols.map((c) => "<th" + (c.n ? ' class="n"' : "") + ">" + esc(c.label) + "</th>").join("") + "</tr></thead><tbody>" +
-    rows.map((r) => "<tr" + (r.__tot ? ' class="tot"' : "") + ">" + cols.map((c) => "<td" + (c.n ? ' class="n"' : "") + ">" + (c.html ? c.html(r) : esc(r[c.key] ?? "")) + "</td>").join("") + "</tr>").join("") + "</tbody></table>" : '<p class="empty">To be filled in.</p>';
+    inner + '<div class="ftr"><span>Planned values are estimates to confirm before drilling.</span><span>Standard Mud Program · ' + esc(rev) + " · " + esc(date) + "</span><span>" + pos(n) + " / " + VIS.length + "</span></div></div>";
+  const title = (n, t) => '<div class="eyebrow">' + String(pos(n)).padStart(2, "0") + " · " + esc(TOC[n - 1]) + "</div><h2>" + esc(t) + "</h2>";
+  const table = (cols, rows, opts = {}) => { const tf = ed && rows.length ? Object.keys(v).find((k) => v[k] === rows) : null; return rows.length ? "<table" + (opts.cls ? ' class="' + opts.cls + '"' : "") + (tf ? ' data-tf="' + esc(tf) + '"' : "") + "><thead><tr>" + cols.map((c) => "<th" + (c.n ? ' class="n"' : "") + ">" + esc(c.label) + "</th>").join("") + "</tr></thead><tbody>" +
+    rows.map((r, ri) => "<tr" + (r.__tot ? ' class="tot"' : "") + ">" + cols.map((c) => "<td" + (c.n ? ' class="n"' : "") + (tf && !r.__tot && c.key ? ' data-r="' + ri + '" data-k="' + esc(c.key) + '"' : "") + ">" + (c.html ? c.html(r) : esc(r[c.key] ?? "")) + "</td>").join("") + "</tr>").join("") + "</tbody></table>" : '<p class="empty">To be filled in.</p>'; };
   const mapImg = (src, w, h, overlay) => '<div class="mapbox" style="height:' + h + 'px">' + (src ? '<img src="' + esc(src) + '" alt="">' : "") + '<svg viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none">' + overlay + "</svg></div>";
   const ivNames = iv.map((i) => i.name).filter(Boolean);
 
@@ -136,7 +141,7 @@ export function renderProgram(input) {
   // 2 overview
   P[2] = () => page(2, '<div class="body">' + title(2, "Overview") + lead("overview") +
     '<div class="grid2"><div class="card">' + blk("glance", "<h3>At a glance</h3>" + table([{ key: "label", label: "Item" }, { key: "value", label: "" }], v.glance || [])) + "</div>" +
-    '<div class="card"><h3>Contents</h3><div class="toc">' + TOC.map((t, i) => "<div><span>" + esc(t) + '</span><span class="n">' + String(i + 1).padStart(2, "0") + "</span></div>").join("") + "</div></div></div>" +
+    '<div class="card"><h3>Contents</h3><div class="toc">' + VIS.map((k, i) => "<div><span>" + esc(pageTitleOf(layout, k)) + '</span><span class="n">' + String(i + 1).padStart(2, "0") + "</span></div>").join("") + "</div></div></div>" +
     '<div class="card"><h3>Well</h3><div class="kv"><div>Operator</div><div>' + esc(L.operator) + "</div><div>Licence</div><div>" + esc(L.licence) + "</div><div>UWI</div><div>" + esc(L.uwi) + "</div><div>Field</div><div>" + esc(L.field) + "</div><div>Target</div><div>" + esc(L.zone) + "</div><div>Well type</div><div>" + esc(L.wellType) + "</div><div>Days on well</div><div>" + blk("days", esc(v.days || "—")) + "</div></div></div></div>");
   // 3 location
   P[3] = () => {
@@ -241,8 +246,24 @@ export function renderProgram(input) {
       blk("route_notes", '<h3 style="margin-top:14px">Notes</h3><ul class="pr">' + (v.route_notes || []).map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>") + "</div>" +
       '<div class="card">' + blk("roads", "<h3>Roads</h3>" + table([{ key: "road", label: "Road" }, { key: "km", label: "km", n: true, html: (x) => n1(x.km) }], v.roads || [])) + "</div></div></div>");
   };
-  const only = input.only && input.only.length ? input.only : TEMPLATE_1.pages.map((p) => p.n);
-  return { css: REPORT_CSS, pages: only.map((n) => { try { return { n, html: P[n]() }; } catch (e) { return { n, html: page(n, '<div class="body"><p class="empty">This page could not be drawn (' + esc(e?.message || e) + ").</p></div>") }; } }) };
+  // custom pages: blocks of text, a simple table, or key-value rows (data-ce marks what the editor can type into)
+  const ce = (kind, attrs, ph) => (ed ? ' data-ce="' + kind + '"' + attrs + (ph ? ' data-ph="' + esc(ph) + '"' : "") : "");
+  const customPage = (id) => {
+    const pg = layout.custom[id];
+    const blocks = (pg?.blocks || []).map((b) => {
+      const B = ' data-b="' + esc(b.id) + '"';
+      const head = b.title || ed ? "<h3" + ce("bt", B, "Block title") + ">" + esc(b.title) + "</h3>" : "";
+      let body = "";
+      if (b.kind === "text") body = b.text || ed ? '<p class="lead"' + ce("text", B, "Type here") + ">" + esc(b.text) + "</p>" : "";
+      else if (b.kind === "table") body = "<table><thead><tr>" + b.cols.map((c, ci) => "<th" + ce("col", B + ' data-i="' + ci + '"', "Column") + ">" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" +
+        b.rows.map((r, ri) => "<tr>" + r.cells.map((c, ci) => "<td" + ce("cell", B + ' data-r="' + ri + '" data-i="' + ci + '"', "") + ">" + esc(c) + "</td>").join("") + "</tr>").join("") + "</tbody></table>";
+      else if (b.kind === "kv") body = '<div class="kv">' + b.items.map((it, ri) => "<div" + ce("k", B + ' data-r="' + ri + '"', "Label") + ">" + esc(it.k) + "</div><div" + ce("v", B + ' data-r="' + ri + '"', "Value") + ">" + esc(it.v) + "</div>").join("") + "</div>";
+      return '<div class="card cb"' + B + ">" + head + body + "</div>";
+    }).join("");
+    return page(id, '<div class="body"><div class="eyebrow">' + String(pos(id)).padStart(2, "0") + " · " + esc(pg?.title || "Page") + "</div><h2" + ce("pt", "", "Page title") + ">" + esc(pg?.title || "Page") + "</h2>" + blocks + "</div>");
+  };
+  const only = input.only && input.only.length ? input.only.map(String) : VIS;
+  return { css: REPORT_CSS, pages: only.map((n) => { try { return { n, html: layout.custom[n] ? customPage(n) : P[n]() }; } catch (e) { return { n, html: page(n, '<div class="body"><p class="empty">This page could not be drawn (' + esc(e?.message || e) + ").</p></div>") }; } }) };
 }
 
 export const PAGE_SIZE = { width: PW, height: PH };

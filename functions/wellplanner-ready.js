@@ -7,7 +7,7 @@ import { getStorage } from "firebase-admin/storage";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { callable, db, requireMiniApp } from "./core.js";
-import { TEMPLATE_1 } from "./wellplanner.js";
+import { visiblePages } from "./wellplanner.js";
 import { programImages, renderProgram } from "./wellplanner-report.js";
 import { renderDocument } from "./aer-render-client.js";
 import { licenceFacts, licenceId, mudSystems, nearbyWells, programs, who } from "./wellplanner-functions.js";
@@ -41,7 +41,7 @@ export const wpMarkReady = onCall({ ...callable, timeoutSeconds: 60 }, async (re
   if (!p) throw new HttpsError("not-found", "There is no draft for this licence yet.");
   if (p.status === "ready") return programView(p, access.showPricing);
   if (p.mudSystem?.state !== "approved") throw new HttpsError("failed-precondition", "Approve the mud system first.");
-  const open = TEMPLATE_1.pages.filter((pg) => p.review?.pages?.[pg.n]?.state !== "approved").map((pg) => pg.n);
+  const open = visiblePages(p.layout).filter((k) => p.review?.pages?.[k]?.state !== "approved");
   if (open.length) throw new HttpsError("failed-precondition", "Approve every page first (" + open.join(", ") + " still open).");
   if ((p.proposals || []).some((x) => x.state === "pending")) throw new HttpsError("failed-precondition", "Some proposals are still waiting.");
   const rev = p.rev || 0;
@@ -112,7 +112,7 @@ export async function reportHtml(p, { withPrices }) {
   const [nearby, mudSnap] = await Promise.all([facts?.lat != null ? nearbyWells(facts.lat, facts.lon) : [], p.mudSystem?.id ? mudSystems().doc(p.mudSystem.id).get() : null]);
   const urls = programImages(facts, p.values);
   const images = Object.fromEntries(await Promise.all(Object.entries(urls).map(async ([k, u]) => [k, await dataUri(u)])));
-  const out = renderProgram({ values: p.values || {}, licence: facts || { licence: p.licence }, nearby, mudName: p.mudSystem?.name, prices: withPrices ? p.prices || {} : null, example: mudSnap?.exists ? mudSnap.get("example") === true : false, rev: "Rev " + (p.rev || 0), date: p.readyAt || p.updatedAt, logo: await logo(), images });
+  const out = renderProgram({ values: p.values || {}, licence: facts || { licence: p.licence }, nearby, mudName: p.mudSystem?.name, prices: withPrices ? p.prices || {} : null, example: mudSnap?.exists ? mudSnap.get("example") === true : false, rev: "Rev " + (p.rev || 0), date: p.readyAt || p.updatedAt, logo: await logo(), images, layout: p.layout });
   const title = "Drilling Fluid Program · " + (facts?.name || p.licence);
   return '<!doctype html><html><head><meta charset="utf-8"><title>' + title.replace(/[<&]/g, "") + '</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap"><style>html,body{margin:0}' + out.css + '</style></head><body class="wpr">' + out.pages.map((x) => x.html).join("") + "</body></html>";
 }
