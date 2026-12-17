@@ -2,13 +2,14 @@ import { RunNotes } from "./runNotes";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
-import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronRight, FileText, Link2, RefreshCw, Search, Unlink } from "lucide-react";
+import { MoreRows, useInfinite } from "./infinite";
+import { AlertTriangle, ArrowUpRight, X, Check, ChevronDown, ChevronRight, FileText, Link2, RefreshCw, Search, Unlink } from "lucide-react";
 import { PageShell } from "../auth/Shell";
 import { BrandLoader, Spinner } from "../core/loaders";
 import { messageOf } from "../core/api";
 import { openTicketPdf } from "./ticketPdf";
 import { warehouseLabel } from "./warehouseNames";
-import { palletFor, useCatalog } from "./catalog";
+import { palletFor, useCatalog, packWords } from "./catalog";
 import { NameLink, OpenProductPage, RowOpen } from "./productLinks";
 import { Thumb, packLabel } from "./Thumb";
 import { CountText } from "./anim";
@@ -19,7 +20,6 @@ import {
   type InvRow, type MimInventory, type TicketDetail as Detail, type TicketList, type Well, type XpressInventory,
 } from "./data";
 
-const PAGE = 25;
 
 export function Frame({ children, backTo = "/dashboard", onBack, title = "Inventory", eyebrow = "Mini app" }: { children: ReactNode; backTo?: string; onBack?: (e: React.MouseEvent<HTMLAnchorElement>) => void; title?: string; eyebrow?: string }) {
   return <PageShell title={title} eyebrow={eyebrow} appId="inventoryBot" back backTo={backTo} onBack={onBack}><div className="ib"><div className="ib-anim" key={useLocation().pathname}>{children}</div></div></PageShell>;
@@ -43,14 +43,9 @@ function SubTabs({ on, count }: { on: "inv" | "tickets"; count?: number }) {
   </div>;
 }
 export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
-  return <label className="ib-search"><Search size={17} aria-hidden="true" /><input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} /></label>;
-}
-function Pager({ page, total, onPage }: { page: number; total: number; onPage: (p: number) => void }) {
-  if (!total) return null;
-  const from = page * PAGE + 1, to = Math.min(total, (page + 1) * PAGE);
-  return <div className="ib-pager"><span>Showing {nf(from)}–{nf(to)} of {nf(total)}</span><span className="ib-pgbtns">
-    <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)}>Previous</button>
-    <button type="button" disabled={to >= total} onClick={() => onPage(page + 1)}>Next</button></span></div>;
+  const ref = useRef<HTMLInputElement>(null);
+  return <label className="ib-search"><Search size={17} aria-hidden="true" /><input ref={ref} type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+    {value && <button type="button" className="ib-search-clear" aria-label="Clear search" onClick={() => { onChange(""); ref.current?.focus(); }}><X size={16} aria-hidden="true" /></button>}</label>;
 }
 export function Failed({ error, retry }: { error: string; retry: () => void }) {
   return <div className="ib-card ib-failed"><p className="portal-status error" role="alert">{error}</p><button type="button" className="ib-btn" onClick={retry}><RefreshCw size={16} aria-hidden="true" />Try again</button></div>;
@@ -96,12 +91,13 @@ export function XpressInventoryPage() {
   const onSort = (k: string, kind: SortKind) => set(k ? { ...nextSort(sort, k, kind), p: null } : { sort: null, dir: null, p: null });
   const { data, error, retry } = useLoad<XpressInventory>(loadXpressInventory);
   const zeros = (data?.rows || []).filter((p) => isZeroStock(p.total)).length;
-  const rows = useMemo(() => sortRows(searchRows((data?.rows || []).filter((p) => !hideZero || !isZeroStock(p.total)), q, (p) => [p.name]), sort, {
+  const rows = useMemo(() => sortRows(searchRows((data?.rows || []).filter((p) => !hideZero || !isZeroStock(p.total)), q, (p) => [p.name, p.unit && p.name + " " + p.unit, packWords(p.name, p.unit)]), sort, {
     name: ["text", (p) => p.name], wh: ["num", (p) => p.wh.length], committed: ["num", (p) => p.committed], available: ["num", (p) => p.available],
     wells: ["num", (p) => p.activeWells || null], total: ["num", (p) => p.total],
   }), [data, q, hideZero, sort]);
-  const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
-  const max = Math.max(1, ...shown.map((p) => p.total));
+  const inf = useInfinite("xpress", rows.length, [q, hideZero, sort?.key, sort?.dir].join("|"), open ? rows.findIndex((p) => p.name === open) : -1, page);
+  const shown = rows.slice(0, inf.count);
+  const max = Math.max(1, ...rows.map((p) => p.total));
   useRestoreScroll(!!data);
   const toggleOpen = (name: string, isOpen: boolean) => { if (!isOpen) rememberScroll(); set({ open: isOpen ? null : name }, !isOpen); };
   const meta = (p: InvRow) => <span className="ib-meta"><span className="ib-pack">{packLabel(palletFor(cat, p.name, p.unit), p.unit)}</span>{p.wh.length > 0 && <span className="ib-cities">{cityOf(p.wh[0].code, p.wh[0].name)}{p.wh.length > 1 ? " +" + (p.wh.length - 1) : ""}</span>}</span>;
@@ -140,7 +136,7 @@ export function XpressInventoryPage() {
           {isOpen && <WhList p={p} />}
         </article>; })}</div>
         {!rows.length && <p className="ib-empty">{q ? "No products match “" + q + "”." : "No stock in the latest pull."}</p>}
-        <Pager page={page} total={rows.length} onPage={(n) => set({ p: n })} />
+        <MoreRows inf={inf} />
       </div>
       <p className="ib-foot">Pictures show the package type, not the exact product. Active wells = main wells (active, or reported in the last 90 days) with a linked Xpress ticket for the product.</p>
     </>}
@@ -180,7 +176,8 @@ export function TicketsPage() {
       no: ["text", (t) => t.no], date: ["date", (t) => t.date], customer: ["text", (t) => t.customer], wh: ["text", (t) => warehouseLabel(t.wh, t.whName)], well: ["text", wellName],
     });
   }, [data, f, q, sort]);
-  const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
+  const inf = useInfinite("tickets", rows.length, [q, f, sort?.key, sort?.dir].join("|"), -1, page);
+  const shown = rows.slice(0, inf.count);
   useRestoreScroll(!!data);
   const dl = useDetailLink();
   const href = (id: string) => "/inventory-bot/tickets/" + encodeURIComponent(id);
@@ -215,7 +212,7 @@ export function TicketsPage() {
             : <div className="well dim">No well needed</div>}
         </Link>; })}</div>
         {!rows.length && <p className="ib-empty">No tickets match.</p>}
-        <Pager page={page} total={rows.length} onPage={(n) => set({ p: n })} />
+        <MoreRows inf={inf} noun="tickets" />
       </div>
     </>}
   </Frame>;
@@ -336,11 +333,12 @@ export function MimInventoryPage() {
   const onSort = (k: string, kind: SortKind) => set(k ? { ...nextSort(sort, k, kind), p: null } : { sort: null, dir: null, p: null });
   const { data, error, retry } = useLoad<MimInventory>(loadMimInventory);
   const zeros = (data?.rows || []).filter((p) => isZeroStock(p.total)).length;
-  const rows = useMemo(() => sortRows(searchRows((data?.rows || []).filter((p) => !hideZero || !isZeroStock(p.total)), q, (p) => [p.name, p.pack && p.name + " " + p.pack]), sort, {
+  const rows = useMemo(() => sortRows(searchRows((data?.rows || []).filter((p) => !hideZero || !isZeroStock(p.total)), q, (p) => [p.name, p.pack && p.name + " " + p.pack, packWords(p.name, p.pack)]), sort, {
     name: ["text", (p) => p.name], committed: ["num", (p) => p.committed], available: ["num", (p) => p.available], total: ["num", (p) => p.total],
   }), [data, q, hideZero, sort]);
-  const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
-  const max = Math.max(1, ...shown.map((p) => p.total));
+  const inf = useInfinite("mim", rows.length, [q, hideZero, sort?.key, sort?.dir].join("|"), -1, page);
+  const shown = rows.slice(0, inf.count);
+  const max = Math.max(1, ...rows.map((p) => p.total));
   useRestoreScroll(!!data);
   return <Frame>
     <MainTabs on="mim" />
@@ -368,7 +366,7 @@ export function MimInventoryPage() {
           </div>
           <dl><div className="tot"><dt>Total</dt><dd className={tone(p.total)}>{qty(p.total)}</dd></div><div><dt>Available</dt><dd className={tone(p.available)}>{qty(p.available)}</dd></div><div><dt>Committed</dt><dd>{qty(p.committed)}</dd></div></dl><RowOpen name={p.name} pack={p.pack} src="mim" /></article>; })}</div>
         {!rows.length && <p className="ib-empty">{q ? "No products match “" + q + "”." : "No stock in the latest pull."}</p>}
-        <Pager page={page} total={rows.length} onPage={(n) => set({ p: n })} />
+        <MoreRows inf={inf} />
       </div>
       <p className="ib-foot">Pictures show the package type, not the exact product.</p>
     </>}

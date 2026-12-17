@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { saveLoadedCounts } from "./infinite";
 
 /* Back memory for the Inventory Bot: each list remembers its scroll position under its history entry,
    and detail pages remember the list address (with its query) they were opened from. */
@@ -9,6 +10,8 @@ const scrollKey = () => SKEY + location.pathname + location.search;
 /** Remember the list's scroll now (called when a row opens a detail page or an inline detail). */
 export function rememberScroll() {
   try { sessionStorage.setItem(scrollKey(), String(Math.round(window.scrollY))); } catch { /* private mode */ }
+  saveLoadedCounts();
+
 }
 
 /** Link into a detail page that lives on its own route: remember scroll and the list address for Back. */

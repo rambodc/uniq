@@ -118,3 +118,14 @@
 .ib-msort{display:none}
 @media(max-width:760px){.ib-msort{display:flex;align-items:center;gap:8px;margin:0 0 10px}.ib-msort label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--portal-muted)}.ib-msort select{min-height:38px;padding:0 10px;border:1px solid var(--portal-line);border-radius:10px;background:var(--portal-input);color:var(--portal-text);font:inherit}}
 @media(max-width:720px){.ib .ib-msort{display:flex;align-items:center;gap:8px;margin:0 0 10px}}
+
+/* Infinite scroll (Dec 17, 2026): "Showing X of Y" with a small globe while more rows can load. */
+.ib-more{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;padding:14px 12px 6px;color:var(--portal-muted);font-size:13.5px}
+.ib-more-globe{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;overflow:visible}
+.ib-more-globe .ld-brand{display:inline-flex;width:auto;min-height:0;padding:0;gap:0}
+.ib-more-globe .ld-brand .ld-stage{width:18px;height:18px;margin:0}
+.ib-more-globe .ld-label{display:none}
+.ib-more-btn{min-height:32px;font-size:13px}
+.ib-search input::-webkit-search-cancel-button{display:none}
+.ib-search-clear{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border:0;border-radius:50%;background:var(--portal-chip);color:var(--portal-muted);cursor:pointer}
+.ib-search-clear:hover{color:var(--portal-text)}

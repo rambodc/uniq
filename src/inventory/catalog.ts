@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadInventoryCount, loadProductCatalog, loadProductImages } from "./usageData";
-import { applyChoice, pickPallet, type Pick } from "./packaging";
+import { applyChoice, KIND_LABEL, packKind, pickPallet, type Pick } from "./packaging";
 import { samePack } from "./packSelect";
 import { photoChoices, usePhotoChoices } from "./photoChoices";
 
@@ -103,3 +103,6 @@ export const palletFor = (c: Catalog, name: string, unit: string): Pick => {
   return saved ? applyChoice(auto, saved.picture, saved.whole === true) : auto;
 };
 
+
+/** Words for a product's package type ("Pails", "IBC totes", "Drums", "Sacks" …), so a search like "unicide tote" finds the tote. */
+export const packWords = (name: string, pack?: string) => { const k = packKind(name, pack || ""); return k === "icon" ? "" : KIND_LABEL[k] + " " + k; };
