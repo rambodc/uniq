@@ -60,7 +60,7 @@ export default function ProductPage() {
 
   const [sp] = useSearchParams();
   const loading = !cat.ready || !xp.data || !mim.data || !use.data || !cnt.data;
-  const title = product?.name || xrows[0]?.name || mrows[0]?.name || "Product";
+  const title = product?.name || xrows[0]?.name || mrows[0]?.name || urows[0]?.name || sp.get("row") || "Product";
   type Pkg = { key: string; src: "Xpress" | "MIM"; name: string; unit: string; total: number; committed: number; available: number; wh: { code: string; name: string; onHand: number; committed: number; available: number }[] };
   const pkgs: Pkg[] = [
     ...xrows.map((r) => ({ key: "x|" + r.name, src: "Xpress" as const, name: r.name, unit: r.unit, total: r.total, committed: r.committed, available: r.available, wh: r.wh })),
@@ -70,19 +70,20 @@ export default function ProductPage() {
   const crows = (cnt.data?.data.rows || []).filter((c) => (product ? c.productId === product.id || c.key.split("|")[0] === product.id || productFor(cat, c.name)?.id === product.id : nameKey(c.name) === slug || looseName(c.name) === slug)).sort((a, b) => b.total - a.total);
   /* Pack tab: ?pk= (a tab picked on this page), else the list row he tapped (?row= its name, ?pack= its pack size), else the first tab. */
   const sel = crows.find((c) => c.key === sp.get("pk")) || fromRow(crows, sp.get("row"), sp.get("pack"), sp.get("src")) || crows[0];
-  const heroPick = sel ? palletFor(cat, sel.name, sel.pack) : palletFor(cat, title, product?.unit || "");
+  const uOnly = !sel ? (urows.find((x) => sp.get("pack") && x.pack.toLowerCase().replace(/[^a-z0-9]/g, "") === sp.get("pack")!.toLowerCase().replace(/[^a-z0-9]/g, "")) || urows[0]) : undefined;
+  const heroPick = sel ? palletFor(cat, sel.name, sel.pack) : palletFor(cat, title, uOnly?.pack || product?.unit || xrows[0]?.unit || mrows[0]?.pack || "");
   const variants = [...new Set([...(product?.xpressNames || []), ...(product?.mimNames || []), ...pkgs.map((r) => r.name)])];
   const pkn = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
   const xp1 = xrows.filter((r) => sel && pkn(r.unit) === pkn(sel.pack)); const xCommitted = xp1.reduce((a, r) => a + r.committed, 0), xAvailable = xp1.reduce((a, r) => a + r.available, 0);
-  const u = urows.find((x) => sel && pkn(x.pack) === pkn(sel.pack)) || urows[0];
+  const u = sel ? (urows.find((x) => pkn(x.pack) === pkn(sel.pack)) || urows[0]) : uOnly;
   return <Frame backTo={back} onBack={onBack} title="Inventory" eyebrow="Mini app · Product">
     <MainTabs on="xpress" title={loading ? "Product" : title} notes={false} />
-    {xp.error || mim.error ? <Failed error={xp.error || mim.error} retry={() => { xp.retry(); mim.retry(); }} /> : loading ? <BrandLoader label="Loading product…" /> : !crows.length && !product ? <p className="ib-empty">This product is not in the latest stock pulls.</p> : <>
+    {xp.error || mim.error ? <Failed error={xp.error || mim.error} retry={() => { xp.retry(); mim.retry(); }} /> : loading ? <BrandLoader label="Loading product…" /> : !crows.length && !product && !urows.length && !xrows.length && !mrows.length ? <p className="ib-empty">This product is not in the latest stock pulls.</p> : <>
       <section className="ib-card ib-hero">
         <div className="ib-hero-img"><Thumb pick={heroPick} name={title} size="lg" /><p>{heroPick.kind === "icon" ? "Not a chemical, so it shows an icon instead of a pallet." : "Picture of the package type. Not the exact product."}</p>
           {heroPick.kind !== "icon" && (() => { const nm = sel?.name || title; const unit = (sel?.pack || "").trim() ? sel!.pack : product?.unit || ""; return <PhotoEditor photoKey={imageKeyFor(cat, nm)} auto={pickPallet(imageKeyFor(cat, nm), nm, unit)} current={heroPick} />; })()}</div>
         <div className="ib-hero-body">
-          <p className="ib-eyebrow">{packLabel(heroPick, sel?.pack || product?.unit || "")}</p>
+          <p className="ib-eyebrow">{packLabel(heroPick, sel?.pack || uOnly?.pack || product?.unit || "")}</p>
           
           {sel ? <SplitPanel s={sel} mimNegative={sel.mimNegative} title="Total on hand" note={"Xpress " + fmtQty(sel.xpress) + " + MIM " + fmtQty(sel.mim) + " + Rigs " + fmtQty(sel.rigs) + (xp1.length ? ". Xpress alone: " + fmtQty(xCommitted) + " committed, " + fmtQty(xAvailable) + " available." : ".")} /> : <p className="ib-hint">No stock of this pack in Xpress, MIM or on rigs.</p>}
           {u && <p className="ib-herostatus"><span className={"pu-status " + u.status}>{STATUS[u.status]}</span>{u.days != null && <span>About {nf(Math.round(u.days))} days of cover at current use</span>}</p>}

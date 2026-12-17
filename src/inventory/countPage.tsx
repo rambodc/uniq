@@ -6,6 +6,7 @@ import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
 import { rememberScroll, useDetailLink, useRestoreScroll } from "./navState";
 import { loadInventoryCount, loadLowStock, type CountData, type CountRow } from "./usageData";
 import { RowThumb } from "./Thumb";
+import { OpenProductPage, PicLink } from "./productLinks";
 import { CountUp } from "./anim";
 import { SplitBar, SplitLegend, SplitPanel, TotalCell } from "./stockSplit";
 import { warehouseLabel } from "./warehouseNames";
@@ -38,7 +39,7 @@ function CountTable({ rows, sort, onSort, open, toggle }: { rows: CountRow[]; so
       <thead><tr>{th("Product", "name", "")}{th("Xpress", "xpress")}{th("MIM", "mim")}{th("On Rigs", "rigs")}{th("Total", "total")}</tr></thead>
       <tbody>{rows.map((r) => { const isOpen = open === r.key; return <Fragment key={r.key}>
         <tr className={"ib-rowbtn ic-row" + (isOpen ? " is-open" : "")}>
-          <td className="ib-pn"><button type="button" className="pu-name ic-name" aria-expanded={isOpen} onClick={() => toggle(r.key)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<RowThumb name={r.name} pack={r.pack} /><span className="pu-title">{r.name} <span className="ix-pack">{r.pack}</span></span></button></td>
+          <td className="ib-pn"><div className="pl-cell"><PicLink name={r.name} pack={r.pack}><RowThumb name={r.name} pack={r.pack} /></PicLink><button type="button" className="pu-name ic-name" aria-expanded={isOpen} onClick={() => toggle(r.key)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<span className="pu-title">{r.name} <span className="ix-pack">{r.pack}</span></span></button></div></td>
           <td className={"n " + neg(r.xpress)}>{qty(r.xpress)}</td><td className={"n " + neg(r.mim)}>{qty(r.mim)}{r.mimNegative && <span className="ic-negflag" title="MIM shows a negative quantity"><AlertTriangle size={14} aria-label="MIM shows a negative quantity" /></span>}</td><td className={"n " + neg(r.rigs)}>{qty(r.rigs)}</td>
           <td className="n"><TotalCell s={r} /></td>
         </tr>
@@ -46,7 +47,7 @@ function CountTable({ rows, sort, onSort, open, toggle }: { rows: CountRow[]; so
       </Fragment>; })}</tbody>
     </table>
     <div className="ib-cards">{rows.map((r) => { const isOpen = open === r.key; return <article className={"ib-pcard" + (isOpen ? " is-open" : "")} key={r.key}>
-      <button type="button" className="ib-pcard-h ic-cardh" aria-expanded={isOpen} onClick={() => toggle(r.key)}><RowThumb name={r.name} pack={r.pack} /><div className="ib-ptext"><h3>{r.name} <span className="ix-pack">{r.pack}</span></h3></div>{isOpen ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</button>
+      <div className="pl-cell pl-cardh"><PicLink name={r.name} pack={r.pack}><RowThumb name={r.name} pack={r.pack} /></PicLink><button type="button" className="ib-pcard-h ic-cardh" aria-expanded={isOpen} onClick={() => toggle(r.key)}><div className="ib-ptext"><h3>{r.name} <span className="ix-pack">{r.pack}</span></h3></div>{isOpen ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</button></div>
       <dl><div><dt>Xpress</dt><dd className={neg(r.xpress)}>{qty(r.xpress)}</dd></div><div><dt>MIM</dt><dd className={neg(r.mim)}>{qty(r.mim)}</dd></div><div><dt>On Rigs</dt><dd className={neg(r.rigs)}>{qty(r.rigs)}</dd></div></dl>
       <div className="ic-cardtot"><span>Total</span><b className={neg(r.total)}>{qty(r.total)}</b></div><SplitBar s={r} />
       {isOpen && <Detail r={r} />}
@@ -56,7 +57,7 @@ function CountTable({ rows, sort, onSort, open, toggle }: { rows: CountRow[]; so
 }
 function Detail({ r }: { r: CountRow }) {
   const dl = useDetailLink();
-  return <><SplitPanel s={r} title="On hand · same total as Product Usage" mimNegative={r.mimNegative} note={r.mergedFrom?.length ? "Counted together: " + r.mergedFrom.join(", ") + "." : undefined} />
+  return <><div className="pl-bar"><OpenProductPage name={r.name} pack={r.pack} /></div><SplitPanel s={r} title="On hand · same total as Product Usage" mimNegative={r.mimNegative} note={r.mergedFrom?.length ? "Counted together: " + r.mergedFrom.join(", ") + "." : undefined} />
   <div className="ic-detail">
     <div><h4>Xpress warehouses · {qty(r.xpress)}</h4>
       {r.byWarehouse.map((h) => { const v = h.signedInStock ?? h.units; return <div key={h.code} className="ix-li"><span>{warehouseLabel(h.code)}</span><b className={v < 0 ? "ix-neg" : ""}>{qty(v)}</b></div>; })}
