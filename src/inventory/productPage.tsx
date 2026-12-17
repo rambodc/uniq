@@ -6,33 +6,12 @@ import { useBackTo, useDetailLink } from "./navState";
 import { fmtDate, loadMimInventory, loadXpressInventory, nf, qty } from "./data";
 import { loadInventoryCount, loadUsage, type Urow } from "./usageData";
 import { SplitBar, SplitPanel, fmtQty } from "./stockSplit";
-import { imageKeyFor, looseName, nameKey, palletFor, productFor, useCatalog } from "./catalog";
+import { fullKey, imageKeyFor, looseName, nameKey, palletFor, productFor, useCatalog } from "./catalog";
+import { samePack, selectPack, withMissingPacks } from "./packSelect";
 import { pickPallet } from "./packaging";
 import { PhotoEditor } from "./photoEditor";
 import { Thumb, packLabel } from "./Thumb";
 import { warehouseLabel } from "./warehouseNames";
-
-const norm = (x: string) => (x || "").toLowerCase().replace(/[^a-z0-9.]/g, "");
-/** The pack row a list row belongs to: the row whose Xpress or MIM names include the tapped name (narrowed by pack size when the
- *  name is shared by several packs), else the row with the same pack size, else the only row that pack size fits. */
-function fromRow<T extends { key: string; name: string; pack: string; xpressNames?: string[]; mimRows?: { name: string }[] }>(rows: T[], row: string | null, pack: string | null, src: string | null = null): T | undefined {
-  if (!row && !pack) return undefined;
-  const pk = norm(pack || "");
-  const samePack = (r: T) => !!pk && norm(r.pack) === pk;
-  if (row) {
-    const n = row.trim().toUpperCase();
-    const listed = (r: T) => r.name.trim().toUpperCase() === n || (r.xpressNames || []).some((x) => x.trim().toUpperCase() === n) || (r.mimRows || []).some((m) => m.name.trim().toUpperCase() === n);
-    // A MIM-only pack can list the Xpress name too (DISPERSE 72L (20L) sits on both 19 L and the MIM 72 L row): prefer the pack Xpress itself lists.
-    const xp = rows.filter((r) => (r.xpressNames || []).some((x) => x.trim().toUpperCase() === n));
-    const mim = rows.filter((r) => (r.mimRows || []).some((m) => m.name.trim().toUpperCase() === n));
-    const named = src === "mim" && mim.length ? mim : xp.length ? xp : rows.filter(listed);
-    if (named.length === 1) return named[0];
-    const both = named.filter(samePack);
-    if (both.length) return both[0];
-    if (named.length > 1) return named[0];
-  }
-  return rows.find(samePack);
-}
 
 const STATUS: Record<string, string> = { order: "Order now", soon: "Order soon", ok: "Healthy", over: "Overstock", unstocked: "Not stocked", idle: "No usage" };
 const monthLabel = (m: string) => new Date(m + "-15T12:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -51,10 +30,10 @@ export default function ProductPage() {
 
   const product = cat.byId.get(id);
   const slug = id.startsWith("n-") ? id.slice(2) : "";
-  const mine = (name: string) => (product ? productFor(cat, name)?.id === product.id : !!slug && nameKey(name) === slug);
+  const mine = (name: string) => (product ? productFor(cat, name)?.id === product.id : !!slug && (nameKey(name) === slug || fullKey(name) === slug));
   const xrows = ((xp.data?.rows || []).filter((r) => mine(r.name)).sort((a, b) => b.total - a.total));
   const mrows = ((mim.data?.rows || []).filter((r) => mine(r.name)).sort((a, b) => b.total - a.total));
-  const urows = ((use.data?.data.products || []).filter((u) => (product ? (u as Urow & { productId?: string }).productId === product.id : nameKey(u.name) === slug)).sort((a, b) => b.total - a.total));
+  const urows = ((use.data?.data.products || []).filter((u) => (product ? (u as Urow & { productId?: string }).productId === product.id : nameKey(u.name) === slug || fullKey(u.name) === slug)).sort((a, b) => b.total - a.total));
   const recent = cat.recent[product?.id || id];
   const mytickets = recent?.tickets || [];
 
@@ -68,15 +47,18 @@ export default function ProductPage() {
     ...mrows.map((r) => ({ key: "m|" + r.name, src: "MIM" as const, name: r.name, unit: r.pack, total: r.total, committed: r.committed, available: r.available, wh: [] })),
   ];
   /* One row per pack from the shared stock model (Xpress + MIM + Rigs), the same rows Inventory Count and Product Usage show. */
-  const crows = (cnt.data?.data.rows || []).filter((c) => (product ? c.productId === product.id || c.key.split("|")[0] === product.id || productFor(cat, c.name)?.id === product.id : nameKey(c.name) === slug || looseName(c.name) === slug)).sort((a, b) => b.total - a.total);
+  const crows = (cnt.data?.data.rows || []).filter((c) => (product ? c.productId === product.id || c.key.split("|")[0] === product.id || productFor(cat, c.name)?.id === product.id : nameKey(c.name) === slug || looseName(c.name) === slug || fullKey(c.name) === slug)).sort((a, b) => b.total - a.total);
   /* Pack tab: ?pk= (a tab picked on this page), else the list row he tapped (?row= its name, ?pack= its pack size), else the first tab. */
-  const sel = crows.find((c) => c.key === sp.get("pk")) || fromRow(crows, sp.get("row"), sp.get("pack"), sp.get("src")) || crows[0];
-  const uOnly = !sel ? (urows.find((x) => sp.get("pack") && x.pack.toLowerCase().replace(/[^a-z0-9]/g, "") === sp.get("pack")!.toLowerCase().replace(/[^a-z0-9]/g, "")) || urows[0]) : undefined;
+  /* Packs: the Inventory Count rows plus this product's packs that have no count row (zero stock), plus the clicked pack itself. */
+  const packs = withMissingPacks(crows, urows, product?.id || "", title, { row: sp.get("row"), pack: sp.get("pack") });
+  /* Pack shown: ?pk= (a pack picked on this page), else the exact pack of the list row he tapped (?pack=), else the first. Never another pack silently. */
+  const sel = selectPack(packs, sp.get("pk"), sp.get("row"), sp.get("pack"), sp.get("src"));
+  const uOnly = undefined as Urow | undefined;
   const heroPick = sel ? palletFor(cat, sel.name, sel.pack) : palletFor(cat, title, uOnly?.pack || product?.unit || xrows[0]?.unit || mrows[0]?.pack || "");
   const variants = [...new Set([...(product?.xpressNames || []), ...(product?.mimNames || []), ...pkgs.map((r) => r.name)])];
   const pkn = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
   const xp1 = xrows.filter((r) => sel && pkn(r.unit) === pkn(sel.pack)); const xCommitted = xp1.reduce((a, r) => a + r.committed, 0), xAvailable = xp1.reduce((a, r) => a + r.available, 0);
-  const u = sel ? (urows.find((x) => pkn(x.pack) === pkn(sel.pack)) || urows[0]) : uOnly;
+  const u = sel ? ((urows.find((x) => samePack(x.pack, sel.pack) && x.name === sel.name) || urows.find((x) => samePack(x.pack, sel.pack))) ) : uOnly;
   return <Frame backTo={back} onBack={onBack} title="Inventory" eyebrow="Mini app · Product">
     <MainTabs title={loading ? "Product" : title} notes={false} />
     {xp.error || mim.error ? <Failed error={xp.error || mim.error} retry={() => { xp.retry(); mim.retry(); }} /> : loading ? <BrandLoader label="Loading product…" /> : !crows.length && !product && !urows.length && !xrows.length && !mrows.length ? <p className="ib-empty">This product is not in the latest stock pulls.</p> : <>
@@ -92,8 +74,8 @@ export default function ProductPage() {
         </div>
       </section>
 
-      {crows.length > 1 && <section className="ib-card"><h3 className="ib-h"><Layers size={18} aria-hidden="true" />Packs<small>{crows.length} sizes · each is Xpress + MIM + Rigs</small></h3>
-        <ul className="ib-pk">{crows.map((r) => { const pick = palletFor(cat, r.name, r.pack); return <li key={r.key} className={r.key === sel?.key ? "on" : ""}><Link to={"?pk=" + encodeURIComponent(r.key)} replace state={here} aria-current={r.key === sel?.key ? "true" : undefined}><Thumb pick={pick} name={r.name} /><span className="tx"><b>{r.name}</b><small>{packLabel(pick, r.pack)}</small></span><span className="sp-pk"><b className={r.total < 0 ? "ix-neg" : r.total === 0 ? "sp-zero" : ""}>{fmtQty(r.total)}</b><SplitBar s={r} /></span></Link></li>; })}</ul></section>}
+      {packs.length > 1 && <section className="ib-card"><h3 className="ib-h"><Layers size={18} aria-hidden="true" />Packs<small>{packs.length} sizes · each is Xpress + MIM + Rigs</small></h3>
+        <ul className="ib-pk">{packs.map((r) => { const pick = palletFor(cat, r.name, r.pack); return <li key={r.key} className={r.key === sel?.key ? "on" : ""}><Link to={"?pk=" + encodeURIComponent(r.key)} replace state={here} aria-current={r.key === sel?.key ? "true" : undefined}><Thumb pick={pick} name={r.name} /><span className="tx"><b>{r.name}</b><small>{packLabel(pick, r.pack)}</small></span><span className="sp-pk"><b className={r.total < 0 ? "ix-neg" : r.total === 0 ? "sp-zero" : ""}>{fmtQty(r.total)}</b><SplitBar s={r} /></span></Link></li>; })}</ul></section>}
 
       <div className="ib-two">
         <section className="ib-card"><h3 className="ib-h"><Building2 size={18} aria-hidden="true" />Where it is<small>{sel ? fmtQty(sel.total) + " in all" : ""}</small></h3>
@@ -126,7 +108,7 @@ export default function ProductPage() {
           <Link className="ib-link" to={"/inventory-bot/tickets?q=" + encodeURIComponent(title)} state={dl.state} onClick={dl.onClick}>See all tickets for this product<ArrowUpRight size={14} aria-hidden="true" /></Link></>
           : <p className="ib-hint">No Xpress ticket lists this product yet.</p>}
       </section>
-      <p className="ib-foot"><Boxes size={14} aria-hidden="true" /> On hand is Xpress ({fmtDate(cnt.data?.data.places?.xpress || cnt.data?.data.stockDate || "")}) + MIM ({fmtDate(cnt.data?.data.places?.mim || "")}) + rigs ({fmtDate(cnt.data?.data.places?.rigs || "")}), the same rows as Inventory Count. Names come from Xpress, MIM and the daily reports. Names come from Xpress, MIM and the app.</p>
+      <p className="ib-foot"><Boxes size={14} aria-hidden="true" /> On hand is Xpress ({fmtDate(cnt.data?.data.places?.xpress || cnt.data?.data.stockDate || "")}) + MIM ({fmtDate(cnt.data?.data.places?.mim || "")}) + rigs ({fmtDate(cnt.data?.data.places?.rigs || "")}), the same rows as Inventory Count. Names come from Xpress, MIM and the app.</p>
     </>}
   </Frame>;
 }

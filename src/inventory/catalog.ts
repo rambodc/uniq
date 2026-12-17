@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { loadInventoryCount, loadProductCatalog, loadProductImages } from "./usageData";
 import { applyChoice, pickPallet, type Pick } from "./packaging";
+import { samePack } from "./packSelect";
 import { photoChoices, usePhotoChoices } from "./photoChoices";
 
 export type Product = import("./usageData").CatProduct;
 export type Recent = import("./usageData").ProductCatalog["recent"];
 
 export const nameKey = (s: string) => (s || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9]+/g, "");
-const fullKey = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+export const fullKey = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 
 /** Same rule as the box (lib/invXpress.js looseName): drop case, spaces, punctuation, sizes ("19 L", "19 Liters", "19LTR") and package words. */
 const LOOSE_SIZE = /\b\d+(?:\.\d+)?\s*(?:kg|kgs|g|lb|lbs|l|lt|ltr|litre|liter|litres|liters|ml|m3)\b|\b\d+(?:\.\d+)?\s*l(?=pails?\b)/g;
@@ -65,7 +66,7 @@ const packKey = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9.]+/g, "
 function shortNameHit(c: Catalog, name: string, pack?: string): CountHit | undefined {
   if (!pack || PACKAGING.test(name)) return undefined;
   const pk = packKey(pack);
-  const same = c.countRows.filter((r) => packKey(r.pack) === pk);
+  const same = c.countRows.filter((r) => packKey(r.pack) === pk || samePack(r.pack, pack || ""));
   const img = imageKeyFor(c, name);
   const byImg = same.filter((r) => !!r.imageKey && r.imageKey === img);
   if (byImg.length === 1) return byImg[0];
@@ -74,7 +75,17 @@ function shortNameHit(c: Catalog, name: string, pack?: string): CountHit | undef
   if (byPrefix.length === 1) return byPrefix[0];
   return undefined;
 }
-export const productKey = (c: Catalog, name: string, pack?: string) => productFor(c, name)?.id || c.countNames.get(fullKey(name))?.page || shortNameHit(c, name, pack)?.page || "n-" + (nameKey(name) || fullKey(name));
+export const productKey = (c: Catalog, name: string, pack?: string) => productFor(c, name)?.id || c.countNames.get(fullKey(name))?.page || shortNameHit(c, name, pack)?.page || ownPage(c, name);
+/** Page for a name that is not a known product. The cleaned name drops brackets, so "Soltex (Free Pilot Trial)" would land on
+ *  the Soltex page; when the cleaned name belongs to a different product, the full name (brackets kept) is used instead. */
+function ownPage(c: Catalog, name: string): string {
+  const nk = nameKey(name), fk = fullKey(name);
+  if (nk && fk && nk !== fk) {
+    const owners = c.countRows.filter((r) => (nameKey(r.name) || fullKey(r.name)) === nk).map((r) => fullKey(r.name));
+    if (owners.length && !owners.includes(fk)) return "n-" + fk;
+  }
+  return "n-" + (nk || fk);
+}
 /** Packaging (empty pails, pallets, MSDS books) has no product page. "40/PALLET" product names are products. */
 export const isPackagingName = (name: string) => /^(empty\s+(drums?|totes?|pails?|bags?)\b|pallets?\b(?!\s*recycling)|msds\b|sds\s+books?\b)/i.test((name || "").trim());
 /** The picture key of a product page address, so a page opened by an Xpress or MIM alias uses the same saved picture as the tabs. */
