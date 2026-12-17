@@ -10,9 +10,10 @@
 .wpl-spud{margin:6px 0 0;font-size:13px;font-weight:650;color:#6f8dff}
 .wpl-acts{display:flex;gap:8px;flex:none}
 .wpl-note{display:flex;align-items:center;gap:8px;margin:0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--portal-teal) 12%,transparent);color:var(--portal-text);font-size:13px;font-weight:600}
-.wpl-tabs{display:flex;gap:6px;flex-wrap:wrap}
-.wpl-tabs button{height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--portal-line);background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
-.wpl-tabs button.on{background:var(--portal-teal);border-color:var(--portal-teal);color:#032018}
+.wpl-sec{display:grid;gap:10px;min-width:0}
+.wpl-sect{display:flex;align-items:baseline;gap:8px;margin:6px 0 0;font-size:17px;font-weight:780;letter-spacing:-.01em}
+.wpl-sect small{font-size:12px;font-weight:600;color:var(--portal-muted)}
+.wpl.is-compact .wpl-sect{font-size:15px}
 .wpl-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;scroll-margin-top:12px}
 .wpl-kpi{min-width:0;padding:12px 14px;border-radius:14px;border:1px solid var(--portal-line);background:var(--portal-panel-solid)}
 .wpl-kpi small{display:block;font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--portal-muted)}
@@ -65,7 +66,6 @@
 .wpl.is-compact .wpl-map{height:280px}
 .wpl.is-compact .wpl-grid,.wpl.is-compact .wpl-near{grid-template-columns:minmax(0,1fr)}
 .wpl.is-compact .wpl-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
-.wpl.is-compact .wpl-tabs button{height:32px;padding:0 12px;font-size:12.5px}
 .wpl.is-compact .wpm-seg button{padding:0 8px}
 .wpl.is-compact .wpl-mbl{max-width:calc(100% - 52px);flex-wrap:nowrap;gap:4px}
 .wpl.is-compact .wpl-mbl .wpm-chip{padding:0 8px;font-size:11px;gap:5px}
