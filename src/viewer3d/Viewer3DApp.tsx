@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, ChevronUp, Sparkles } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Compass, Map as MapIcon, MapPin, Sparkles, X } from "lucide-react";
 import { ThemeToggle } from "../auth/Theme";
 import { miniAppById } from "../auth/miniApps";
 import { BrandLoader } from "../core/loaders";
@@ -9,7 +9,10 @@ import { QUALITY_LABELS, detectQuality, loadSettings, presetSettings, saveSettin
 import { useModelScene } from "./useModelScene";
 import { PanelHeader } from "./panel/PanelHeader";
 import { TAB_REGISTRY } from "./panel/tabs";
-import type { FlipKey, TabContext } from "./panel/types";
+import type { FlipKey, MapTabState, TabContext } from "./panel/types";
+import { MapStage } from "./MapStage";
+import { WalkTouchPad } from "./WalkTouchPad";
+import { loadMapWells, type MapWell } from "./wellData";
 import "./viewer3d.css";
 
 const UniqGroupStage = lazy(() => import("./UniqGroupStage"));
@@ -60,6 +63,14 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const [wholeOrbit, setWholeOrbit] = useState(false);
   const [sheetOpen, setSheetOpen] = useSheet();
 
+  // Satellite Map tab state (lazy-loaded on first open of Map tab)
+  const [wells, setWells] = useState<MapWell[]>([]);
+  const [wellsLoaded, setWellsLoaded] = useState(false);
+  const [usingFallback, setUsingFallback] = useState(false);
+  const [selectedWell, setSelectedWell] = useState<MapWell | null>(null);
+  const [flyingWell, setFlyingWell] = useState<MapWell | null>(null);
+  const [mapMode, setMapMode] = useState<"map" | "flying" | "landed">("map");
+
   useEffect(() => { saveSettings(settings); }, [settings]);
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(null), 4500); return () => clearTimeout(t); }, [notice]);
 
@@ -69,26 +80,97 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const pickView = useCallback((camera: string) => { setView(camera); scene?.setView(camera); }, [scene]);
 
   const [tab, setTabState] = useState<ModelTab>(model.tabs[0] ?? "explore");
-  const ctx: TabContext = { model, scene, ready, status, info, settings, set, flip, view, pickView, wholeOrbit, setWholeOrbit, goTab: (t) => setTabState(t) };
+
+  useEffect(() => {
+    if (tab !== "map" || wellsLoaded) return;
+    let cancelled = false;
+    void loadMapWells().then((res) => {
+      if (cancelled) return;
+      setWells(res.wells);
+      setUsingFallback(res.usingFallback);
+      setWellsLoaded(true);
+    });
+    return () => { cancelled = true; };
+  }, [tab, wellsLoaded]);
+
+  const pickWell = useCallback((w: MapWell) => {
+    setSelectedWell(w);
+    setFlyingWell(w);
+    setMapMode("flying");
+    setWholeOrbit(false);
+    if (status.walk) scene?.exitWalk();
+    void scene?.setSatellitePad(w.lat, w.lon);
+  }, [scene, status.walk]);
+
+  const onMapLanded = useCallback((w: MapWell) => {
+    setFlyingWell(null);
+    setSelectedWell(w);
+    setMapMode("landed");
+  }, []);
+
+  const showMap = useCallback(() => {
+    setFlyingWell(null);
+    setMapMode("map");
+    setTabState("map");
+  }, []);
+
+  const clearPad = useCallback(() => {
+    setSelectedWell(null);
+    setFlyingWell(null);
+    setMapMode("map");
+    scene?.clearSatellitePad();
+  }, [scene]);
+
+  const mapState: MapTabState = { wells, loading: tab === "map" && !wellsLoaded, usingFallback, selected: selectedWell, mode: mapMode, pickWell, showMap, clearPad };
+  const ctx: TabContext = { model, scene, ready, status, info, settings, set, flip, view, pickView, wholeOrbit, setWholeOrbit, goTab: (t) => setTabState(t), mapState };
   const tabs = useMemo(() => model.tabs.filter((t) => TAB_REGISTRY[t]), [model]).filter((t) => TAB_REGISTRY[t]?.when?.(ctx) ?? true);
-  const pickTab = (t: ModelTab) => { if (t === tab) setSheetOpen(!sheetOpen); else { setTabState(t); setSheetOpen(true); } };
+  const pickTab = (t: ModelTab) => {
+    if (t === tab) setSheetOpen(!sheetOpen);
+    else { setTabState(t); setSheetOpen(true); }
+  };
   const Active = TAB_REGISTRY[tab]?.Component;
 
+  const showMapStage = tab === "map" && mapMode !== "landed";
   const trace = status.trace, f = status.follow;
+
   return <div className="v3d" style={{ "--accent": miniAppById("viewer3d").accent } as CSSProperties}>
     <div className="v3d-stage" ref={stage}>
       {webgl ? <canvas ref={canvas} className={ready ? "v3d-canvas is-ready" : "v3d-canvas"} role="img" aria-label={model.name + " in 3D. Drag to turn the view; click a part to fly to it; arrow up and down move the camera up and down."} />
         : <p className="v3d-msg">This device cannot show 3D (WebGL is off or not supported).</p>}
       <div className="v3d-label-host" ref={labelHost} />
-      {webgl && !ready && !error && <div className="v3d-loading"><BrandLoader label={"Loading " + model.name + "…"} sub={progress ? progress + "%" : undefined} /></div>}
+      {webgl && !ready && !error && !showMapStage && <div className="v3d-loading"><BrandLoader label={"Loading " + model.name + "…"} sub={progress ? progress + "%" : undefined} /></div>}
       {error && <p className="v3d-msg">The {model.name} model did not load. Reload the page to try again. ({error})</p>}
-      {ready && trace.state !== "off" && <div className="v3d-badge" role="status">
+      {showMapStage && <MapStage wells={wells} flyingWell={flyingWell} selectedId={selectedWell?.id ?? null} onPickWell={pickWell} onLanded={onMapLanded} />}
+      {ready && !showMapStage && trace.state !== "off" && <div className="v3d-badge" role="status">
         <Sparkles size={13} aria-hidden="true" />
         {trace.state === "preparing" ? "Preparing ray tracing…" : trace.state === "failed" ? "Ray tracing is not available here" : trace.state === "waiting" ? "Ray-traced: hold still" : trace.state === "done" ? "Ray-traced" : "Ray tracing " + trace.pct + "%"}
         {(trace.state === "tracing" || trace.state === "done") && <span className="v3d-bar"><span style={{ width: trace.pct + "%" }} /></span>}
       </div>}
-      {ready && f.active && <div className="v3d-badge is-depth" role="status">MD {Math.round(f.md)} m · TVD {Math.round(f.tvd)} m</div>}
-      {ready && !f.active && status.under && <div className="v3d-badge is-depth" role="status">{Math.round(status.depth)} m below surface</div>}
+      {ready && !showMapStage && f.active && <div className="v3d-badge is-depth" role="status">MD {Math.round(f.md)} m · TVD {Math.round(f.tvd)} m</div>}
+      {ready && !showMapStage && !f.active && status.under && <div className="v3d-badge is-depth" role="status">{Math.round(status.depth)} m below surface</div>}
+      {ready && !showMapStage && status.walk && (
+        <WalkTouchPad
+          onMove={(x, z) => scene?.setWalkTouchMove(x, z)}
+          onHop={() => scene?.walkHop()}
+          onSprint={(on) => scene?.setWalkSprint(on)}
+        />
+      )}
+      {ready && !showMapStage && selectedWell && mapMode === "landed" && !status.walk && !f.active && (
+        <div className="v3d-wellstrip" role="status">
+          <MapPin size={14} aria-hidden="true" />
+          <span className="v3d-wellstrip-txt">
+            <b>{selectedWell.name}</b>
+            <span>
+              {selectedWell.uwi ? selectedWell.uwi + " · " : ""}
+              {selectedWell.lat.toFixed(4)}° N, {Math.abs(selectedWell.lon).toFixed(4)}° W
+              {selectedWell.dateLabel ? " · " + selectedWell.dateLabel : ""}
+            </span>
+          </span>
+          <span className="v3d-north" title="Oriented to true north"><Compass size={13} aria-hidden="true" />N</span>
+          <button type="button" className="v3d-stripbtn" onClick={showMap}><MapIcon size={13} aria-hidden="true" /><span>Wells</span></button>
+          <button type="button" className="v3d-stripbtn is-x" aria-label="Return to standard lease" onClick={clearPad}><X size={14} aria-hidden="true" /></button>
+        </div>
+      )}
       {notice && <div className="v3d-badge is-note" role="status">{notice}</div>}
       <TopBar />
     </div>
@@ -96,7 +178,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
       <PanelHeader choices={CHOICES} current={model.id} onPick={onPick} quality={settings.quality} auto={settings.autoQuality} onQuality={pickQuality} />
       <div className="v3d-tabs" role="tablist" aria-label={model.name + " options"}>
         {tabs.map((t) => { const Icon = TAB_REGISTRY[t]!.Icon; return <button key={t} type="button" role="tab" id={"v3d-tab-" + t} aria-selected={tab === t} aria-controls="v3d-pane" className={tab === t ? "v3d-tab is-on" : "v3d-tab"} onClick={() => pickTab(t)}>
-          <Icon size={15} aria-hidden="true" /><span>{TAB_LABELS[t]}</span>
+          <Icon size={14} aria-hidden="true" /><span>{TAB_LABELS[t]}</span>
         </button>; })}
         <button type="button" className="v3d-fold" aria-expanded={sheetOpen} aria-controls="v3d-pane" aria-label={sheetOpen ? "Fold the options down" : "Open the options"} onClick={() => setSheetOpen(!sheetOpen)}>
           {sheetOpen ? <ChevronDown size={17} aria-hidden="true" /> : <ChevronUp size={17} aria-hidden="true" />}

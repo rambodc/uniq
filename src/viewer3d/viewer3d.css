@@ -120,3 +120,67 @@ html.v3d-on,html.v3d-on body{overflow:hidden}
 .ug-sites a:focus-visible{position:static;width:auto;height:auto;clip:auto;padding:7px 12px;border-radius:999px;color:#d9f5e1;font-size:12px;text-decoration:none;background:rgba(8,24,16,.6);border:1px solid rgba(150,255,190,.3);outline:2px solid #6dffa0;outline-offset:2px}
 .ug-loading{position:absolute;inset:0;z-index:1;display:grid;place-items:center;pointer-events:none;--portal-text:#eaf7f4;--portal-muted:#9fc3bd;color:#eaf7f4}
 .ug-loading .ld-brand{min-height:0}
+
+/* ---- Drop 2: 6-tab grid, Walk controls, Satellite Map & Well picker ---- */
+.v3d-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:12px;background:color-mix(in srgb,var(--portal-text) 6%,transparent)}
+.v3d-tab{min-height:33px;padding:0 5px;font-size:12px;gap:4px}
+.v3d-keys{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.v3d-keys li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--portal-muted)}
+.v3d-keys b{color:var(--portal-text);font-weight:650}
+.v3d-keys kbd{display:inline-block;min-width:18px;margin-right:2px;padding:1px 5px;border:1px solid var(--portal-line);border-radius:5px;font:inherit;font-size:11px;text-align:center;color:var(--portal-text);background:color-mix(in srgb,var(--portal-text) 5%,transparent)}
+
+/* Walk mode touch joystick + action buttons */
+.v3d-touchwalk{position:absolute;left:14px;right:14px;bottom:max(14px,env(safe-area-inset-bottom));z-index:4;display:flex;align-items:flex-end;justify-content:space-between;pointer-events:none}
+.v3d-joy{position:relative;width:96px;height:96px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(6,12,24,.52);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:grid;place-items:center;touch-action:none;pointer-events:auto}
+.v3d-joy-knob{width:38px;height:38px;border-radius:50%;background:var(--accent,#f2622e);box-shadow:0 3px 12px rgba(0,0,0,.35);pointer-events:none}
+.v3d-touchbtns{display:flex;gap:8px;pointer-events:auto}
+.v3d-tbtn{display:inline-flex;align-items:center;gap:5px;min-height:40px;padding:0 13px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(6,12,24,.64);color:#eef4ff;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.v3d-tbtn.is-on{background:var(--accent,#f2622e);border-color:var(--accent,#f2622e);color:#fff}
+
+/* Satellite Map stage & Uniq Wells picker */
+.v3d-mapstage{position:absolute;inset:0;z-index:2;background:#0a1220}
+.v3d-mapcanvas{position:absolute;inset:0;width:100%;height:100%}
+.v3d-mwell{width:14px;height:14px;border-radius:50%;border:2px solid #fff;background:#3aa8ff;box-shadow:0 2px 6px rgba(0,0,0,.45);cursor:pointer;padding:0;transition:transform .15s ease}
+.v3d-mwell.is-active{background:#f2622e}
+.v3d-mwell.is-sel{width:18px;height:18px;background:#f5b81d;box-shadow:0 0 0 4px rgba(245,184,29,.35)}
+.v3d-mwell:hover{transform:scale(1.25)}
+.v3d-badge.is-flyin{left:50%;transform:translateX(-50%)}
+.v3d-search{display:flex;align-items:center;gap:7px;padding:0 10px;min-height:36px;border:1px solid var(--portal-line);border-radius:10px;background:var(--portal-panel-solid);color:var(--portal-muted);margin-bottom:8px}
+.v3d-search input{border:0;outline:0;background:transparent;color:var(--portal-text);font:inherit;font-size:13px;width:100%}
+.v3d-welllist{display:grid;gap:6px;max-height:320px;overflow:auto;padding-right:2px}
+.v3d-wellitem{display:flex;align-items:flex-start;gap:8px;width:100%;padding:8px 10px;text-align:left;border:1px solid var(--portal-line);border-radius:10px;background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;cursor:pointer}
+.v3d-wellitem svg{flex:none;margin-top:2px;color:var(--accent)}
+.v3d-wellitem span{display:grid;gap:2px;min-width:0}
+.v3d-wellitem b{font-size:12.5px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v3d-wellitem small{font-size:11px;color:var(--portal-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v3d-wellitem:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--portal-line))}
+.v3d-wellitem.is-on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--portal-panel-solid))}
+.v3d-wellcard{display:grid;gap:6px;padding:10px 11px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--portal-line));border-radius:12px;background:color-mix(in srgb,var(--accent) 9%,var(--portal-panel-solid))}
+.v3d-wellcard b{font-size:13px;line-height:1.3}
+.v3d-wellmeta{font-size:11.5px;color:var(--portal-muted);font-variant-numeric:tabular-nums}
+.v3d-mapload{padding:16px 0;display:grid;place-items:center}
+.v3d-mapload .ld-brand{min-height:0}
+
+/* Compact non-overlay well summary strip when landed on a satellite well pad */
+.v3d-wellstrip{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:3;max-width:640px;display:flex;align-items:center;gap:8px;padding:7px 10px 7px 12px;border-radius:14px;background:rgba(6,12,24,.78);border:1px solid rgba(255,255,255,.16);color:#eef4ff;font-size:12px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.v3d-wellstrip svg{flex:none;color:var(--accent,#f2622e)}
+.v3d-wellstrip-txt{display:grid;gap:1px;min-width:0;flex:1}
+.v3d-wellstrip-txt b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v3d-wellstrip-txt span{font-size:11px;color:rgba(238,244,255,.72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.v3d-north{display:inline-flex;align-items:center;gap:3px;padding:3px 7px;border-radius:999px;background:rgba(255,255,255,.1);font-size:11px;font-weight:800;color:#eef4ff;flex:none}
+.v3d-north svg{color:#eef4ff}
+.v3d-stripbtn{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 9px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#eef4ff;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;flex:none}
+.v3d-stripbtn svg{color:#eef4ff}
+.v3d-stripbtn.is-x{padding:0 6px}
+
+@media (max-width:800px){
+  .v3d-head,.v3d-tabs{flex:0 0 auto}
+  .v3d-tabs{display:flex;overflow-x:auto;scrollbar-width:none;gap:3px;min-height:42px;align-items:center}
+  .v3d-pane{overflow:auto;min-height:0}
+  .v3d-tabs::-webkit-scrollbar{display:none}
+  .v3d-tab{flex:0 0 auto;padding:0 8px}
+  .v3d-welllist{max-height:200px}
+  .v3d-joy{width:82px;height:82px}
+  .v3d-joy-knob{width:32px;height:32px}
+}
+
