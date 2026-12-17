@@ -1,6 +1,6 @@
 import {
   AgXToneMapping, AdditiveBlending, AnimationMixer, BackSide, Box3, BufferAttribute, Clock, Color, CurvePath, DirectionalLight, DoubleSide,
-  EquirectangularReflectionMapping, FogExp2, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
+  EquirectangularReflectionMapping, FogExp2, FrontSide, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
   Object3D, PMREMGenerator, PerspectiveCamera, PointLight, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, SphereGeometry, SpotLight,
   Texture, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3, VSMShadowMap, WebGLRenderer, Quaternion,
 } from "three";
@@ -17,6 +17,8 @@ import { atDepth, buildHolePath, type HolePath } from "./hole";
 import type { Effects } from "./effects";
 import type { PathTracer } from "./pathTracer";
 import { createCameraDirector } from "./cameraDirector";
+import { createWalkController, type WalkSpawnId } from "./walkController";
+import { createSatellitePad, type SatellitePadMesh } from "./satelliteGround";
 
 interface MetaPath { name: string; flow_order: number; branch: string | null; line_kind: "supply" | "return" | string; points_yup: Vec3[] }
 interface MetaLabel { name: string; text: string; pos_yup: Vec3 }
@@ -48,6 +50,7 @@ export interface EngineStatus {
   under: boolean;
   /** Depth of the camera target below the surface (metres, 0 above ground). */
   depth: number;
+  walk: boolean;
 }
 
 export interface ModelScene {
@@ -65,6 +68,14 @@ export interface ModelScene {
   flyToBit(): void;
   /** Focus items and downhole sizes from the model's meta (empty until ready). */
   info(): { focus: FocusItem[]; downhole?: MetaDownhole; bit: boolean };
+  enterWalk(spawn?: WalkSpawnId): void;
+  exitWalk(): void;
+  walkJumpTo(spawn: WalkSpawnId): void;
+  setWalkTouchMove(x: number, z: number): void;
+  walkHop(): void;
+  setWalkSprint(on: boolean): void;
+  setSatellitePad(lat: number, lon: number): Promise<void>;
+  clearSatellitePad(): void;
   resize(width: number, height: number): void;
   start(): void;
   stop(): void;
@@ -181,13 +192,20 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   let tracer: PathTracer | null = null, traceState: TraceState = "off", traceDirty = true, traceLoading = false, lastMove = performance.now();
   let hole: HolePath | null = null;
   const follow = { active: false, playing: false, md: 0, speed: 38, look: new Vector3() };
-  const travelLight = new PointLight("#fff4e8", 0, 110, 1.4), travelFill = new PointLight("#dfe8ff", 0, 70, 1.6);
+  const travelLight = new PointLight("#ffffff", 0, 110, 1.4), travelFill = new PointLight("#c8dcff", 0, 70, 1.6);
   scene.add(travelLight, travelFill);
-  const director = createCameraDirector(camera, controls, { onMove: () => markMoved(), onOrbitChange: () => emitStatus(), canElevate: () => loaded && !follow.active, minY: -330, maxY: 700 });
+  const director = createCameraDirector(camera, controls, { onMove: () => markMoved(), onOrbitChange: () => emitStatus(), canElevate: () => loaded && !follow.active && !walk.active, minY: -330, maxY: 700 });
   const detachKeys = director.attachKeys();
   let under = false;
   const bitSpin: { node: Object3D; axis: Vector3; rate: number }[] = [], pipeMats: MeshStandardMaterial[] = [], slabBoxes: Box3[] = [];
-  const holeMats: { mat: MeshStandardMaterial; base: number }[] = [];
+  const holeMats: { mat: MeshStandardMaterial; base: number; casing: boolean }[] = [];
+  let satPad: SatellitePadMesh | null = null;
+  let satPadReq = 0;
+  const walk = createWalkController(camera, renderer.domElement, modelRoot, {
+    onMove: () => markMoved(),
+    onExit: () => { controls.enabled = true; applyFov(); emitStatus(); },
+  });
+  scene.add(walk.root);
   const fpsWin = { frames: 0, start: performance.now(), slow: 0, warmUntil: Infinity, fps: 60 };
 
   const camMeta = (name: string) => meta.cameras?.find((c) => c.name === name);
@@ -219,6 +237,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
 
   function setView(name: string, animate = true) {
     const view = model.views.find((v) => v.camera === name) ?? model.views[0];
+    if (walk.active) walk.exit();
     if (follow.active) endFollow();
     currentView = view;
     if (!loaded) return;
@@ -244,6 +263,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function focusOn(name: string) {
     const item = meta.focus?.find((f) => f.name === name);
     if (!item || !loaded) return;
+    if (walk.active) walk.exit();
     if (follow.active) endFollow();
     const target = new Vector3(...item.pos_yup), below = target.y < -2;
     // Underground parts: look across the hole from the open side, a little above, so the bit and BHA read clearly.
@@ -271,7 +291,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const onUp = (e: PointerEvent) => {
     const d = down; down = null;
     if (!d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 400) return;
-    if (!follow.active) focusAt(e.clientX, e.clientY);
+    if (!follow.active && !walk.active) focusAt(e.clientX, e.clientY);
   };
   renderer.domElement.addEventListener("pointerdown", onDown);
   renderer.domElement.addEventListener("pointerup", onUp);
@@ -320,7 +340,9 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   }
   function applyGround(style: GroundStyle) {
     const hidden = style === "off" || cutaway;
-    for (const o of groundHide) o.visible = !hidden;
+    const useSat = Boolean(satPad) && !cutaway;
+    for (const o of groundHide) o.visible = !hidden && !useSat;
+    if (satPad) satPad.mesh.visible = useSat;
     if (contact) contact.plane.visible = !hidden && Boolean(settings?.contact);
     const set = (list: Mesh[], m: Material | null) => { for (const mesh of list) mesh.material = m ?? originalMats.get(mesh)!; };
     if (style === "gravel") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("gravel", 1)); set(mats, null); }
@@ -331,14 +353,25 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function setCutaway(on: boolean) { cutaway = on; applyGround(settings?.ground ?? "gravel"); updateMarkers(); }
 
   // ---------- time of day ----------
-  /** Below ground the sky must not light the steel: metals would mirror a bright sky and read white. */
-  const envFor = (env: number) => (under || follow.active ? Math.min(env, 0.12) : env);
+  /** Below ground: dim sky reflections & switch to cool neutral fill so machined steel BHA collars keep their true colour without brown tint or milky washout. */
+  const envFor = (env: number) => (under || follow.active ? Math.min(env, 0.14) : env);
+  function syncUnderLight() {
+    const L = LOOKS[settings?.time ?? "dusk"];
+    const subGround = under || follow.active;
+    scene.environmentIntensity = envFor(L.env);
+    sun.intensity = subGround ? Math.min(L.sunI, 0.55) : L.sunI;
+    if (subGround) {
+      hemi.color.set("#d4e2f4"); hemi.groundColor.set("#28303d"); hemi.intensity = 0.65;
+    } else {
+      hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2];
+    }
+  }
   function applyTime(time: TimeOfDay) {
     const L = LOOKS[time];
     skyMat.uniforms.top.value.set(L.sky[0]); skyMat.uniforms.mid.value.set(L.sky[1]); skyMat.uniforms.low.value.set(L.sky[2]); skyMat.uniforms.under.value.set(L.sky[3]);
-    sun.color.set(L.sun); sun.intensity = L.sunI; sun.position.set(...L.sunPos);
-    hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2];
-    scene.environmentIntensity = envFor(L.env); renderer.toneMappingExposure = L.exposure;
+    sun.color.set(L.sun); sun.position.set(...L.sunPos);
+    renderer.toneMappingExposure = L.exposure;
+    syncUnderLight();
     rim.intensity = time === "night" ? 0.15 : 0.6;
     for (const m of lampMats) { m.emissive.set("#ffe2b0"); m.emissiveIntensity = L.lamps; }
     for (const m of glassMats) { m.emissive.set("#ffb766"); m.emissiveIntensity = L.lamps * 0.12; }
@@ -348,7 +381,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     traceDirty = true;
   }
   function applyFog() {
-    if (follow.active) { scene.fog = new FogExp2("#1b130d", 0.0055); return; }
+    if (follow.active) { scene.fog = new FogExp2("#161920", 0.0032); return; }
     const L = LOOKS[settings?.time ?? "dusk"];
     scene.fog = settings?.fog ? new FogExp2(L.fog, L.fogD * (currentView?.fitWidth ? 0.35 : 1)) : null;
   }
@@ -393,7 +426,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   }
 
   // ---------- path tracing (lazy) ----------
-  const ptHidden = () => [sky, flowRoot, markerRoot, ...(contact ? [contact.plane] : [])];
+  const ptHidden = () => [sky, flowRoot, markerRoot, walk.root, ...(contact ? [contact.plane] : [])];
   function syncTracer() {
     if (!settings?.pathTrace) { traceState = "off"; return; }
     if (traceState === "off") traceState = "waiting";
@@ -439,17 +472,18 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   }
   function startFollow() {
     if (!hole || !loaded) return;
+    if (walk.active) walk.exit();
     follow.active = true; follow.playing = true; follow.md = Math.min(follow.md, hole.length - 1);
     if (follow.md >= hole.length - 2) follow.md = 0;
     controls.enabled = false; director.yieldToUser(); setCutaway(true); applyFov(); applyFog(); for (const o of followHide) o.visible = false;
     const { pos, look } = followPose(follow.md);
     follow.look.copy(controls.target);
     director.flyTo(pos, look, { duration: 1600, arc: 20 });
-    travelLight.intensity = 380; travelFill.intensity = 140; scene.environmentIntensity = envFor(LOOKS[settings?.time ?? "dusk"].env); markMoved(); updateMarkers();
+    travelLight.intensity = 290; travelFill.intensity = 150; syncUnderLight(); markMoved(); updateMarkers();
   }
   function endFollow() {
     follow.active = false; follow.playing = false; controls.enabled = true; for (const o of followHide) o.visible = true;
-    travelLight.intensity = 0; travelFill.intensity = 0; under = false; applyFog(); updateMarkers(); applyFov(); scene.environmentIntensity = envFor(LOOKS[settings?.time ?? "dusk"].env);
+    travelLight.intensity = 0; travelFill.intensity = 0; under = false; applyFog(); updateMarkers(); applyFov(); syncUnderLight();
   }
   function stopFollow() { endFollow(); const dh = model.views.find((v) => v.cutaway); if (dh) setView(dh.camera); }
   function buildMarkers() {
@@ -490,7 +524,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         for (const part of piece.below ? [piece] : splitAtY(piece.pts, dh.surface.shoe_y)) {
           const outerR = piece.below ? zone : (part.below ? f.annulus_outer_r.inside_intermediate_casing : f.annulus_outer_r.inside_surface_casing);
           const inner = f.annulus_inner_r, gap = outerR - inner, c = polylineCurve(part.pts); if (!c.curves.length || gap <= 0) continue;
-          flowTube(c, inner + gap * 0.5, RETURN, { speed: -10, spacing: 8, base: 0.06, opacity: 0.9, streaks: 6, phase: 0.25, order: 7, name: "Flow_Up_Annulus" });
+          flowTube(c, inner + gap * 0.5, RETURN, { speed: -10, spacing: 8, base: 0.0, opacity: 0.88, streaks: 6, phase: 0.25, order: 7, name: "Flow_Up_Annulus" });
         }
       }
     }
@@ -539,7 +573,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       if (g?.mats.includes(o.name)) { mats.push(mesh); planarUV(mesh, 2.4); }
       if (isGround) originalMats.set(mesh, mesh.material);
       if (/^(Wellbore_OpenHole|Hole_Surface|Hole_Intermediate|Casing_Surface|Casing_Intermediate)$/.test(o.name) && !Array.isArray(mesh.material) && (mesh.material as MeshStandardMaterial).isMeshStandardMaterial) {
-        const own = (mesh.material as MeshStandardMaterial).clone(); mesh.material = own; holeMats.push({ mat: own, base: own.opacity });
+        const own = (mesh.material as MeshStandardMaterial).clone();
+        own.depthWrite = false; own.side = FrontSide;
+        mesh.material = own;
+        holeMats.push({ mat: own, base: own.opacity, casing: /^Casing_/.test(o.name) });
       }
       if (/^DrillString_Wellpath/.test(o.name) && !Array.isArray(mesh.material) && (mesh.material as MeshStandardMaterial).isMeshStandardMaterial) {
         const own = (mesh.material as MeshStandardMaterial).clone(); mesh.material = own; pipeMats.push(own);
@@ -624,11 +661,11 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const lightOff = new Vector3(-4, 7, 12), fillOff = new Vector3(6, -3, -8);
   let pipeSeeThrough = false;
   function syncUnder() {
-    if (follow.active) { setPipe(Boolean(settings?.flow)); fadeHole(0.3); return; }
+    if (walk.active) { setPipe(false); fadeHole(1); return; }
+    if (follow.active) { setPipe(Boolean(settings?.flow)); fadeHole(0.22); return; }
     const isUnder = camera.position.y < -0.5 || controls.target.y < -6;
-    if (isUnder !== under) { under = isUnder; applyFog(); scene.environmentIntensity = envFor(LOOKS[settings?.time ?? "dusk"].env); traceDirty = true; }
-    // Close to a downhole part, the hole and casing walls fade to a faint guide so the steel keeps its true colours.
-    fadeHole(under ? Math.min(1, Math.max(0.12, (camera.position.distanceTo(controls.target) - 8) / 90)) : 1);
+    if (isUnder !== under) { under = isUnder; applyFog(); syncUnderLight(); traceDirty = true; }
+    fadeHole(under ? Math.min(1, Math.max(0.1, (camera.position.distanceTo(controls.target) - 8) / 90)) : 1);
     const wantCut = under || Boolean(currentView?.cutaway);
     if (wantCut !== cutaway) setCutaway(wantCut);
     const inSlab = (p: Vector3) => slabBoxes.some((b) => b.containsPoint(p));
@@ -645,7 +682,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function fadeHole(k: number) {
     if (Math.abs(k - holeFade) < 0.02) return;
     holeFade = k;
-    for (const h of holeMats) h.mat.opacity = h.base * k;
+    for (const h of holeMats) h.mat.opacity = h.base * (h.casing ? Math.min(1, k * 1.35) : k);
   }
   /** While mud flow shows below ground, the drill pipe turns see-through so the flow inside its bore stays visible. */
   function setPipe(on: boolean) {
@@ -668,14 +705,18 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   let statusAt = 0;
   function frame() {
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime, now = performance.now();
-    if (director.update(dt, now) && follow.active) { follow.look.copy(controls.target); camera.lookAt(controls.target); }
-    if (follow.active && hole && !director.busy) {
-      if (follow.playing) { follow.md = Math.min(hole.length, follow.md + follow.speed * dt); if (follow.md >= hole.length) follow.playing = false; markMoved(); }
-      const { pos, look, point } = followPose(follow.md), k = 1 - Math.exp(-dt * 3.2);
-      camera.position.lerp(pos, k); follow.look.lerp(look, k); camera.lookAt(follow.look); controls.target.copy(follow.look);
-      travelLight.position.copy(point).addScaledVector(sideV, (model.downhole?.distance ?? 40) * 0.6).addScaledVector(up, 6);
-      travelFill.position.copy(follow.look).addScaledVector(sideV, 6);
-    } else if (!director.busy) controls.update();
+    if (walk.active) {
+      walk.update(dt);
+    } else {
+      if (director.update(dt, now) && follow.active) { follow.look.copy(controls.target); camera.lookAt(controls.target); }
+      if (follow.active && hole && !director.busy) {
+        if (follow.playing) { follow.md = Math.min(hole.length, follow.md + follow.speed * dt); if (follow.md >= hole.length) follow.playing = false; markMoved(); }
+        const { pos, look, point } = followPose(follow.md), k = 1 - Math.exp(-dt * 3.2);
+        camera.position.lerp(pos, k); follow.look.lerp(look, k); camera.lookAt(follow.look); controls.target.copy(follow.look);
+        travelLight.position.copy(point).addScaledVector(sideV, (model.downhole?.distance ?? 40) * 0.6).addScaledVector(up, 6);
+        travelFill.position.copy(follow.look).addScaledVector(sideV, 6);
+      } else if (!director.busy) controls.update();
+    }
     syncUnder();
     const tracing = settings?.pathTrace && (traceState === "tracing" || traceState === "done");
     if (!tracing) {
@@ -698,7 +739,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function emitStatus() {
     const pct = tracer && traceState !== "off" ? Math.min(100, Math.round((tracer.samples / targetSamples) * 100)) : 0;
     const tvd = hole ? Math.max(0, hole.surfaceY - atDepth(hole, follow.md).point.y) : 0;
-    opts.onStatus?.({ fps: Math.round(fpsWin.fps), trace: { state: settings?.pathTrace ? traceState : "off", pct }, follow: { active: follow.active, playing: follow.playing, md: follow.md, tvd, length: hole?.length ?? 0 }, orbit: director.orbiting, under, depth: Math.max(0, -controls.target.y) });
+    opts.onStatus?.({ fps: Math.round(fpsWin.fps), trace: { state: settings?.pathTrace ? traceState : "off", pct }, follow: { active: follow.active, playing: follow.playing, md: follow.md, tvd, length: hole?.length ?? 0 }, orbit: director.orbiting, under, depth: Math.max(0, -controls.target.y), walk: walk.active });
   }
 
   function resize(w: number, h: number) {
@@ -717,6 +758,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     startFollow, stopFollow, focusOn,
     setOrbit(on, wholeRig) {
       if (!on || !loaded) { director.setOrbit(false); return; }
+      if (walk.active) walk.exit();
       if (follow.active) endFollow();
       if (!wholeRig) { director.setOrbit(true); return; }
       const v = model.views.find((x) => !x.cutaway) ?? model.views[0]; if (!v) return;
@@ -726,12 +768,49 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     },
     flyToBit() { const f = meta.focus?.find((x) => meta.bit && x.objects.includes(meta.bit.node)) ?? meta.focus?.find((x) => /bit/i.test(x.name)); if (f) focusOn(f.name); },
     info() { return { focus: meta.focus ?? [], downhole: meta.downhole, bit: Boolean(meta.bit) }; },
+    enterWalk(spawn = "lease") {
+      if (!loaded) return;
+      if (follow.active) endFollow();
+      director.yieldToUser();
+      setCutaway(false);
+      controls.enabled = false;
+      camera.fov = 58; camera.aspect = width / height; camera.updateProjectionMatrix();
+      walk.enter(spawn);
+      emitStatus();
+    },
+    exitWalk() { walk.exit(); },
+    walkJumpTo(spawn) { if (walk.active) walk.jumpTo(spawn); },
+    setWalkTouchMove(x, z) { walk.setTouchMove(x, z); },
+    walkHop() { walk.hop(); },
+    setWalkSprint(on) { walk.setSprint(on); },
+    async setSatellitePad(lat, lon) {
+      const req = ++satPadReq;
+      const built = await createSatellitePad(lat, lon, 17);
+      if (disposed || req !== satPadReq) { built.dispose(); return; }
+      if (satPad) { modelRoot.remove(satPad.mesh); satPad.dispose(); }
+      satPad = built;
+      modelRoot.add(satPad.mesh);
+      setCutaway(false);
+      applyGround(settings?.ground ?? "gravel");
+      // Frame the rig on the satellite pad from an elevated true-north-friendly overview
+      const v = model.views.find((x) => !x.cutaway) ?? model.views[0];
+      if (v) {
+        currentView = v; applyFov();
+        flyTo(new Vector3(-78, 62, 92), new Vector3(0, 12, 0), true, false);
+      }
+    },
+    clearSatellitePad() {
+      satPadReq++;
+      if (!satPad) return;
+      modelRoot.remove(satPad.mesh); satPad.dispose(); satPad = null;
+      applyGround(settings?.ground ?? "gravel");
+    },
     setFollowPlaying(on) { if (!follow.active) { if (on) startFollow(); return; } if (on && hole && follow.md >= hole.length - 1) follow.md = 0; follow.playing = on; emitStatus(); },
     setFollowDepth(md) { if (!hole) return; if (!follow.active) startFollow(); follow.playing = false; follow.md = Math.max(0, Math.min(hole.length, md)); markMoved(); emitStatus(); },
     start() { if (running || disposed) return; running = true; clock.getDelta(); fpsWin.start = performance.now(); fpsWin.frames = 0; fpsWin.warmUntil = performance.now() + 3000; renderer.setAnimationLoop(frame); },
     stop() { running = false; renderer.setAnimationLoop(null); },
     dispose() {
-      disposed = true; running = false; renderer.setAnimationLoop(null); detachKeys(); director.dispose(); controls.dispose();
+      disposed = true; running = false; renderer.setAnimationLoop(null); detachKeys(); walk.dispose(); satPad?.dispose(); director.dispose(); controls.dispose();
       renderer.domElement.removeEventListener("pointerdown", onDown); renderer.domElement.removeEventListener("pointerup", onUp);
       effects?.dispose(); tracer?.dispose(); contact?.dispose();
       scene.traverse((o) => {

@@ -5,7 +5,7 @@ import type { ViewerModel } from "./models";
 import type { EngineStatus, FocusItem, MetaDownhole, ModelScene } from "./modelScene";
 import { isPhone, type Quality, type ViewerSettings } from "./settings";
 
-export const NO_STATUS: EngineStatus = { fps: 0, trace: { state: "off", pct: 0 }, follow: { active: false, playing: false, md: 0, tvd: 0, length: 0 }, orbit: false, under: false, depth: 0 };
+export const NO_STATUS: EngineStatus = { fps: 0, trace: { state: "off", pct: 0 }, follow: { active: false, playing: false, md: 0, tvd: 0, length: 0 }, orbit: false, under: false, depth: 0, walk: false };
 export interface SceneInfo { focus: FocusItem[]; downhole?: MetaDownhole; bit: boolean }
 
 export function canRenderWebGL() { try { const c = document.createElement("canvas"); return Boolean(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
