@@ -121,9 +121,9 @@ div.wp-row{cursor:default}
 .portal-shell:has(.wp) .portal-bar{width:calc(100% - 48px);max-width:none}
 .wp-loader{display:inline-flex;align-items:center;gap:8px;color:var(--portal-muted);font-size:13px;font-weight:600}
 .wp-loader.is-block{display:flex;justify-content:center;padding:18px 0}
-.wp-loader-ring{position:relative;display:grid;place-items:center;width:22px;height:22px;flex:none}
-.wp-loader-ring::before{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid color-mix(in srgb,var(--portal-muted) 25%,transparent);border-top-color:var(--wp-coral);animation:wp-spin .8s linear infinite}
-.wp-loader-ring img{width:14px;height:14px;display:block}
+.wp-loader-ring{position:relative;display:grid;place-items:center;width:11px;height:11px;flex:none}
+.wp-loader-ring::before{content:"";position:absolute;inset:0;border-radius:50%;border:1px solid color-mix(in srgb,var(--portal-muted) 25%,transparent);border-top-color:var(--wp-coral);animation:wp-spin .8s linear infinite}
+.wp-loader-ring img{width:7px;height:7px;display:block}
 @keyframes wp-spin{to{transform:rotate(360deg)}}
 
 /* Program review */

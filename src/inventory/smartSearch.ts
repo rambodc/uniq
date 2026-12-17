@@ -42,6 +42,16 @@ function nearSubstring(q: string, text: string): boolean {
 
 /** Match score of one query against a row's names: 0 = exact, 1 = prefix, 2 = inside, 3 = typo, null = no match. */
 export function matchScore(query: string, names: (string | undefined | null)[]): number | null {
+  const whole = matchOne(query, names);
+  if (whole != null) return whole;
+  // Several words that are not next to each other ("unicide tote", "barite pallet", "rig 55"): every word must match.
+  const words = String(query ?? "").split(/\s+/).filter((w) => normSearch(w));
+  if (words.length < 2) return null;
+  let worst = 0;
+  for (const w of words) { const sc = matchOne(w, names); if (sc == null) return null; worst = Math.max(worst, sc); }
+  return Math.max(2, worst);
+}
+function matchOne(query: string, names: (string | undefined | null)[]): number | null {
   const q = normSearch(query);
   if (!q) return 0;
   const all = new Set<string>();

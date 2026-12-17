@@ -6,11 +6,11 @@ button:disabled:has(.ld-spin){cursor:progress;opacity:.85}
 @keyframes ld-shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
 
 /* Branded loader: no background by default. The globe is centred on the round body of the logo (logo-globe-centered.png), so the arc is concentric with it. */
-.ld-brand{--ld:150px;display:grid;justify-items:center;align-content:center;gap:10px;width:100%;min-height:300px;padding:24px;text-align:center;color:var(--portal-text)}
-.ld-brand.is-small{--ld:96px;min-height:190px}
+.ld-brand{--ld:75px;display:grid;justify-items:center;align-content:center;gap:10px;width:100%;min-height:300px;padding:24px;text-align:center;color:var(--portal-text)}
+.ld-brand.is-small{--ld:48px;min-height:190px}
 .ld-brand.is-page{min-height:100vh;min-height:100dvh}
 .ld-stage{position:relative;width:var(--ld);height:var(--ld);margin-bottom:calc(var(--ld) * .1)}
-.ld-stage::before{content:"";position:absolute;left:50%;top:50%;width:calc(var(--ld) * 1.2267);height:calc(var(--ld) * 1.2267);margin:calc(var(--ld) * -.6133) 0 0 calc(var(--ld) * -.6133);border-radius:50%;border:3px solid color-mix(in srgb,var(--portal-teal) 16%,transparent)}
+.ld-stage::before{content:"";position:absolute;left:50%;top:50%;width:calc(var(--ld) * 1.2267);height:calc(var(--ld) * 1.2267);margin:calc(var(--ld) * -.6133) 0 0 calc(var(--ld) * -.6133);border-radius:50%;border:1.5px solid color-mix(in srgb,var(--portal-teal) 16%,transparent)}
 .ld-arc{position:absolute;inset:0;width:100%;height:100%;animation:ld-rot 1.6s linear infinite}
 .ld-arc circle{stroke:var(--portal-teal);stroke-dasharray:110 230}
 .ld-mark{position:absolute;left:50%;top:50%;width:calc(var(--ld) * 1.3);height:calc(var(--ld) * 1.3);max-width:none;margin:calc(var(--ld) * -.65) 0 0 calc(var(--ld) * -.65)}

@@ -4,8 +4,10 @@ import { AlertTriangle, ChevronDown, ChevronRight, Info } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
 import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
 import { rememberScroll, useDetailLink, useRestoreScroll } from "./navState";
+import { MoreRows, useInfinite, type Infinite } from "./infinite";
 import { loadInventoryCount, loadLowStock, type CountData, type CountRow } from "./usageData";
 import { RowThumb } from "./Thumb";
+import { packWords } from "./catalog";
 import { NameLink, OpenProductPage, PicLink, RowOpen } from "./productLinks";
 import { CountUp } from "./anim";
 import { SplitBar, SplitLegend, SplitPanel, TotalCell } from "./stockSplit";
@@ -32,7 +34,8 @@ function CountTabs({ on, lowCount }: { on: "count" | "low"; lowCount?: number })
 
 type CK = "name" | "xpress" | "mim" | "rigs" | "total";
 
-function CountTable({ rows, sort, onSort, open, toggle }: { rows: CountRow[]; sort: { key: string; dir: "asc" | "desc" } | null; onSort: (k: string, kind: SortKind) => void; open: string; toggle: (k: string) => void }) {
+function CountTable({ rows, sort, onSort, open, toggle, inf }: { rows: CountRow[]; sort: { key: string; dir: "asc" | "desc" } | null; onSort: (k: string, kind: SortKind) => void; open: string; toggle: (k: string) => void; inf?: Infinite }) {
+  if (inf) rows = rows.slice(0, inf.count);
   const th = (label: string, k: CK, cls = "n") => <SortTh label={label} k={k} kind={k === "name" ? "text" : "num"} cls={cls} sort={sort} onSort={onSort} />;
   return <div className="ib-card ib-tablecard">
     <table className="ib-table ib-inv ic-table">
@@ -53,6 +56,7 @@ function CountTable({ rows, sort, onSort, open, toggle }: { rows: CountRow[]; so
       {isOpen && <Detail r={r} />}
     </article>; })}</div>
     {!rows.length && <p className="ib-empty">No products match.</p>}
+    {inf && rows.length > 0 && <MoreRows inf={inf} />}
   </div>;
 }
 function Detail({ r }: { r: CountRow }) {
@@ -83,11 +87,14 @@ function ByProduct({ data }: { data: CountData }) {
   const units = all.filter((r) => !r.litre), litres = all.filter((r) => r.litre);
   const inChip = (r: CountRow) => chip === "xpress" ? r.xpress !== 0 : chip === "mim" ? r.mim !== 0 : chip === "rigs" ? r.rigs !== 0 : chip === "multi" ? [r.xpress, r.mim, r.rigs].filter((v) => v !== 0).length > 1 : true;
   const zeros = units.filter((r) => inChip(r) && isZeroStock(r.total)).length;
-  const found = searchRows(units.filter((r) => inChip(r) && (!hideZero || !isZeroStock(r.total))), q, (r) => [r.name, r.name + " " + r.pack, ...(r.xpressNames || [])]);
+  const found = searchRows(units.filter((r) => inChip(r) && (!hideZero || !isZeroStock(r.total))), q, (r) => [r.name, r.name + " " + r.pack, packWords(r.name, r.pack), ...(r.xpressNames || [])]);
   const byName = (a: CountRow, b: CountRow) => compareProductName(a.name, b.name, a.pack, b.pack);
   const s = sort.dir === "asc" ? 1 : -1;
   const rows = found.slice().sort((a, b) => (sort.key === "name" ? byName(a, b) * s : ((a[sort.key as CK] as number) - (b[sort.key as CK] as number)) * s || byName(a, b)));
-  const litreRows = searchRows(litres.filter((r) => !hideZero || !isZeroStock(r.total)), q, (r) => [r.name, r.name + " " + r.pack]).slice().sort(byName);
+  const litreRows = searchRows(litres.filter((r) => !hideZero || !isZeroStock(r.total)), q, (r) => [r.name, r.name + " " + r.pack, packWords(r.name, r.pack)]).slice().sort(byName);
+  const rkey = [q, chip, hideZero, sort.key, sort.dir].join("|");
+  const infU = useInfinite("count", rows.length, rkey, open ? rows.findIndex((r) => r.key === open) : -1);
+  const infL = useInfinite("count-litres", litreRows.length, rkey, open ? litreRows.findIndex((r) => r.key === open) : -1);
   const toggle = (k: string) => { const opening = open !== k; if (opening) rememberScroll(); set({ open: opening ? k : null }, opening); };
   const sum = (f: (r: CountRow) => number) => units.reduce((a, r) => a + f(r), 0);
   const x = sum((r) => r.xpress), m = sum((r) => r.mim), g = sum((r) => r.rigs);
@@ -107,9 +114,9 @@ function ByProduct({ data }: { data: CountData }) {
       <ZeroChip on={hideZero} count={zeros} onToggle={() => set({ z: hideZero ? null : "1" })} />
     </div>
     <MobileSort cols={[["name", "Product"], ["xpress", "Xpress", "num"], ["mim", "MIM", "num"], ["rigs", "On Rigs", "num"], ["total", "Total", "num"]]} sort={chosen} onSort={onSort} />
-    <CountTable rows={rows} sort={sort} onSort={onSort} open={open} toggle={toggle} />
+    <CountTable rows={rows} sort={sort} onSort={onSort} open={open} toggle={toggle} inf={infU} />
     {litreRows.length > 0 && <section className="ix-litre"><h2>Litre products (not in unit total)</h2><p>Pack 1 L stays on its own lines. These litres are not added to the totals above.</p>
-      <CountTable rows={litreRows} sort={sort} onSort={onSort} open={open} toggle={toggle} /></section>}
+      <CountTable rows={litreRows} sort={sort} onSort={onSort} open={open} toggle={toggle} inf={infL} /></section>}
     {(data.packaging || []).length > 0 && <section className="ix-litre"><h2>Packaging (not in any total)</h2><p>Pallets, empty pails, drums and totes, and fee lines. Listed so nothing is hidden; they are not products.</p>
       <div className="ib-card ib-tablecard"><table className="ib-table ib-inv ic-table"><thead><tr><th>Item</th><th className="n">Xpress</th><th className="n">MIM</th><th className="n">On Rigs</th><th className="n">Count</th></tr></thead>
         <tbody>{(data.packaging || []).map((p) => <tr key={p.key}><td>{p.name} <span className="ix-pack">{p.pack}</span></td><td className="n">{qty(p.xpress)}</td><td className="n">{qty(p.mim)}</td><td className="n">{qty(p.rigs)}</td><td className="n"><b>{qty(p.total)}</b></td></tr>)}</tbody></table></div></section>}
