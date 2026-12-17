@@ -7,8 +7,8 @@ export type Vec3 = [number, number, number];
 export interface ModelView { camera: string; label: string; target: Vec3; /** Cut the ground away while this view is open (e.g. downhole). */ cutaway?: boolean; /** Fit this width (metres) across the screen instead of using the camera's lens. */ fitWidth?: number }
 
 /** Panel tabs a model can show. Each model lists its own, in order. */
-export type ModelTab = "views" | "look" | "downhole" | "info";
-export const TAB_LABELS: Record<ModelTab, string> = { views: "Views", look: "Look", downhole: "Downhole", info: "Info" };
+export type ModelTab = "explore" | "downhole" | "look" | "info" | "map" | "walkthrough";
+export const TAB_LABELS: Record<ModelTab, string> = { explore: "Explore", downhole: "Downhole", look: "Look", info: "Info", map: "Map", walkthrough: "Walkthrough" };
 
 /** Ground surfaces the Look tab can retexture or hide. Node names come from the GLB. */
 export interface GroundConfig {
@@ -65,7 +65,7 @@ export const MODELS: ViewerModel[] = [
     description: "Land drilling rig with the mud loop, top drive and the wellbore below it.",
     glb: "/viewer3d/rig.glb",
     meta: "/viewer3d/rig_meta.json",
-    tabs: ["views", "look", "downhole", "info"],
+    tabs: ["explore", "downhole", "look", "info"],
     views: [
       { camera: "CamOverview", label: "Overview", target: [4, 10, 2] },
       { camera: "CamInsideMast", label: "Inside mast", target: [0.6, 40, 0] },
@@ -78,13 +78,13 @@ export const MODELS: ViewerModel[] = [
       hide: ["Prairie_Ground", "Lease_Pad_Gravel", "Lease_Road"],
       contact: { minX: -62, maxX: 62, minZ: -66, maxZ: 56, y: 0.035 },
     },
-    downhole: { path: "MUD_PATH_05_drillstring_down", markerEvery: 100, side: [0, 0, 1], distance: 60, hideWhileFollowing: ["Rock_Layer_Slabs"] },
+    downhole: { path: "MUD_PATH_05_drillstring_down", markerEvery: 100, side: [0, 0, 1], distance: 26, hideWhileFollowing: ["Rock_Layer_Slabs"] },
     undergroundBelow: -2,
     info: [
       { label: "Type", value: "Land drilling rig, top drive" },
       { label: "Mud loop", value: "Suction, 2 pumps, standpipe, kelly hose, drill string, annulus, flowline, shakers, tanks" },
       { label: "Well path", value: "Kickoff at 150 m, 120 m build radius, about 300 m horizontal lateral" },
-      { label: "Scale", value: "Metres. Underground pipe and BHA drawn about 10x thicker" },
+      { label: "Scale", value: "Metres. Underground hole, casing, drill pipe, BHA and bit drawn 20x their real diameters (lengths true)" },
       { label: "Animation", value: "Top drive travels 3 m and the quill turns (8 s loop)" },
     ],
   },

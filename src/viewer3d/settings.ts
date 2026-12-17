@@ -27,6 +27,8 @@ export interface ViewerSettings {
   ground: GroundStyle;
   labels: boolean;
   flow: boolean;
+  /** Downhole: spin the bit and its three cones. */
+  spin: boolean;
   markers: boolean;
 }
 
@@ -35,7 +37,7 @@ export const PRESETS: Record<Quality, Pick<ViewerSettings, PresetKeys>> = {
   low: { hdri: false, shadows: false, contact: false, ao: false, bloom: false, dof: false, vignette: false, smaa: false },
   medium: { hdri: true, shadows: true, contact: true, ao: false, bloom: true, dof: false, vignette: true, smaa: true },
   high: { hdri: true, shadows: true, contact: true, ao: true, bloom: true, dof: false, vignette: true, smaa: true },
-  ultra: { hdri: true, shadows: true, contact: true, ao: true, bloom: true, dof: true, vignette: true, smaa: true },
+  ultra: { hdri: true, shadows: true, contact: true, ao: true, bloom: true, dof: false, vignette: true, smaa: true },
 };
 
 /** Renderer limits per preset. Phones keep the 1.5 pixel-ratio cap whatever the preset. */
@@ -46,7 +48,7 @@ export const QUALITY_PARAMS: Record<Quality, { pixelRatio: number; shadowMap: nu
   ultra: { pixelRatio: 2, shadowMap: 4096, aoHalfRes: false, contactRes: 1024 },
 };
 
-export const STORAGE_KEY = "uniqenergy-3d-settings-v1";
+export const STORAGE_KEY = "uniqenergy-3d-settings-v2";
 
 export const isPhone = () => typeof navigator !== "undefined" && (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) || matchMedia("(pointer: coarse)").matches);
 
@@ -72,7 +74,7 @@ export function presetSettings(quality: Quality, base: ViewerSettings): ViewerSe
 
 export function defaultSettings(): ViewerSettings {
   const quality = detectQuality();
-  return { autoQuality: true, quality, time: "dusk", ...PRESETS[quality], fog: true, pathTrace: false, ground: "gravel", labels: false, flow: true, markers: true };
+  return { autoQuality: true, quality, time: "dusk", ...PRESETS[quality], fog: true, pathTrace: false, ground: "gravel", labels: false, flow: true, spin: true, markers: true };
 }
 
 export function loadSettings(): ViewerSettings {
