@@ -22,14 +22,15 @@ export function useDetailLink() {
 }
 
 /** Back target for a detail page: the list it was opened from (same tab, filters, search, page), else the plain list. */
-export function useBackTo(fallback: string, stepBack = true) {
+export function useBackTo(fallback: string, stepBack = true, anyVisit = false) {
   const loc = useLocation();
   const nav = useNavigate();
   const from = (loc.state as { ibFrom?: string } | null)?.ibFrom || "";
   const pop = useNavigationType() === "POP";
   useEffect(() => { if (from) try { sessionStorage.setItem(RKEY + loc.pathname, from); } catch { /* ignore */ } }, [from, loc.pathname]);
   let saved = "";
-  if (!from && pop) try { saved = sessionStorage.getItem(RKEY + loc.pathname) || ""; } catch { /* ignore */ }
+  // anyVisit: also use the remembered origin on a fresh load (reload, pasted link), not only when coming back with Back.
+  if (!from && (pop || anyVisit)) try { saved = sessionStorage.getItem(RKEY + loc.pathname) || ""; } catch { /* ignore */ }
   const to = from || saved || fallback;
   const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
   // In-app Back steps back in history when the list is the previous entry, so browser Back and in-app Back land the same way.

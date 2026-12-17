@@ -1,4 +1,4 @@
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, Boxes, Building2, Clock3, FileText, Layers, Receipt } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
 import { Failed, Frame, MainTabs, useLoad } from "./pages";
@@ -42,7 +42,7 @@ const city = (code: string, name: string) => warehouseLabel(code, name).split(" 
 export default function ProductPage() {
   const { id = "" } = useParams();
   const cat = useCatalog();
-  const { to: back, onBack } = useBackTo("/inventory-bot/xpress");
+  const { to: back, onBack } = useBackTo("/inventory-bot/usage", true, true);
   const dl = useDetailLink();
   const xp = useLoad(loadXpressInventory);
   const mim = useLoad(loadMimInventory);
@@ -59,6 +59,7 @@ export default function ProductPage() {
   const mytickets = recent?.tickets || [];
 
   const [sp] = useSearchParams();
+  const here = useLocation().state; // keep the remembered origin (ibFrom) when a pack tab replaces the address
   const loading = !cat.ready || !xp.data || !mim.data || !use.data || !cnt.data;
   const title = product?.name || xrows[0]?.name || mrows[0]?.name || urows[0]?.name || sp.get("row") || "Product";
   type Pkg = { key: string; src: "Xpress" | "MIM"; name: string; unit: string; total: number; committed: number; available: number; wh: { code: string; name: string; onHand: number; committed: number; available: number }[] };
@@ -77,7 +78,7 @@ export default function ProductPage() {
   const xp1 = xrows.filter((r) => sel && pkn(r.unit) === pkn(sel.pack)); const xCommitted = xp1.reduce((a, r) => a + r.committed, 0), xAvailable = xp1.reduce((a, r) => a + r.available, 0);
   const u = sel ? (urows.find((x) => pkn(x.pack) === pkn(sel.pack)) || urows[0]) : uOnly;
   return <Frame backTo={back} onBack={onBack} title="Inventory" eyebrow="Mini app · Product">
-    <MainTabs on="xpress" title={loading ? "Product" : title} notes={false} />
+    <MainTabs title={loading ? "Product" : title} notes={false} />
     {xp.error || mim.error ? <Failed error={xp.error || mim.error} retry={() => { xp.retry(); mim.retry(); }} /> : loading ? <BrandLoader label="Loading product…" /> : !crows.length && !product && !urows.length && !xrows.length && !mrows.length ? <p className="ib-empty">This product is not in the latest stock pulls.</p> : <>
       <section className="ib-card ib-hero">
         <div className="ib-hero-img"><Thumb pick={heroPick} name={title} size="lg" /><p>{heroPick.kind === "icon" ? "Not a chemical, so it shows an icon instead of a pallet." : "Picture of the package type. Not the exact product."}</p>
@@ -92,7 +93,7 @@ export default function ProductPage() {
       </section>
 
       {crows.length > 1 && <section className="ib-card"><h3 className="ib-h"><Layers size={18} aria-hidden="true" />Packs<small>{crows.length} sizes · each is Xpress + MIM + Rigs</small></h3>
-        <ul className="ib-pk">{crows.map((r) => { const pick = palletFor(cat, r.name, r.pack); return <li key={r.key} className={r.key === sel?.key ? "on" : ""}><Link to={"?pk=" + encodeURIComponent(r.key)} replace aria-current={r.key === sel?.key ? "true" : undefined}><Thumb pick={pick} name={r.name} /><span className="tx"><b>{r.name}</b><small>{packLabel(pick, r.pack)}</small></span><span className="sp-pk"><b className={r.total < 0 ? "ix-neg" : r.total === 0 ? "sp-zero" : ""}>{fmtQty(r.total)}</b><SplitBar s={r} /></span></Link></li>; })}</ul></section>}
+        <ul className="ib-pk">{crows.map((r) => { const pick = palletFor(cat, r.name, r.pack); return <li key={r.key} className={r.key === sel?.key ? "on" : ""}><Link to={"?pk=" + encodeURIComponent(r.key)} replace state={here} aria-current={r.key === sel?.key ? "true" : undefined}><Thumb pick={pick} name={r.name} /><span className="tx"><b>{r.name}</b><small>{packLabel(pick, r.pack)}</small></span><span className="sp-pk"><b className={r.total < 0 ? "ix-neg" : r.total === 0 ? "sp-zero" : ""}>{fmtQty(r.total)}</b><SplitBar s={r} /></span></Link></li>; })}</ul></section>}
 
       <div className="ib-two">
         <section className="ib-card"><h3 className="ib-h"><Building2 size={18} aria-hidden="true" />Where it is<small>{sel ? fmtQty(sel.total) + " in all" : ""}</small></h3>

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Image as ImageIcon, RotateCcw, X } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
-import { KIND_LABEL, PALLETS, pictureById, type PackKind, type Pick } from "./packaging";
+import { KIND_LABEL, PALLETS, PICKER, pictureById, type PackKind, type Pick } from "./packaging";
 import { savePhotoChoice, usePhotoChoices } from "./photoChoices";
 import { fmtDateTime } from "./data";
 
 type Kind = Exclude<PackKind, "icon">;
 const KINDS = Object.keys(PALLETS) as Kind[];
-const colourName = (id: string) => { const c = id.replace(/^[a-z]+-/, ""); return c.charAt(0).toUpperCase() + c.slice(1); };
+const colourName = (id: string) => { const c0 = id.replace(/^[a-z]+-/, ""); const c = c0 === "kraft" && id.startsWith("sack-") ? "light brown" : c0 === "lightbrown" ? "light brown" : c0; return c.charAt(0).toUpperCase() + c.slice(1); };
 const PREFIX: Record<string, string> = { pail: "Pail", drum: "Drum", tote: "Tote", sack: "Sack", polysack: "Poly sack", bulk: "Bulk bag", jugcase: "Jug case" };
 const pictureName = (id: string) => (PREFIX[id.split("-")[0]] || id.split("-")[0]) + " · " + colourName(id);
 
@@ -53,11 +53,11 @@ export function PhotoEditor({ photoKey, auto, current }: { photoKey: string; aut
 
         <div className="pe-kinds" role="tablist" aria-label="Package">
           {KINDS.map((k) => <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)} disabled={busy} tabIndex={open ? 0 : -1}>
-            <img src={"/images/inventory/pallets/thumbs/" + PALLETS[k][0] + ".webp"} alt="" width={40} height={40} loading="lazy" />{KIND_LABEL[k]}</button>)}
+            <img src={"/images/inventory/pallets/thumbs/" + PICKER[k][0] + ".webp"} alt="" width={40} height={40} loading="lazy" />{KIND_LABEL[k]}</button>)}
         </div>
 
         <div className="pe-grid" role="radiogroup" aria-label={KIND_LABEL[kind] + " colours"}>
-          {PALLETS[kind].map((id) => <button key={id} type="button" role="radio" aria-checked={sel === id} className={"pe-opt" + (sel === id ? " on" : "") + (current.id === id ? " is-current" : "")} onClick={() => setSel(id)} disabled={busy} tabIndex={open ? 0 : -1}>
+          {PICKER[kind].map((id) => <button key={id} type="button" role="radio" aria-checked={sel === id} className={"pe-opt" + (sel === id ? " on" : "") + (current.id === id ? " is-current" : "")} onClick={() => setSel(id)} disabled={busy} tabIndex={open ? 0 : -1}>
             <img src={"/images/inventory/pallets/thumbs/" + id + ".webp"} alt="" width={120} height={120} loading="lazy" />
             <span>{colourName(id)}</span>
             {sel === id && <i className="pe-check" aria-hidden="true"><Check size={13} strokeWidth={3} /></i>}

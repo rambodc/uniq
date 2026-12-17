@@ -122,7 +122,9 @@ export const inventoryBotSetTicketWell = onCall({ ...callable, timeoutSeconds: 6
  *  Only adds this new collection; inventoryBot/main and the published views are never touched. */
 export const PRODUCT_PICTURES = ["pail-white", "pail-blue", "pail-black", "pail-yellow", "pail-red", "drum-blue", "drum-black", "drum-green", "drum-red",
   "tote-white", "tote-blue", "tote-black", "sack-yellow", "sack-white", "sack-kraft", "sack-green", "sack-red", "polysack-white", "polysack-blue",
-  "bulk-white", "bulk-tan", "jugcase-kraft", "jugcase-white"];
+  "bulk-white", "bulk-tan", "jugcase-kraft", "jugcase-white",
+  "pail-green", "pail-orange", "pail-lightbrown", "drum-white", "drum-yellow", "drum-orange", "drum-lightbrown",
+  "tote-red", "tote-green", "tote-yellow", "tote-orange", "tote-lightbrown", "sack-blue", "sack-black", "sack-orange"];
 export const inventoryBotSetProductPhoto = onCall({ ...callable, timeoutSeconds: 30 }, async (request) => {
   const access = await requireMiniApp(request, "inventoryBot");
   const key = typeof request.data?.key === "string" ? request.data.key.trim() : "";
