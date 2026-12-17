@@ -98,6 +98,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Product picture choices (Dec 16, 2026): Inventory users can read them. Only the inventoryBotSetProductPhoto function writes them (it checks Inventory access).
+    match /inventoryBot/v2/productPhotos/{photoKey} {
+      allow read: if canReadInventoryBot();
+      allow write: if false;
+    }
+
     // Builder conversations. Super admins may read them. The browser cannot write them; Cloud Functions use the Admin SDK.
     function isSuperAdmin() {
       return request.auth != null

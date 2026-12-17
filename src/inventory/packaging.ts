@@ -54,6 +54,27 @@ export function hashOf(s: string) {
   return h >>> 0;
 }
 export type Pick = { kind: PackKind; id: string | null; src: string; thumb: string; colour: string };
+/** The picture with this id (a saved choice), or null if it is not one of the renders. */
+export function pictureById(id: string): Pick | null {
+  for (const [kind, list] of Object.entries(PALLETS) as [Exclude<PackKind, "icon">, string[]][]) {
+    if (list.includes(id)) return { kind, id, src: "/images/inventory/pallets/" + id + ".webp", thumb: "/images/inventory/pallets/thumbs/" + id + ".webp", colour: id.replace(/^[a-z]+-/, "") };
+  }
+  return null;
+}
+const colourOf = (id: string) => id.slice(id.indexOf("-") + 1);
+/** Apply a saved picture choice to a row's automatic picture.
+ *  - Same package type: use the saved picture.
+ *  - Different package type (e.g. the product also comes as a tote): keep that row's package and use the same colour when that
+ *    package comes in it, unless the user chose a different package on purpose (whole = true), when the saved picture is used everywhere. */
+export function applyChoice(auto: Pick, savedId: string, whole = false): Pick {
+  const saved = pictureById(savedId);
+  if (!saved || auto.kind === "icon") return auto;
+  if (whole || saved.kind === auto.kind) return saved;
+  const list = PALLETS[auto.kind as Exclude<PackKind, "icon">];
+  const autoPoly = (auto.id || "").startsWith("polysack");
+  const same = list.find((id) => colourOf(id) === saved.colour && id.startsWith("polysack") === autoPoly) || list.find((id) => colourOf(id) === saved.colour);
+  return (same && pictureById(same)) || auto;
+}
 /** The picture for a product. "key" is the product id when known, else its cleaned name. */
 export function pickPallet(key: string, name: string, unit: string): Pick {
   const kind = packKind(name, unit);

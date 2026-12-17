@@ -1,4 +1,5 @@
 import "./stock.css";
+import { CountUp } from "./anim";
 
 /** One on-hand breakdown for a product, computed once by the box (count_build) and shown the same way on every tab:
  *  Xpress warehouses + MIM + On Rigs = Total. */
@@ -26,7 +27,7 @@ export function SplitChips({ s }: { s: StockSplit }) {
 export function SplitPanel({ s, title = "On hand", note, mimNegative }: { s: StockSplit; title?: string; note?: string; mimNegative?: boolean }) {
   const pos = Math.max(1, PARTS.reduce((a, [k]) => a + Math.max(0, s[k]), 0));
   return <div className="sp-panel">
-    <div className="sp-head"><span>{title}</span><b className={s.total < 0 ? "ix-neg" : ""}>{fmtQty(s.total)}</b></div>
+    <div className="sp-head"><span>{title}</span><b className={s.total < 0 ? "ix-neg" : ""}><CountUp value={s.total} format={fmtQty} /></b></div>
     <SplitBar s={s} tall />
     <div className="sp-tiles">{PARTS.map(([k, label, sub], i) => <div key={k} className="sp-tile"><span className="sp-lab"><i className={"sp-" + k} />{label}</span><b className={s[k] < 0 ? "ix-neg" : s[k] === 0 ? "sp-zero" : ""}>{fmtQty(s[k])}</b><small>{s[k] > 0 ? Math.round((s[k] / pos) * 100) + "% · " : ""}{sub}</small>{i < 2 && <em aria-hidden="true">+</em>}</div>)}</div>
     {(mimNegative || s.mim < 0) && <p className="sp-warn">MIM shows a negative quantity for this product. It is left as MIM reports it; check the MIM count.</p>}

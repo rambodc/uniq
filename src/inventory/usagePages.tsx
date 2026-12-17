@@ -8,6 +8,7 @@ import { loadInventoryCount, loadLowStock, loadOnRigs, loadUsage, type CountData
 import { ContainerIcon } from "./containers";
 import { SplitLegend, SplitPanel, TotalCell } from "./stockSplit";
 import { RowThumb } from "./Thumb";
+import { CountUp } from "./anim";
 import { warehouseLabel } from "./warehouseNames";
 import { compareProductName } from "./productOrder";
 import { matchScore, normSearch, searchRows } from "./smartSearch";
@@ -194,11 +195,11 @@ function UsageList({ pu, rigs, sp, set }: { pu: Pu; rigs: { data: Ix | null; err
     return <>
       <div className="ix-asof"><div><b>Updated {stamp(pu.generatedAt)}</b> · past 12 months · {partial} · {nf(pu.summary.reports)} daily reports · {nf(pu.summary.wells)} wells</div><div>Units only · litres are listed below</div></div>
       <div className="pu-cards">
-        <section className="pu-card order"><span>Order now</span><b>{c("order")}</b><small>Under 30 days of cover</small></section>
-        <section className="pu-card soon"><span>Order soon</span><b>{c("soon")}</b><small>30 to 59 days of cover</small></section>
-        <section className="pu-card ok"><span>Healthy</span><b>{c("ok")}</b><small>60 to 180 days of cover</small></section>
-        <section className="pu-card over"><span>Overstock</span><b>{c("over")}</b><small>More than 6 months on hand</small></section>
-        <section className="pu-card unstocked"><span>Not stocked</span><b>{c("unstocked")}</b><small>Usage, nothing on hand anywhere</small></section>
+        <section className="pu-card order"><span>Order now</span><b><CountUp value={c("order")} format={nf} /></b><small>Under 30 days of cover</small></section>
+        <section className="pu-card soon"><span>Order soon</span><b><CountUp value={c("soon")} format={nf} /></b><small>30 to 59 days of cover</small></section>
+        <section className="pu-card ok"><span>Healthy</span><b><CountUp value={c("ok")} format={nf} /></b><small>60 to 180 days of cover</small></section>
+        <section className="pu-card over"><span>Overstock</span><b><CountUp value={c("over")} format={nf} /></b><small>More than 6 months on hand</small></section>
+        <section className="pu-card unstocked"><span>Not stocked</span><b><CountUp value={c("unstocked")} format={nf} /></b><small>Usage, nothing on hand anywhere</small></section>
       </div>
       <div className="ix-bar"><div><h2>By product</h2><p>Usage is what the mud men entered as used in the daily reports. On hand is everything we hold: Xpress warehouses + MIM + active rigs, the same total as Inventory Count. It only drives the warnings. Click a product to open its chart here.</p><p className="sp-sub"><SplitLegend /></p></div></div>
       <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v || null })} placeholder="Search product" /></div>
