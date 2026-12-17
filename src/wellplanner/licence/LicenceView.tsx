@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { Map as MlMap } from "maplibre-gl";
 import { ArrowUpRight, ChevronRight, Maximize2, Minimize2, Minus, Monitor, Plus, RotateCcw, X } from "lucide-react";
 import { useAuth } from "../../auth/AuthContext";
@@ -33,7 +33,6 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
   const [around, setAround] = useState<AroundData | null>(aroundCache.get(licence) || null);
   const [error, setError] = useState(""), [aroundError, setAroundError] = useState("");
   const [starting, setStarting] = useState(false), [startError, setStartError] = useState("");
-  const [tab, setTab] = useState("overview");
   const [more, setMore] = useState<Record<string, boolean>>({});
   const [layers, setLayersState] = useState<Layers>(loadLayers);
   const setLayers = (l: Layers) => { setLayersState(l); saveLayers(l); };
@@ -41,12 +40,9 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
   const navigate = useNavigate();
   const { can } = useAuth();
   const mapRef = useRef<MlMap | null>(null);
-  const secs = useRef<Record<string, HTMLElement | null>>({});
   const cbAround = useRef(onAround);
   useEffect(() => { cbAround.current = onAround; });
   const compact = mode !== "full";
-  const loc = useLocation();
-  const printAsked = mode === "full" && new URLSearchParams(loc.search).get("print") === "1";
 
   useEffect(() => {
     let live = true;
@@ -58,25 +54,6 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
   }, [licence]);
   useEffect(() => () => cbAround.current?.(null), []);
 
-  // Report from the panel opens the full page with ?print=1: print once the page and its map have loaded, then drop
-  // ?print=1 from the URL (same history entry) so Back, refresh or reopening the page never opens the print dialog again.
-  const printed = useRef(false);
-  useEffect(() => {
-    if (!printAsked || printed.current || !data || !around) return;
-    const strip = () => {
-      const u = new URL(window.location.href);
-      if (!u.searchParams.has("print")) return;
-      u.searchParams.delete("print");
-      window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
-    };
-    const t = setTimeout(() => {
-      printed.current = true;
-      window.addEventListener("afterprint", strip, { once: true });
-      window.print();
-      strip();
-    }, 2500);
-    return () => clearTimeout(t);
-  }, [printAsked, data, around]);
   const l = data?.licence;
   const status = data?.program?.status || "new";
   const homeRow = around?.licences.find((x) => x.licence === licence);
@@ -104,7 +81,6 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
   const here = typeof window === "undefined" ? BASE : window.location.pathname + window.location.search;
   const openWell = (id: string) => window.open(wellHref(id, here), "_blank", "noopener");
   const openLic = (id: string) => window.open(licHref(id), "_blank", "noopener");
-  const jump = (k: string) => { setTab(k); secs.current[k]?.scrollIntoView({ behavior: "smooth", block: "start" }); };
 
   const mapCard = (big: boolean) => <div className={"wpl-map" + (big ? " is-big" : "")}>
     {pin ? <PlannerMap licences={mapLic} wells={mapWells} aer={mapAer} layers={layers} selected={licence} pin={pin} radius={r} view={view}
@@ -133,7 +109,6 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
   </div>;
 
   const body = <div className={"wpl" + (compact ? " is-compact" : "") + (mode === "phone" ? " is-phone" : "")}>
-    <div className="wpl-printhead"><img src="/brand/uniqenergy-logo-light-text.png" alt="UniqEnergy" /></div>
     {error && <p className="wp-error">{error}</p>}
     {!data && !error && <WpLoader block label="Loading licence…" />}
     {l && <>
@@ -145,28 +120,31 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
           {status === "new" && homeRow?.status === "spudded" && homeRow.spud && <p className="wpl-spud">Spudded {niceDate(homeRow.spud)}{homeRow.contractor ? " · " + homeRow.contractor : ""}{homeRow.rig ? " · Rig " + homeRow.rig : ""}</p>}
         </div>
         {mode !== "phone" && desk && <div className="wpl-acts">
-          <button type="button" className="wp-btn" onClick={() => (panel ? navigate(licHref(licence) + "?print=1") : window.print())}>Report</button>
+          {mode === "panel" && <button type="button" className="wp-btn" onClick={() => navigate(licHref(licence))}>View page</button>}
           {status === "new" ? <button type="button" className="wp-btn is-primary" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start draft"}</button>
             : <Link className="wp-btn is-primary" to={BASE + "/p/" + l.licence}>Open draft</Link>}
         </div>}
       </header>
       {mode === "phone" && <p className="wpl-note"><Monitor size={15} aria-hidden="true" />View only on mobile. Open on desktop to start or edit a draft.</p>}
       {startError && <p className="wp-error">{startError}</p>}
-      <nav className="wpl-tabs" aria-label="Licence sections">{[["overview", "Overview"], ["licence", "Licence"], ["nearby", "Nearby"], ["formations", "Formations"]].map(([k, t]) =>
-        <button key={k} type="button" className={tab === k ? "on" : ""} onClick={() => jump(k)}>{t}</button>)}</nav>
-
-      <section ref={(e) => { secs.current.overview = e; }} className="wpl-kpis" aria-label="Summary">
+      <section className="wpl-sec" aria-label="Key stats">
+      <h2 className="wpl-sect">Key stats</h2>
+      <div className="wpl-kpis">
         <Kpi label="Projected depth" value={m0(l.md)} sub={l.zone || "—"} />
         <Kpi label="UniqEnergy wells" value={around ? String(within.uniq.length) : "…"} sub={"within " + r + " km"} />
         <Kpi label="AER wells" value={around ? within.aerCount.toLocaleString("en-US") : "…"} sub={"within " + r + " km"} />
         <Kpi label="Other licences" value={around ? String(within.lic.length) : "…"} sub={"within " + r + " km · last 100 days"} />
         <Kpi label="Pad / twin wells" value={around ? String(around.pad.length) : "…"} sub={l.surface ? "on " + l.surface : "same location"} />
+      </div>
       </section>
       {aroundError && <p className="wp-error">{aroundError}</p>}
+      <section className="wpl-sec" aria-label="Map">
+      <h2 className="wpl-sect">Map</h2>
       {mapCard(false)}
+      </section>
 
       <div className="wpl-grid">
-        <section ref={(e) => { secs.current.licence = e; }} className="wpl-card">
+        <section className="wpl-card">
           <h2>Licence details <small>As filed in the AER ST1 daily list</small></h2>
           <dl className="wpl-facts">
             <Fact k="Well name" v={l.name} /><Fact k="Licence number" v={l.licence} /><Fact k="Mineral rights" v={l.mineralRights} />
@@ -177,7 +155,6 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
             <Fact k="Licensee" v={l.operator} /><Fact k="Surface location" v={l.surface} mono /><Fact k="Issued" v={niceDate(l.issued)} />
           </dl>
         </section>
-        <div className="wpl-col">
           <section className="wpl-card">
             <h2>Pad and twin wells {around && <small>{around.pad.length}</small>}</h2>
             {!around ? <WpLoader label="Loading…" /> : around.pad.length === 0 ? <p className="wpl-empty">No other licences on this pad.</p> :
@@ -185,14 +162,11 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
                 <span className="wpl-row-m"><b>{p.name}</b><small>{p.operator} · Licence {p.licence}{p.issued ? " · Issued " + niceDate(p.issued) : ""}</small></span>
                 <span className="wpl-row-r"><span className="wpl-tag">{p.twin ? "Twin" : "Same pad"}</span><StatusChip status={p.status} /></span><ChevronRight size={15} aria-hidden="true" className="wpl-go" /></button></li>)}</ul>}
           </section>
-          <section ref={(e) => { secs.current.formations = e; }} className="wpl-card">
-            <h2>Formations at this location <small>TVD · AGS picks</small></h2>
-            <Formations data={around} zone={l.zone} max={14} />
-          </section>
-        </div>
       </div>
 
-      <div ref={(e) => { secs.current.nearby = e; }} className="wpl-near">
+      <section className="wpl-sec" aria-label="Nearby wells">
+      <h2 className="wpl-sect">Nearby wells <small>within {r} km</small></h2>
+      <div className="wpl-near">
         <NearList title="Nearby UniqEnergy wells" count={within.uniq.length} loading={!around} empty={"None within " + r + " km. Try a wider radius."} open={!!more.u} onMore={() => setMore({ ...more, u: true })}>
           {within.uniq.map((w) => <li key={w.id}><button type="button" className="wpl-row" disabled={!can("wells")} onClick={() => openWell(w.id)}>
             <span className="wpl-row-m"><b>{w.name}</b><small>{[w.operator, w.spud ? "Spud " + niceDate(w.spud) : "", w.systemName].filter(Boolean).join(" · ")}</small></span>
@@ -210,6 +184,12 @@ export default function LicenceView({ licence, mode, panel, r, onRadius, expande
             <span className="wpl-row-r"><b>{kmTxt(x.km)}</b><StatusChip status={x.status} /></span><ArrowUpRight size={14} aria-hidden="true" className="wpl-go" /></button></li>)}
         </NearList>
       </div>
+      </section>
+
+      <section className="wpl-card">
+            <h2>Formations at this location <small>TVD · AGS picks</small></h2>
+            <Formations data={around} zone={l.zone} max={14} />
+          </section>
     </>}
   </div>;
 

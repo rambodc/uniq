@@ -14,7 +14,7 @@ export default function LicencePage() {
   const [params, setParams] = useSearchParams();
   const r = RADII.includes(Number(params.get("r"))) ? Number(params.get("r")) : 5;
   const x = params.get("x") === "1";
-  const set = (k: string, v: string | null) => { const n = new URLSearchParams(params); if (v == null) n.delete(k); else n.set(k, v); n.delete("print"); setParams(n, { replace: true }); };
+  const set = (k: string, v: string | null) => { const n = new URLSearchParams(params); if (v == null) n.delete(k); else n.set(k, v); setParams(n, { replace: true }); };
   const phone = usePhone();
   const back = useBack(BASE);
   useScrollMemory("licence." + licence + (phone ? ".m" : ""), true);
