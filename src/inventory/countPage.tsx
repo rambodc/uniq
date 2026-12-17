@@ -6,6 +6,7 @@ import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
 import { rememberScroll, useDetailLink, useRestoreScroll } from "./navState";
 import { loadInventoryCount, loadLowStock, type CountData, type CountRow } from "./usageData";
 import { RowThumb } from "./Thumb";
+import { CountUp } from "./anim";
 import { SplitBar, SplitLegend, SplitPanel, TotalCell } from "./stockSplit";
 import { warehouseLabel } from "./warehouseNames";
 import { compareProductName } from "./productOrder";
@@ -93,10 +94,10 @@ function ByProduct({ data }: { data: CountData }) {
   return <>
     <p className="ib-pull">Full UniqEnergy inventory per product: Xpress + MIM + On Rigs. Xpress <b>{day(data.places?.xpress || data.stockDate)}</b> · MIM <b>{day(data.places?.mim || data.stockDate)}</b> · rigs <b>{day(data.places?.rigs || data.stockDate)}</b>. Units = packs (sacks, pails, drums, totes).</p>
     <div className="ib-statrow ic-stats">
-      <div className="ib-stat"><span>Xpress</span><b className={neg(x)}>{qty(x)}</b><small>{cnt((r) => r.xpress !== 0)} products · {data.summary.warehouseCount} warehouses</small></div>
-      <div className="ib-stat"><span>MIM</span><b className={neg(m)}>{qty(m)}</b><small>{cnt((r) => r.mim !== 0)} products · PR Premium</small></div>
-      <div className="ib-stat"><span>On Rigs</span><b className={neg(g)}>{qty(g)}</b><small>{cnt((r) => r.rigs !== 0)} products · {data.summary.rigGroups} rigs</small></div>
-      <div className="ib-stat ic-total"><span>Total inventory</span><b className={neg(x + m + g)}>{qty(x + m + g)}</b><small>Xpress + MIM + On Rigs · {units.length} products</small><SplitBar s={{ xpress: x, mim: m, rigs: g, total: x + m + g }} /></div>
+      <div className="ib-stat"><span>Xpress</span><b className={neg(x)}><CountUp value={x} format={qty} /></b><small>{cnt((r) => r.xpress !== 0)} products · {data.summary.warehouseCount} warehouses</small></div>
+      <div className="ib-stat"><span>MIM</span><b className={neg(m)}><CountUp value={m} format={qty} /></b><small>{cnt((r) => r.mim !== 0)} products · PR Premium</small></div>
+      <div className="ib-stat"><span>On Rigs</span><b className={neg(g)}><CountUp value={g} format={qty} /></b><small>{cnt((r) => r.rigs !== 0)} products · {data.summary.rigGroups} rigs</small></div>
+      <div className="ib-stat ic-total"><span>Total inventory</span><b className={neg(x + m + g)}><CountUp value={x + m + g} format={qty} /></b><small>Xpress + MIM + On Rigs · {units.length} products</small><SplitBar s={{ xpress: x, mim: m, rigs: g, total: x + m + g }} /></div>
     </div>
     <p className="ix-note"><Info size={15} aria-hidden="true" /><span>Each product is counted per pack size: 40 kg and 25 kg Barite stay separate. Names that differ only in wording (19 L, 19 Liters, 19LTR, case, punctuation) are one product, and packs within 6 % are one pack (22.7 kg = 22.68 kg, 18 L = 19 L). Pallets, empty pails and other packaging are listed below and are not in any total. On a rig = delivered from Xpress + transfers in − returns − moved out; usage is not subtracted. Click a product to see where it is.</span><SplitLegend /></p>
     <div className="ib-tools"><SearchBox value={q} onChange={(v) => set({ q: v || null })} placeholder="Search product" /></div>

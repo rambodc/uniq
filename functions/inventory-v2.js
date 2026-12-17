@@ -115,3 +115,25 @@ export const inventoryBotSetTicketWell = onCall({ ...callable, timeoutSeconds: 6
     return { ok: true, state, wellId, by: by.name, at };
   });
 });
+
+/** Product pictures (Dec 16, 2026): any user with Inventory can choose the picture (package and colour) a product shows.
+ *  One doc per picture key in inventoryBot/v2/productPhotos/{key}: { key, picture, whole, updatedAt, updatedBy }.
+ *  whole = true when the user picked a different package type on purpose: that picture is then used for every pack of the product. picture null resets to the automatic picture.
+ *  Only adds this new collection; inventoryBot/main and the published views are never touched. */
+export const PRODUCT_PICTURES = ["pail-white", "pail-blue", "pail-black", "pail-yellow", "pail-red", "drum-blue", "drum-black", "drum-green", "drum-red",
+  "tote-white", "tote-blue", "tote-black", "sack-yellow", "sack-white", "sack-kraft", "sack-green", "sack-red", "polysack-white", "polysack-blue",
+  "bulk-white", "bulk-tan", "jugcase-kraft", "jugcase-white"];
+export const inventoryBotSetProductPhoto = onCall({ ...callable, timeoutSeconds: 30 }, async (request) => {
+  const access = await requireMiniApp(request, "inventoryBot");
+  const key = typeof request.data?.key === "string" ? request.data.key.trim() : "";
+  if (!/^[a-z0-9][a-z0-9_-]{0,199}$/i.test(key)) throw new HttpsError("invalid-argument", "That product could not be identified.");
+  const picture = request.data?.picture == null || request.data.picture === "" ? null : String(request.data.picture);
+  if (picture !== null && !PRODUCT_PICTURES.includes(picture)) throw new HttpsError("invalid-argument", "That picture is not one of the product pictures.");
+  const by = { uid: access.uid, name: [access.profile?.firstName, access.profile?.lastName].filter(Boolean).join(" ") || access.email || "" };
+  const at = new Date().toISOString();
+  const ref = v2().collection("productPhotos").doc(key);
+  if (picture === null) { await ref.delete(); return { ok: true, choice: null }; }
+  const choice = { key, picture, whole: request.data?.whole === true, updatedAt: at, updatedBy: by };
+  await ref.set(choice);
+  return { ok: true, choice };
+});

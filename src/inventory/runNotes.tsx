@@ -37,16 +37,16 @@ export function RunNotes() {
       <span className="rn-eyebrow"><History size={14} aria-hidden="true" />Run notes</span>
       <span className="rn-when">{stamp(latest.at)}</span><Pill state={latest.state} /><span className="rn-title">{latest.title}</span>
     </button>
-    {open && <>
+    <div className={"rn-expand" + (open ? " is-open" : "")} aria-hidden={!open}><div className="rn-clip"><div className="rn-inner">
       <Body n={latest} />
       {older.length > 0 && <div className="rn-more">
         <p className="rn-morehead">Earlier days</p>
         <ul className="rn-list">{older.map((n) => { const isOpen = openId === n.id; return <li key={n.id} className={n.state + (isOpen ? " open" : "")}>
           <button type="button" className="rn-row" aria-expanded={isOpen} onClick={() => setOpenId(isOpen ? null : n.id)}>
             {isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<span className="rn-day">{dayOnly(n.at)}</span><Pill state={n.state} /><span className="rn-title">{n.title}</span></button>
-          {isOpen && <><p className="rn-at">Finished {stamp(n.at)}</p><Body n={n} /></>}
+          <div className={"rn-expand" + (isOpen ? " is-open" : "")} aria-hidden={!isOpen}><div className="rn-clip"><div className="rn-inner"><p className="rn-at">Finished {stamp(n.at)}</p><Body n={n} /></div></div></div>
         </li>; })}</ul>
       </div>}
-    </>}
+    </div></div></div>
   </section>;
 }

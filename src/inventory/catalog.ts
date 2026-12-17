@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { loadProductCatalog, loadProductImages } from "./usageData";
-import { pickPallet, type Pick } from "./packaging";
+import { applyChoice, pickPallet, type Pick } from "./packaging";
+import { photoChoices, usePhotoChoices } from "./photoChoices";
 
 export type Product = import("./usageData").CatProduct;
 export type Recent = import("./usageData").ProductCatalog["recent"];
@@ -35,6 +36,7 @@ export function loadCatalog(): Promise<Catalog> {
 }
 export function useCatalog(): Catalog {
   const [c, set] = useState<Catalog>(cache || empty);
+  usePhotoChoices(); // re-render when a saved picture changes
   useEffect(() => { let live = true; loadCatalog().then((x) => live && set(x)); return () => { live = false; }; }, []);
   return c;
 }
@@ -49,5 +51,12 @@ export const productKey = (c: Catalog, name: string) => productFor(c, name)?.id 
  *  can preselect the pack tab he tapped (Dec 16, 2026: tapping a tote opened the drum tab). */
 export const productHref = (c: Catalog, name: string, pack?: string, src?: "xpress" | "mim") => "/inventory-bot/product/" + encodeURIComponent(productKey(c, name)) + "?row=" + encodeURIComponent(name) + (pack ? "&pack=" + encodeURIComponent(pack) : "") + (src ? "&src=" + src : "");
 /** The pallet picture for one stock row. */
-export const palletFor = (c: Catalog, name: string, unit: string): Pick => { const p = productFor(c, name); return pickPallet(imageKeyFor(c, name), name, (unit || "").trim() ? unit : p?.unit || ""); };
+export const palletFor = (c: Catalog, name: string, unit: string): Pick => {
+  const p = productFor(c, name);
+  const auto = pickPallet(imageKeyFor(c, name), name, (unit || "").trim() ? unit : p?.unit || "");
+  if (auto.kind === "icon") return auto;
+  // A picture saved by an Inventory user wins over the automatic one (same picture on every tab).
+  const saved = photoChoices().get(imageKeyFor(c, name));
+  return saved ? applyChoice(auto, saved.picture, saved.whole === true) : auto;
+};
 

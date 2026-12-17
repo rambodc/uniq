@@ -1,6 +1,6 @@
 import { RunNotes } from "./runNotes";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { rememberScroll, useBackTo, useDetailLink, useRestoreScroll } from "./navState";
 import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronRight, FileText, Link2, RefreshCw, Search, Unlink } from "lucide-react";
 import { PageShell } from "../auth/Shell";
@@ -10,6 +10,7 @@ import { openTicketPdf } from "./ticketPdf";
 import { warehouseLabel } from "./warehouseNames";
 import { palletFor, productHref, useCatalog } from "./catalog";
 import { Thumb, packLabel } from "./Thumb";
+import { CountText } from "./anim";
 import { matchScore, normSearch, searchRows } from "./smartSearch";
 import { MobileSort, SortTh, ZeroChip, isZeroStock, nextSort, readSort, sortRows, type SortKind } from "./tableTools";
 import {
@@ -20,7 +21,7 @@ import {
 const PAGE = 25;
 
 export function Frame({ children, backTo = "/dashboard", onBack, title = "Inventory", eyebrow = "Mini app" }: { children: ReactNode; backTo?: string; onBack?: (e: React.MouseEvent<HTMLAnchorElement>) => void; title?: string; eyebrow?: string }) {
-  return <PageShell title={title} eyebrow={eyebrow} appId="inventoryBot" back backTo={backTo} onBack={onBack}><div className="ib">{children}</div></PageShell>;
+  return <PageShell title={title} eyebrow={eyebrow} appId="inventoryBot" back backTo={backTo} onBack={onBack}><div className="ib"><div className="ib-anim" key={useLocation().pathname}>{children}</div></div></PageShell>;
 }
 const PAGE_TITLE = { xpress: "Xpress", mim: "MIM", rigs: "On Rigs", usage: "Product Usage", count: "Inventory Count" } as const;
 /** The big page title (which tab you are on), the run notes row, then the tabs. The product page passes its own title and no notes. */
@@ -78,7 +79,7 @@ export function useLoad<T>(load: () => Promise<T | null>, deps: unknown[] = []) 
 
 /* ---------- Xpress · Inventory ---------- */
 function Stats({ items }: { items: [string, string, string?][] }) {
-  return <div className="ib-statrow">{items.map(([l, v, t]) => <div key={l} className={"ib-stat " + (t || "")}><span>{l}</span><b>{v}</b></div>)}</div>;
+  return <div className="ib-statrow">{items.map(([l, v, t]) => <div key={l} className={"ib-stat " + (t || "")}><span>{l}</span><b><CountText text={v} /></b></div>)}</div>;
 }
 const cityOf = (code: string, name: string) => warehouseLabel(code, name).split(" – ")[0];
 const tone = (v: number) => (v < 0 ? "neg" : v === 0 ? "zero" : "");

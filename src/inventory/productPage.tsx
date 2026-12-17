@@ -6,7 +6,9 @@ import { useBackTo, useDetailLink } from "./navState";
 import { fmtDate, loadMimInventory, loadXpressInventory, nf, qty } from "./data";
 import { loadInventoryCount, loadUsage, type Urow } from "./usageData";
 import { SplitBar, SplitPanel, fmtQty } from "./stockSplit";
-import { looseName, nameKey, palletFor, productFor, useCatalog } from "./catalog";
+import { imageKeyFor, looseName, nameKey, palletFor, productFor, useCatalog } from "./catalog";
+import { pickPallet } from "./packaging";
+import { PhotoEditor } from "./photoEditor";
 import { Thumb, packLabel } from "./Thumb";
 import { warehouseLabel } from "./warehouseNames";
 
@@ -77,7 +79,8 @@ export default function ProductPage() {
     <MainTabs on="xpress" title={loading ? "Product" : title} notes={false} />
     {xp.error || mim.error ? <Failed error={xp.error || mim.error} retry={() => { xp.retry(); mim.retry(); }} /> : loading ? <BrandLoader label="Loading product…" /> : !crows.length && !product ? <p className="ib-empty">This product is not in the latest stock pulls.</p> : <>
       <section className="ib-card ib-hero">
-        <div className="ib-hero-img"><Thumb pick={heroPick} name={title} size="lg" /><p>{heroPick.kind === "icon" ? "Not a chemical, so it shows an icon instead of a pallet." : "Picture of the package type. Not the exact product."}</p></div>
+        <div className="ib-hero-img"><Thumb pick={heroPick} name={title} size="lg" /><p>{heroPick.kind === "icon" ? "Not a chemical, so it shows an icon instead of a pallet." : "Picture of the package type. Not the exact product."}</p>
+          {heroPick.kind !== "icon" && (() => { const nm = sel?.name || title; const unit = (sel?.pack || "").trim() ? sel!.pack : product?.unit || ""; return <PhotoEditor photoKey={imageKeyFor(cat, nm)} auto={pickPallet(imageKeyFor(cat, nm), nm, unit)} current={heroPick} />; })()}</div>
         <div className="ib-hero-body">
           <p className="ib-eyebrow">{packLabel(heroPick, sel?.pack || product?.unit || "")}</p>
           

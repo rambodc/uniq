@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpen, FlaskConical, Layers, Package, Recycle, Ruler, ShoppingBag } from "lucide-react";
 import { KIND_LABEL, type Pick } from "./packaging";
 import { palletFor, useCatalog } from "./catalog";
@@ -21,7 +21,25 @@ export function Thumb({ pick, name, size = "sm" }: { pick: Pick; name: string; s
   if (pick.kind === "icon") {
     return <span className={"ib-thumb ib-thumb-" + size + " is-icon"} aria-hidden="true">{iconFor(name, size === "lg" ? 96 : size === "md" ? 30 : 26)}</span>;
   }
-  return <span className={"ib-thumb ib-thumb-" + size}><img src={size === "lg" ? pick.src : pick.thumb} alt="" width={size === "lg" ? 480 : 160} height={size === "lg" ? 480 : 160} loading={size === "lg" ? "eager" : "lazy"} decoding="async" /></span>;
+  return <span className={"ib-thumb ib-thumb-" + size}><SwapImg src={size === "lg" ? pick.src : pick.thumb} size={size} /></span>;
+}
+
+/** The picture itself. When the product's picture changes (a new colour saved), the old one cross-fades into the new one. */
+function SwapImg({ src, size }: { src: string; size: "sm" | "md" | "lg" }) {
+  const [cur, setCur] = useState(src);
+  const [prev, setPrev] = useState<string | null>(null);
+  const last = useRef(src);
+  useEffect(() => {
+    if (src === last.current) return;
+    setPrev(last.current); last.current = src; setCur(src);
+    const t = setTimeout(() => setPrev(null), 420);
+    return () => clearTimeout(t);
+  }, [src]);
+  const px = size === "lg" ? 480 : 160;
+  return <>
+    {prev && <img className="ib-swap-out" src={prev} alt="" width={px} height={px} aria-hidden="true" />}
+    <img key={cur} className={prev ? "ib-swap-in" : undefined} src={cur} alt="" width={px} height={px} loading={size === "lg" ? "eager" : "lazy"} decoding="async" />
+  </>;
 }
 
 /** Thumb for a row that only has a name and a pack (Product Usage, On Rigs). */
