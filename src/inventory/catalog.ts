@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { loadProductCatalog, loadProductImages } from "./usageData";
+import { loadInventoryCount, loadProductCatalog, loadProductImages } from "./usageData";
 import { applyChoice, pickPallet, type Pick } from "./packaging";
 import { photoChoices, usePhotoChoices } from "./photoChoices";
 
@@ -15,14 +15,16 @@ const LOOSE_NOISE = /\b(?:pails?|drums?|totes?|bags?|sacks?|jugs?|buckets?)\b/g;
 export const looseName = (raw: string) => (raw || "").toLowerCase().replace(/\(([^)]*)\)/g, (_m, inner: string) => (/[a-z]{3,}/.test(inner.replace(LOOSE_SIZE, " ").replace(LOOSE_NOISE, " ")) ? " " + inner + " " : " ")).replace(LOOSE_SIZE, " ").replace(LOOSE_NOISE, " ").replace(/[^a-z0-9]+/g, "");
 const PACKAGING = /\bempty\s+(drums?|totes?|pails?|bags?)\b|\bpallets?\b|\bmsds\b|\bsds\s+books?\b/i;
 
-export type Catalog = { ready: boolean; products: Product[]; recent: Recent; byId: Map<string, Product>; byName: Map<string, Product>; byLoose: Map<string, Product | null>; images: Map<string, string> };
-const empty: Catalog = { ready: false, products: [], recent: {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map() };
+export type Catalog = { ready: boolean; products: Product[]; recent: Recent; byId: Map<string, Product>; byName: Map<string, Product>; byLoose: Map<string, Product | null>; images: Map<string, string>; countNames: Map<string, CountHit>; countKeys: Set<string> };
+/** A product row of Inventory Count: its page address (product id, else n- + cleaned count name) and its picture key. */
+export type CountHit = { page: string; imageKey?: string; name: string };
+const empty: Catalog = { ready: false, products: [], recent: {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map(), countNames: new Map(), countKeys: new Set() };
 let cache: Catalog | null = null;
 let pending: Promise<Catalog> | null = null;
 export function loadCatalog(): Promise<Catalog> {
   if (cache) return Promise.resolve(cache);
-  return (pending ||= Promise.all([loadProductCatalog(), loadProductImages().catch(() => ({}))]).then(([res, images]) => {
-    const c: Catalog = { ready: true, products: res?.data.products || [], recent: res?.data.recent || {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map(Object.entries(images)) };
+  return (pending ||= Promise.all([loadProductCatalog(), loadProductImages().catch(() => ({})), loadInventoryCount().catch(() => null)]).then(([res, images, count]) => {
+    const c: Catalog = { ready: true, products: res?.data.products || [], recent: res?.data.recent || {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map(Object.entries(images)), countNames: new Map(), countKeys: new Set() };
     for (const p of c.products) {
       c.byId.set(p.id, p);
       for (const n of [p.name, ...(p.xpressNames || []), ...(p.mimNames || []), ...(p.appNames || [])]) {
@@ -31,8 +33,18 @@ export function loadCatalog(): Promise<Catalog> {
         const had = c.byLoose.get(lk); if (had === undefined) c.byLoose.set(lk, p); else if (had && had.id !== p.id) c.byLoose.set(lk, null);
       }
     }
+    // Inventory Count rows know every Xpress and MIM name of a product, even when the product is not in the product list.
+    // Used so every tab links to the same product page (Dec 16, 2026).
+    for (const r of count?.data.rows || []) {
+      const page = r.productId || "n-" + (nameKey(r.name) || fullKey(r.name));
+      c.countKeys.add(page);
+      for (const n of [r.name, ...(r.xpressNames || []), ...(r.mimRows || []).map((m) => m.name)]) {
+        const k = fullKey(n); if (!k) continue;
+        if (!c.countNames.has(k)) c.countNames.set(k, { page, imageKey: r.imageKey, name: r.name });
+      }
+    }
     return (cache = c);
-  }).catch(() => { pending = null; return { ...empty, ready: true }; }));
+  }).catch(() => { pending = null; return { ...empty, ready: true, countNames: new Map(), countKeys: new Set() }; }));
 }
 export function useCatalog(): Catalog {
   const [c, set] = useState<Catalog>(cache || empty);
@@ -46,7 +58,9 @@ export const productFor = (c: Catalog, name: string): Product | undefined => c.b
  *  So Xpress, MIM, rigs, Usage, Count and the product page all show the same picture for the same product. */
 export const imageKeyFor = (c: Catalog, name: string) => c.images.get(fullKey(name)) || productFor(c, name)?.id || looseName(name) || nameKey(name) || name;
 /** Address of a product page: the product id when we know it, else the cleaned name. */
-export const productKey = (c: Catalog, name: string) => productFor(c, name)?.id || "n-" + (nameKey(name) || fullKey(name));
+export const productKey = (c: Catalog, name: string) => productFor(c, name)?.id || c.countNames.get(fullKey(name))?.page || "n-" + (nameKey(name) || fullKey(name));
+/** The picture key of a product page address, so a page opened by an Xpress or MIM alias uses the same saved picture as the tabs. */
+export const imageKeyOfPage = (c: Catalog, pageKey: string) => { for (const h of c.countNames.values()) if (h.page === pageKey && h.imageKey) return h.imageKey; return undefined; };
 /** Address of a product page from a list row. The row's own name and pack size travel along (?row=&pack=) so the product page
  *  can preselect the pack tab he tapped (Dec 16, 2026: tapping a tote opened the drum tab). */
 export const productHref = (c: Catalog, name: string, pack?: string, src?: "xpress" | "mim") => "/inventory-bot/product/" + encodeURIComponent(productKey(c, name)) + "?row=" + encodeURIComponent(name) + (pack ? "&pack=" + encodeURIComponent(pack) : "") + (src ? "&src=" + src : "");

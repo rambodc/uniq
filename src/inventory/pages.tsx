@@ -84,8 +84,7 @@ function Stats({ items }: { items: [string, string, string?][] }) {
 const cityOf = (code: string, name: string) => warehouseLabel(code, name).split(" – ")[0];
 const tone = (v: number) => (v < 0 ? "neg" : v === 0 ? "zero" : "");
 function ProductLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
-  const dl = useDetailLink();
-  return <Link to={href} state={dl.state} onClick={dl.onClick} className={className}>{children}</Link>;
+  return <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{children}</a>;
 }
 function StockCell({ v, max }: { v: number; max: number }) {
   return <span className="ib-tot"><b className={tone(v)}>{qty(v)}</b><i className="ib-bar" aria-hidden="true"><b style={{ width: v > 0 ? Math.max(4, (v / max) * 100) + "%" : "0" }} /></i></span>;
@@ -150,9 +149,9 @@ export function XpressInventoryPage() {
 }
 function WhList({ p, href }: { p: XpressInventory["rows"][number]; href: string }) {
   const dl = useDetailLink();
-  return <div className="ib-whlist"><div className="ib-whh"><span>Warehouse</span><span className="n">Committed</span><span className="n">Available</span><span className="n">Total</span></div>
+  return <div className="ib-whlist"><div className="pl-bar"><a className="pl-open" href={href} target="_blank" rel="noopener noreferrer">Open product page<ArrowUpRight size={15} aria-hidden="true" /><span className="pl-sr"> (opens in a new tab)</span></a></div><div className="ib-whh"><span>Warehouse</span><span className="n">Committed</span><span className="n">Available</span><span className="n">Total</span></div>
     {p.wh.map((w) => <div className="ib-whr" key={w.code}><Link className="ib-whlink" to={"/inventory-bot/count?view=low&wh=" + encodeURIComponent(w.code)} state={dl.state} onClick={dl.onClick}>{warehouseLabel(w.code, w.name)}<ArrowUpRight size={13} aria-hidden="true" /></Link><span className="n">{qty(w.committed)}</span><span className="n">{qty(w.available)}</span><span className="n strong">{qty(w.onHand)}</span></div>)}
-    <div className="ib-whfoot"><Link className="ib-link" to={href} state={dl.state} onClick={dl.onClick}>Open product page<ArrowUpRight size={14} aria-hidden="true" /></Link></div></div>;
+</div>;
 }
 
 /* ---------- Xpress · Tickets ---------- */
