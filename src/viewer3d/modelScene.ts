@@ -1,5 +1,5 @@
 import {
-  ACESFilmicToneMapping, AdditiveBlending, AnimationMixer, BackSide, Box3, BufferAttribute, Clock, Color, CurvePath, DirectionalLight, DoubleSide,
+  AgXToneMapping, AdditiveBlending, AnimationMixer, BackSide, Box3, BufferAttribute, Clock, Color, CurvePath, DirectionalLight, DoubleSide,
   EquirectangularReflectionMapping, FogExp2, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
   Object3D, PMREMGenerator, PerspectiveCamera, PointLight, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, SphereGeometry, SpotLight,
   Texture, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3, VSMShadowMap, WebGLRenderer, Quaternion,
@@ -16,17 +16,38 @@ import { ContactShadows } from "./contactShadows";
 import { atDepth, buildHolePath, type HolePath } from "./hole";
 import type { Effects } from "./effects";
 import type { PathTracer } from "./pathTracer";
+import { createCameraDirector } from "./cameraDirector";
 
 interface MetaPath { name: string; flow_order: number; branch: string | null; line_kind: "supply" | "return" | string; points_yup: Vec3[] }
 interface MetaLabel { name: string; text: string; pos_yup: Vec3 }
 interface MetaCamera { name: string; pos_yup: Vec3; lens: number }
-interface ModelMeta { paths?: MetaPath[]; labels?: MetaLabel[]; cameras?: MetaCamera[] }
+export interface FocusItem { name: string; label: string; pos_yup: Vec3; objects: string[]; radius: number }
+interface MetaCone { node: string; origin_yup: Vec3; axis_yup: Vec3 }
+interface MetaBit { node: string; pos_yup: Vec3; axis_yup: Vec3; parts: string[]; gauge_r: number; cones?: MetaCone[] }
+/** Downhole sizes from the model's meta (metres in model space, real diameters x scale). */
+export interface MetaDownhole {
+  scale: number;
+  surface: { hole_d_mm: number; hole_r: number; casing: string; casing_od_r: number; casing_id_r: number; shoe_y: number };
+  intermediate: { hole_d_mm: number; hole_r: number; casing: string; casing_od_r: number; casing_id_r: number; shoe_y: number };
+  main_hole: { hole_d_mm: number; hole_r: number; from_y: number };
+  drill_pipe: { size: string; od_r: number; id_r: number };
+  bha: { size: string; od_r: number };
+  bit: { size: string; gauge_r: number };
+  flow: { down_path: string; down_max_r: number; up_path: string; annulus_inner_r: number; annulus_outer_r: { main_hole: number; inside_intermediate_casing: number; inside_surface_casing: number } };
+}
+interface ModelMeta { paths?: MetaPath[]; labels?: MetaLabel[]; cameras?: MetaCamera[]; focus?: FocusItem[]; bit?: MetaBit; downhole?: MetaDownhole }
 
 export type TraceState = "off" | "waiting" | "preparing" | "tracing" | "done" | "failed";
 export interface EngineStatus {
   fps: number;
   trace: { state: TraceState; pct: number };
   follow: { active: boolean; playing: boolean; md: number; tvd: number; length: number };
+  /** The camera is slowly circling its target. */
+  orbit: boolean;
+  /** The camera or its target is below ground (ground is cut away). */
+  under: boolean;
+  /** Depth of the camera target below the surface (metres, 0 above ground). */
+  depth: number;
 }
 
 export interface ModelScene {
@@ -37,6 +58,13 @@ export interface ModelScene {
   stopFollow(): void;
   setFollowPlaying(on: boolean): void;
   setFollowDepth(md: number): void;
+  /** Ease the camera to a focus item (meta FOCUS_*), then orbit it slowly. */
+  focusOn(name: string): void;
+  /** Slow 360 degree orbit: around the whole rig when wholeRig is set. */
+  setOrbit(on: boolean, wholeRig?: boolean): void;
+  flyToBit(): void;
+  /** Focus items and downhole sizes from the model's meta (empty until ready). */
+  info(): { focus: FocusItem[]; downhole?: MetaDownhole; bit: boolean };
   resize(width: number, height: number): void;
   start(): void;
   stop(): void;
@@ -65,6 +93,7 @@ const LOOKS: Record<TimeOfDay, TimeLook> = {
 
 const flowVertex = "varying vec2 vUv; varying vec3 vN; varying vec3 vV;\nvoid main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }";
 const flowFragment = "uniform float uTime; uniform float uLen; uniform float uSpacing; uniform float uSpeed; uniform vec3 uColor; uniform float uOpacity;\nvarying vec2 vUv; varying vec3 vN; varying vec3 vV;\nvoid main(){\n  float s = fract((vUv.x * uLen - uTime * uSpeed) / uSpacing);\n  float dash = smoothstep(0.0, 0.18, s) * (1.0 - smoothstep(0.42, 0.62, s));\n  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);\n  vec3 col = uColor * (0.35 + 1.6 * dash + 0.5 * rim);\n  gl_FragColor = vec4(col, uOpacity * (0.55 + 0.45 * dash));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
+const dhFlowFragment = "uniform float uTime; uniform float uLen; uniform float uSpacing; uniform float uSpeed; uniform vec3 uColor; uniform float uOpacity; uniform float uBase; uniform float uStreaks; uniform float uPhase;\nvarying vec2 vUv; varying vec3 vN; varying vec3 vV;\nvoid main(){\n  float s = fract((vUv.x * uLen - uTime * uSpeed) / uSpacing + uPhase);\n  float dash = smoothstep(0.0, 0.12, s) * (1.0 - smoothstep(0.38, 0.6, s));\n  float a = fract(vUv.y * uStreaks + uPhase);\n  float streak = smoothstep(0.0, 0.1, a) * (1.0 - smoothstep(0.3, 0.45, a));\n  float k = dash * streak;\n  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);\n  vec3 col = uColor * (0.55 + 1.5 * k + 0.35 * rim);\n  gl_FragColor = vec4(col, uOpacity * (uBase + (1.0 - uBase) * k));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
 const skyFragment = "uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 under; varying vec3 vP;\nvoid main(){ float h = vP.y; vec3 c = h > 0.0 ? mix(mix(low, mid, smoothstep(0.0, 0.18, h)), top, smoothstep(0.18, 0.75, h)) : mix(low, under, smoothstep(0.0, 0.12, -h)); gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
 
 /** Splits a polyline where it crosses ground level so the underground part can use the exaggerated (about 10x) radius. */
@@ -83,19 +112,31 @@ function splitAtGround(points: Vec3[], ground = -1): { pts: Vector3[]; under: bo
   return out.filter((s) => s.pts.length > 1);
 }
 
+/** Splits points where they cross height y; each piece knows whether it lies below y. */
+function splitAtY(pts: Vector3[], y: number): { pts: Vector3[]; below: boolean }[] {
+  const out: { pts: Vector3[]; below: boolean }[] = [];
+  let cur: Vector3[] = [], below = pts[0].y < y;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], isBelow = p.y < y;
+    if (i > 0 && isBelow !== below) { const x = pts[i - 1].clone().lerp(p, (y - pts[i - 1].y) / (p.y - pts[i - 1].y)); cur.push(x); out.push({ pts: cur, below }); cur = [x.clone()]; below = isBelow; }
+    cur.push(p);
+  }
+  out.push({ pts: cur, below });
+  return out.filter((q) => q.pts.length > 1);
+}
+
 function polylineCurve(pts: Vector3[]) {
   const path = new CurvePath<Vector3>();
   for (let i = 1; i < pts.length; i++) if (pts[i].distanceToSquared(pts[i - 1]) > 1e-6) path.add(new LineCurve3(pts[i - 1], pts[i]));
   return path;
 }
 
-const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 
 /** Full-page viewer for one model: lighting by time of day, soft shadows, optional post effects and path tracing, camera moves, follow the hole. */
 export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLElement, model: ViewerModel, opts: SceneOptions): ModelScene {
   const { mobile } = opts;
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  renderer.toneMapping = ACESFilmicToneMapping; renderer.outputColorSpace = SRGBColorSpace;
+  renderer.toneMapping = AgXToneMapping; renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.type = VSMShadowMap;
   const labels = new CSS2DRenderer();
   labels.domElement.className = "v3d-labels";
@@ -140,9 +181,13 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   let tracer: PathTracer | null = null, traceState: TraceState = "off", traceDirty = true, traceLoading = false, lastMove = performance.now();
   let hole: HolePath | null = null;
   const follow = { active: false, playing: false, md: 0, speed: 38, look: new Vector3() };
-  const travelLight = new PointLight("#ffd2a0", 0, 110, 1.4), travelFill = new PointLight("#9fc4ff", 0, 70, 1.6);
+  const travelLight = new PointLight("#fff4e8", 0, 110, 1.4), travelFill = new PointLight("#dfe8ff", 0, 70, 1.6);
   scene.add(travelLight, travelFill);
-  let tween: { from: Vector3; to: Vector3; tFrom: Vector3; tTo: Vector3; start: number; dur: number; arc: number } | null = null;
+  const director = createCameraDirector(camera, controls, { onMove: () => markMoved(), onOrbitChange: () => emitStatus(), canElevate: () => loaded && !follow.active, minY: -330, maxY: 700 });
+  const detachKeys = director.attachKeys();
+  let under = false;
+  const bitSpin: { node: Object3D; axis: Vector3; rate: number }[] = [], pipeMats: MeshStandardMaterial[] = [], slabBoxes: Box3[] = [];
+  const holeMats: { mat: MeshStandardMaterial; base: number }[] = [];
   const fpsWin = { frames: 0, start: performance.now(), slow: 0, warmUntil: Infinity, fps: 60 };
 
   const camMeta = (name: string) => meta.cameras?.find((c) => c.name === name);
@@ -169,13 +214,8 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function updateNear() { const d = camera.position.distanceTo(follow.active ? follow.look : controls.target), n = Math.min(2, Math.max(0.05, d * 0.002)); if (Math.abs(n - camera.near) > n * 0.2) { camera.near = n; camera.updateProjectionMatrix(); } }
   function applyFov() { camera.fov = currentView?.fitWidth || follow.active ? 40 : fovFor(currentView); camera.aspect = width / height; camera.updateProjectionMatrix(); }
 
-  /** Eased, gently arcing camera move. Longer moves take longer (0.9 to 2.4 s). */
-  function flyTo(pos: Vector3, target: Vector3, animate = true) {
-    const travel = camera.position.distanceTo(pos) + controls.target.distanceTo(target) * 0.5;
-    if (!animate || !running || travel < 0.01) { tween = null; camera.position.copy(pos); controls.target.copy(target); controls.update(); markMoved(); return; }
-    tween = { from: camera.position.clone(), to: pos.clone(), tFrom: controls.target.clone(), tTo: target.clone(), start: performance.now(), dur: Math.min(2400, Math.max(900, 800 + travel * 4)), arc: Math.min(travel * 0.12, 45) };
-    markMoved();
-  }
+  /** Eased, gently arcing camera move (see cameraDirector). */
+  function flyTo(pos: Vector3, target: Vector3, animate = true, orbit = false) { director.flyTo(pos, target, { animate: animate && running, orbit }); }
 
   function setView(name: string, animate = true) {
     const view = model.views.find((v) => v.camera === name) ?? model.views[0];
@@ -188,32 +228,55 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     flyTo(pos, target, animate);
   }
 
-  // ---------- double-click / double-tap focus ----------
+  // ---------- focus: click a part or pick a focus item, ease in, then orbit ----------
   const ray = new Raycaster(), ndcV = new Vector2();
-  let down: { x: number; y: number; t: number } | null = null, lastTap: { x: number; y: number; t: number } | null = null;
+  let down: { x: number; y: number; t: number } | null = null;
+  const isShown = (o: Object3D | null): boolean => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+  const notPickable = /Prairie|Lease_Pad|Rig_Mats|Earth_Section|Rock_Layer|Wellbore|Hole_|Casing_/;
+  /** Camera pose that looks at the target from a distance, keeping the current heading and a pleasant downward angle. */
+  function poseAround(target: Vector3, dist: number, fromCentre = false) {
+    const d = fromCentre && Math.hypot(target.x, target.z) > 6 ? new Vector3(target.x, 0, target.z) : camera.position.clone().sub(target); d.y = 0;
+    if (d.lengthSq() < 1e-4) d.set(1, 0, 1);
+    d.normalize();
+    const el = 26 * Math.PI / 180;
+    return target.clone().add(new Vector3(d.x * Math.cos(el), Math.sin(el), d.z * Math.cos(el)).multiplyScalar(dist));
+  }
+  function focusOn(name: string) {
+    const item = meta.focus?.find((f) => f.name === name);
+    if (!item || !loaded) return;
+    if (follow.active) endFollow();
+    const target = new Vector3(...item.pos_yup), below = target.y < -2;
+    // Underground parts: look across the hole from the open side, a little above, so the bit and BHA read clearly.
+    const pos = below ? target.clone().add(new Vector3(-0.45, 0.42, 1).normalize().multiplyScalar(item.radius * 2.5)) : poseAround(target, item.radius * (item.radius > 15 ? 1.9 : 2.4), true);
+    flyTo(pos, target, true, true);
+  }
   function focusAt(clientX: number, clientY: number) {
     const rect = renderer.domElement.getBoundingClientRect();
     ndcV.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ndcV, camera);
     const hit = ray.intersectObject(modelRoot, true).find((h) => h.object.visible && (h.object as Mesh).isMesh && isShown(h.object));
     if (!hit) return;
-    const dir = camera.position.clone().sub(controls.target).normalize();
-    const dist = Math.min(80, Math.max(5, camera.position.distanceTo(hit.point) * 0.45));
-    flyTo(hit.point.clone().addScaledVector(dir, dist), hit.point.clone());
+    // A part that belongs to a focus group flies to that group's framing.
+    for (let p: Object3D | null = hit.object; p && p !== modelRoot; p = p.parent) {
+      const nm = p.name, item = meta.focus?.find((f) => f.objects.includes(nm));
+      if (item) { focusOn(item.name); return; }
+    }
+    if (notPickable.test(hit.object.name)) return;
+    const box = new Box3().setFromObject(hit.object), size = box.getSize(new Vector3()).length();
+    if (size > 120) return;
+    const target = box.getCenter(new Vector3()), dist = Math.min(90, Math.max(4, size * 1.25));
+    flyTo(poseAround(target, dist), target, true, true);
   }
-  const isShown = (o: Object3D | null): boolean => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
   const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; };
   const onUp = (e: PointerEvent) => {
-    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8 || performance.now() - down.t > 350) { down = null; return; }
-    const now = performance.now();
-    if (lastTap && now - lastTap.t < 340 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) { lastTap = null; if (!follow.active) focusAt(e.clientX, e.clientY); }
-    else lastTap = { x: e.clientX, y: e.clientY, t: now };
-    down = null;
+    const d = down; down = null;
+    if (!d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 400) return;
+    if (!follow.active) focusAt(e.clientX, e.clientY);
   };
   renderer.domElement.addEventListener("pointerdown", onDown);
   renderer.domElement.addEventListener("pointerup", onUp);
   const markMoved = () => { lastMove = performance.now(); if (traceState === "tracing" || traceState === "done") traceState = "waiting"; };
-  controls.addEventListener("start", () => { tween = null; markMoved(); });
+  controls.addEventListener("start", markMoved);
   controls.addEventListener("change", markMoved);
 
   // ---------- labels ----------
@@ -268,12 +331,14 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function setCutaway(on: boolean) { cutaway = on; applyGround(settings?.ground ?? "gravel"); updateMarkers(); }
 
   // ---------- time of day ----------
+  /** Below ground the sky must not light the steel: metals would mirror a bright sky and read white. */
+  const envFor = (env: number) => (under || follow.active ? Math.min(env, 0.12) : env);
   function applyTime(time: TimeOfDay) {
     const L = LOOKS[time];
     skyMat.uniforms.top.value.set(L.sky[0]); skyMat.uniforms.mid.value.set(L.sky[1]); skyMat.uniforms.low.value.set(L.sky[2]); skyMat.uniforms.under.value.set(L.sky[3]);
     sun.color.set(L.sun); sun.intensity = L.sunI; sun.position.set(...L.sunPos);
     hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2];
-    scene.environmentIntensity = L.env; renderer.toneMappingExposure = L.exposure;
+    scene.environmentIntensity = envFor(L.env); renderer.toneMappingExposure = L.exposure;
     rim.intensity = time === "night" ? 0.15 : 0.6;
     for (const m of lampMats) { m.emissive.set("#ffe2b0"); m.emissiveIntensity = L.lamps; }
     for (const m of glassMats) { m.emissive.set("#ffb766"); m.emissiveIntensity = L.lamps * 0.12; }
@@ -352,7 +417,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const targetSamples = mobile ? 48 : 240;
   function traceFrame(): boolean {
     if (!settings?.pathTrace || !tracer || traceState === "failed" || traceState === "preparing") return false;
-    if (tween || follow.playing || performance.now() - lastMove < 450) return false;
+    if (director.busy || director.orbiting || follow.playing || performance.now() - lastMove < 450) return false;
     if (traceDirty) { void prepareTracer(); return false; }
     const hidden = ptHidden(), vis = hidden.map((o) => o.visible), prevBg = scene.background;
     hidden.forEach((o) => { o.visible = false; }); scene.background = tracer.background;
@@ -366,24 +431,25 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const sideV = new Vector3(...(model.downhole?.side ?? [0, 0, 1])).normalize(), up = new Vector3(0, 1, 0);
   function followPose(md: number) {
     const { point, tangent } = atDepth(hole!, md);
-    const ahead = atDepth(hole!, Math.min(hole!.length, md + 18)).point;
+    const ahead = atDepth(hole!, Math.min(hole!.length, md + 6)).point;
     // Ride beside the hole, a little behind and above, so the path ahead and the annulus flow stay in view.
-    const pos = point.clone().addScaledVector(sideV, model.downhole?.distance ?? 40).addScaledVector(up, 6).addScaledVector(tangent, -18);
+    const dist = model.downhole?.distance ?? 40;
+    const pos = point.clone().addScaledVector(sideV, dist).addScaledVector(up, dist * 0.1).addScaledVector(tangent, -dist * 0.18);
     return { pos, look: ahead, point };
   }
   function startFollow() {
     if (!hole || !loaded) return;
     follow.active = true; follow.playing = true; follow.md = Math.min(follow.md, hole.length - 1);
     if (follow.md >= hole.length - 2) follow.md = 0;
-    controls.enabled = false; tween = null; setCutaway(true); applyFov(); applyFog(); for (const o of followHide) o.visible = false;
+    controls.enabled = false; director.yieldToUser(); setCutaway(true); applyFov(); applyFog(); for (const o of followHide) o.visible = false;
     const { pos, look } = followPose(follow.md);
-    camera.position.lerp(pos, 0.0); follow.look.copy(controls.target);
-    tween = { from: camera.position.clone(), to: pos, tFrom: controls.target.clone(), tTo: look, start: performance.now(), dur: 1600, arc: 20 };
-    travelLight.intensity = 900; travelFill.intensity = 300; markMoved(); updateMarkers();
+    follow.look.copy(controls.target);
+    director.flyTo(pos, look, { duration: 1600, arc: 20 });
+    travelLight.intensity = 380; travelFill.intensity = 140; scene.environmentIntensity = envFor(LOOKS[settings?.time ?? "dusk"].env); markMoved(); updateMarkers();
   }
   function endFollow() {
     follow.active = false; follow.playing = false; controls.enabled = true; for (const o of followHide) o.visible = true;
-    travelLight.intensity = 0; travelFill.intensity = 0; applyFog(); updateMarkers(); applyFov();
+    travelLight.intensity = 0; travelFill.intensity = 0; under = false; applyFog(); updateMarkers(); applyFov(); scene.environmentIntensity = envFor(LOOKS[settings?.time ?? "dusk"].env);
   }
   function stopFollow() { endFollow(); const dh = model.views.find((v) => v.cutaway); if (dh) setView(dh.camera); }
   function buildMarkers() {
@@ -401,10 +467,42 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function updateMarkers() { markerRoot.visible = Boolean(settings?.markers) && (follow.active || cutaway); }
 
   // ---------- flow, labels, model ----------
+  function flowTube(curve: CurvePath<Vector3>, radius: number, color: Color, o: { speed: number; spacing: number; base: number; opacity: number; streaks: number; phase: number; order: number; name: string }) {
+    const len = curve.getLength();
+    const geo = new TubeGeometry(curve, Math.min(900, Math.max(8, Math.round(len / 1.5))), radius, mobile ? 12 : 20, false);
+    const mat = new ShaderMaterial({
+      vertexShader: flowVertex, fragmentShader: dhFlowFragment, transparent: true, depthWrite: false, side: DoubleSide,
+      uniforms: { uTime: { value: 0 }, uLen: { value: len }, uSpacing: { value: o.spacing }, uSpeed: { value: o.speed }, uColor: { value: color.clone() }, uOpacity: { value: o.opacity }, uBase: { value: o.base }, uStreaks: { value: o.streaks }, uPhase: { value: o.phase } },
+    });
+    const tube = new Mesh(geo, mat); tube.renderOrder = o.order; tube.name = o.name;
+    flowMats.push(mat); flowRoot.add(tube);
+  }
+  /** Concentric downhole flow from the meta sizes: mud goes down strictly inside the drill pipe bore and comes back up strictly in the annulus (pipe OD to hole or casing ID). */
+  function buildConcentricFlow(paths: MetaPath[]) {
+    const dh = meta.downhole, f = dh?.flow, down = f && paths.find((p) => p.name === f.down_path);
+    if (!dh || !f || !down) return false;
+    for (const seg of splitAtGround(down.points_yup)) {
+      if (!seg.under) continue;
+      const curve = polylineCurve(seg.pts); if (!curve.curves.length) continue;
+      flowTube(curve, f.down_max_r * 0.7, SUPPLY, { speed: 18, spacing: 9, base: 0.22, opacity: 0.95, streaks: 3, phase: 0, order: 6, name: "Flow_Down_Bore" });
+      for (const piece of splitAtY(seg.pts, dh.intermediate.shoe_y)) {
+        const zone = piece.below ? f.annulus_outer_r.main_hole : f.annulus_outer_r.inside_intermediate_casing;
+        for (const part of piece.below ? [piece] : splitAtY(piece.pts, dh.surface.shoe_y)) {
+          const outerR = piece.below ? zone : (part.below ? f.annulus_outer_r.inside_intermediate_casing : f.annulus_outer_r.inside_surface_casing);
+          const inner = f.annulus_inner_r, gap = outerR - inner, c = polylineCurve(part.pts); if (!c.curves.length || gap <= 0) continue;
+          flowTube(c, inner + gap * 0.5, RETURN, { speed: -10, spacing: 8, base: 0.06, opacity: 0.9, streaks: 6, phase: 0.25, order: 7, name: "Flow_Up_Annulus" });
+        }
+      }
+    }
+    return true;
+  }
   function buildFlow(paths: MetaPath[]) {
+    const f = meta.downhole?.flow, concentric = new Set(f ? [f.down_path, f.up_path] : []);
+    const hasConcentric = buildConcentricFlow(paths);
     for (const path of [...paths].sort((a, b) => a.flow_order - b.flow_order)) {
       const back = path.line_kind === "return";
       for (const seg of splitAtGround(path.points_yup)) {
+        if (seg.under && hasConcentric && concentric.has(path.name)) continue;
         const curve = polylineCurve(seg.pts); if (!curve.curves.length) continue;
         const len = curve.getLength(), radius = seg.under ? (back ? 1.9 : 0.85) : (back ? 0.24 : 0.22);
         const geo = new TubeGeometry(curve, Math.min(600, Math.max(8, Math.round(len / (seg.under ? 4 : 0.35)))), radius, mobile ? 8 : 12, false);
@@ -434,11 +532,18 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
       const isGround = Boolean(g && [...g.outer, ...g.pad, ...g.mats].includes(o.name));
-      mesh.castShadow = !isGround && !/Earth_Section|Rock_Layer/.test(o.name); mesh.receiveShadow = true;
+      const underground = /Earth_Section|Rock_Layer/.test(o.name);
+      mesh.castShadow = !isGround && !underground; mesh.receiveShadow = !underground;
       if (g?.outer.includes(o.name)) { outer.push(mesh); planarUV(mesh, 6); mesh.position.y -= 0.06; }
       if (g?.pad.includes(o.name)) { pad.push(mesh); planarUV(mesh, 3); }
       if (g?.mats.includes(o.name)) { mats.push(mesh); planarUV(mesh, 2.4); }
       if (isGround) originalMats.set(mesh, mesh.material);
+      if (/^(Wellbore_OpenHole|Hole_Surface|Hole_Intermediate|Casing_Surface|Casing_Intermediate)$/.test(o.name) && !Array.isArray(mesh.material) && (mesh.material as MeshStandardMaterial).isMeshStandardMaterial) {
+        const own = (mesh.material as MeshStandardMaterial).clone(); mesh.material = own; holeMats.push({ mat: own, base: own.opacity });
+      }
+      if (/^DrillString_Wellpath/.test(o.name) && !Array.isArray(mesh.material) && (mesh.material as MeshStandardMaterial).isMeshStandardMaterial) {
+        const own = (mesh.material as MeshStandardMaterial).clone(); mesh.material = own; pipeMats.push(own);
+      }
       for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as Material[]) {
         const std = m as MeshStandardMaterial;
         if (!std.isMeshStandardMaterial) continue;
@@ -450,6 +555,15 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         for (let i = 0; i < pos.count; i += 3) lampPts.push(new Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(mesh.matrixWorld));
       }
     });
+    for (const o of followHide) slabBoxes.push(new Box3().setFromObject(o).expandByScalar(1));
+    // Bit spin: the bit turns about its axis and each cone rolls about its own axis (axes from the meta, converted to each node's local frame).
+    const q = new Quaternion();
+    const addSpin = (name: string, axis: Vec3, rate: number) => {
+      const node = root.getObjectByName(name); if (!node) return;
+      const local = new Vector3(...axis).normalize().applyQuaternion(node.getWorldQuaternion(q).invert());
+      bitSpin.push({ node, axis: local, rate });
+    };
+    if (meta.bit) { addSpin(meta.bit.node, meta.bit.axis_yup, 1.2); for (const c of meta.bit.cones ?? []) addSpin(c.node, c.axis_yup, -2.6); }
     // One floodlight per light tower (lamp vertices grouped on a 6 m grid), aimed at the rig.
     const groups = new Map<string, { sum: Vector3; n: number }>();
     for (const p of lampPts) { const k = Math.round(p.x / 6) + ":" + Math.round(p.z / 6); const gg = groups.get(k) ?? { sum: new Vector3(), n: 0 }; gg.sum.add(p); gg.n++; groups.set(k, gg); }
@@ -506,6 +620,41 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (loaded && !running) renderOnce(0);
   }
 
+  // ---------- below ground (arrow keys, bit focus, downhole views) ----------
+  const lightOff = new Vector3(-4, 7, 12), fillOff = new Vector3(6, -3, -8);
+  let pipeSeeThrough = false;
+  function syncUnder() {
+    if (follow.active) { setPipe(Boolean(settings?.flow)); fadeHole(0.3); return; }
+    const isUnder = camera.position.y < -0.5 || controls.target.y < -6;
+    if (isUnder !== under) { under = isUnder; applyFog(); scene.environmentIntensity = envFor(LOOKS[settings?.time ?? "dusk"].env); traceDirty = true; }
+    // Close to a downhole part, the hole and casing walls fade to a faint guide so the steel keeps its true colours.
+    fadeHole(under ? Math.min(1, Math.max(0.12, (camera.position.distanceTo(controls.target) - 8) / 90)) : 1);
+    const wantCut = under || Boolean(currentView?.cutaway);
+    if (wantCut !== cutaway) setCutaway(wantCut);
+    const inSlab = (p: Vector3) => slabBoxes.some((b) => b.containsPoint(p));
+    const hideSlabs = under && (inSlab(camera.position) || (inSlab(controls.target) && camera.position.distanceTo(controls.target) < 240));
+    for (const o of followHide) o.visible = !hideSlabs;
+    if (under) {
+      const d = camera.position.distanceTo(controls.target);
+      travelLight.intensity = Math.min(900, 160 + d * 6); travelLight.position.copy(controls.target).addScaledVector(lightOff, Math.max(1, d / 14));
+      travelFill.intensity = Math.min(300, 60 + d * 2); travelFill.position.copy(controls.target).addScaledVector(fillOff, Math.max(1, d / 14));
+    } else if (travelLight.intensity) { travelLight.intensity = 0; travelFill.intensity = 0; }
+    setPipe(Boolean(settings?.flow) && under);
+  }
+  let holeFade = 1;
+  function fadeHole(k: number) {
+    if (Math.abs(k - holeFade) < 0.02) return;
+    holeFade = k;
+    for (const h of holeMats) h.mat.opacity = h.base * k;
+  }
+  /** While mud flow shows below ground, the drill pipe turns see-through so the flow inside its bore stays visible. */
+  function setPipe(on: boolean) {
+    if (on === pipeSeeThrough) return;
+    pipeSeeThrough = on;
+    for (const m of pipeMats) { m.transparent = on; m.opacity = on ? 0.32 : 1; m.depthWrite = !on; m.needsUpdate = true; }
+    traceDirty = true;
+  }
+
   // ---------- frame ----------
   function renderOnce(dt: number) {
     if (contact && contactDirty && contact.plane.visible) { contact.update(renderer, scene, [...groundHide, ...outer, ...pad, ...mats, flowRoot, markerRoot, sky, labelRoot]); contactDirty = false; }
@@ -519,23 +668,20 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   let statusAt = 0;
   function frame() {
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime, now = performance.now();
-    if (tween) {
-      const k = Math.min(1, (now - tween.start) / tween.dur), e = ease(k);
-      camera.position.lerpVectors(tween.from, tween.to, e).addScaledVector(up, Math.sin(Math.PI * e) * tween.arc);
-      controls.target.lerpVectors(tween.tFrom, tween.tTo, e);
-      if (follow.active) { follow.look.copy(controls.target); camera.lookAt(controls.target); }
-      if (k >= 1) tween = null;
-      markMoved();
-    }
-    if (follow.active && hole && !tween) {
+    if (director.update(dt, now) && follow.active) { follow.look.copy(controls.target); camera.lookAt(controls.target); }
+    if (follow.active && hole && !director.busy) {
       if (follow.playing) { follow.md = Math.min(hole.length, follow.md + follow.speed * dt); if (follow.md >= hole.length) follow.playing = false; markMoved(); }
       const { pos, look, point } = followPose(follow.md), k = 1 - Math.exp(-dt * 3.2);
       camera.position.lerp(pos, k); follow.look.lerp(look, k); camera.lookAt(follow.look); controls.target.copy(follow.look);
       travelLight.position.copy(point).addScaledVector(sideV, (model.downhole?.distance ?? 40) * 0.6).addScaledVector(up, 6);
       travelFill.position.copy(follow.look).addScaledVector(sideV, 6);
-    } else if (!tween) controls.update();
+    } else if (!director.busy) controls.update();
+    syncUnder();
     const tracing = settings?.pathTrace && (traceState === "tracing" || traceState === "done");
-    if (!tracing) { mixer?.update(dt); for (const m of flowMats) m.uniforms.uTime.value = t; }
+    if (!tracing) {
+      mixer?.update(dt); for (const m of flowMats) m.uniforms.uTime.value = t;
+      if (settings?.spin) for (const b of bitSpin) b.node.rotateOnAxis(b.axis, b.rate * dt);
+    }
     updateNear();
     updateLabelVisibility();
     renderOnce(dt);
@@ -552,7 +698,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function emitStatus() {
     const pct = tracer && traceState !== "off" ? Math.min(100, Math.round((tracer.samples / targetSamples) * 100)) : 0;
     const tvd = hole ? Math.max(0, hole.surfaceY - atDepth(hole, follow.md).point.y) : 0;
-    opts.onStatus?.({ fps: Math.round(fpsWin.fps), trace: { state: settings?.pathTrace ? traceState : "off", pct }, follow: { active: follow.active, playing: follow.playing, md: follow.md, tvd, length: hole?.length ?? 0 } });
+    opts.onStatus?.({ fps: Math.round(fpsWin.fps), trace: { state: settings?.pathTrace ? traceState : "off", pct }, follow: { active: follow.active, playing: follow.playing, md: follow.md, tvd, length: hole?.length ?? 0 }, orbit: director.orbiting, under, depth: Math.max(0, -controls.target.y) });
   }
 
   function resize(w: number, h: number) {
@@ -568,13 +714,24 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   return {
     apply, setView, resize,
     resetView() { const v = model.views[0]; if (v) setView(v.camera); },
-    startFollow, stopFollow,
+    startFollow, stopFollow, focusOn,
+    setOrbit(on, wholeRig) {
+      if (!on || !loaded) { director.setOrbit(false); return; }
+      if (follow.active) endFollow();
+      if (!wholeRig) { director.setOrbit(true); return; }
+      const v = model.views.find((x) => !x.cutaway) ?? model.views[0]; if (!v) return;
+      currentView = v; applyFov();
+      const { pos, target } = viewPose(v);
+      flyTo(pos, target, true, true);
+    },
+    flyToBit() { const f = meta.focus?.find((x) => meta.bit && x.objects.includes(meta.bit.node)) ?? meta.focus?.find((x) => /bit/i.test(x.name)); if (f) focusOn(f.name); },
+    info() { return { focus: meta.focus ?? [], downhole: meta.downhole, bit: Boolean(meta.bit) }; },
     setFollowPlaying(on) { if (!follow.active) { if (on) startFollow(); return; } if (on && hole && follow.md >= hole.length - 1) follow.md = 0; follow.playing = on; emitStatus(); },
     setFollowDepth(md) { if (!hole) return; if (!follow.active) startFollow(); follow.playing = false; follow.md = Math.max(0, Math.min(hole.length, md)); markMoved(); emitStatus(); },
     start() { if (running || disposed) return; running = true; clock.getDelta(); fpsWin.start = performance.now(); fpsWin.frames = 0; fpsWin.warmUntil = performance.now() + 3000; renderer.setAnimationLoop(frame); },
     stop() { running = false; renderer.setAnimationLoop(null); },
     dispose() {
-      disposed = true; running = false; renderer.setAnimationLoop(null); controls.dispose();
+      disposed = true; running = false; renderer.setAnimationLoop(null); detachKeys(); director.dispose(); controls.dispose();
       renderer.domElement.removeEventListener("pointerdown", onDown); renderer.domElement.removeEventListener("pointerup", onUp);
       effects?.dispose(); tracer?.dispose(); contact?.dispose();
       scene.traverse((o) => {

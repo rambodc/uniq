@@ -5,35 +5,56 @@ html.v3d-on,html.v3d-on body{overflow:hidden}
 .v3d-topleft,.v3d-topright{position:absolute;top:max(12px,env(safe-area-inset-top));z-index:3;display:flex;align-items:center;gap:8px}
 .v3d-topleft{left:max(12px,env(safe-area-inset-left))}
 .v3d-topright{right:max(12px,env(safe-area-inset-right))}
-.v3d-back,.v3d-brand,.v3d-panelbtn{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px 0 10px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(6,12,24,.62);color:#eef4ff;font:inherit;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.v3d-back,.v3d-brand{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px 0 10px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(6,12,24,.62);color:#eef4ff;font:inherit;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .v3d-brand{padding:0 13px 0 8px}
 .v3d-brand img{display:block;border-radius:50%}
-.v3d-panelbtn{padding:0 14px 0 11px}
-.v3d-back:hover,.v3d-brand:hover,.v3d-panelbtn:hover{background:rgba(12,22,40,.8)}
-.v3d-back:focus-visible,.v3d-brand:focus-visible,.v3d-panelbtn:focus-visible,.v3d-pclose:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.v3d-back:hover,.v3d-brand:hover{background:rgba(12,22,40,.8)}
+.v3d-back:focus-visible,.v3d-brand:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .v3d-theme{display:inline-flex}
 .v3d-theme .portal-theme{min-width:38px;min-height:38px;width:38px;height:38px;padding:0;border-radius:999px;border-color:rgba(255,255,255,.16);background:rgba(6,12,24,.62);color:#eef4ff;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.v3d-topright .v3d-panelbtn{display:none}
-.v3d-panel{position:relative;flex:0 0 320px;width:320px;display:flex;flex-direction:column;gap:14px;padding:16px;border-left:1px solid var(--portal-line);background:var(--portal-panel-solid);overflow:auto;color:var(--portal-text);min-height:0}
-.v3d-pclose{display:none}
-.v3d-top{display:flex;flex-direction:column;gap:14px}
-.v3d-models h2,.v3d-group h3{margin:0 0 8px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--portal-muted)}
+.v3d-group h3{margin:0 0 8px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--portal-muted)}
 .v3d-group h3 b{margin-left:6px;color:var(--portal-text);letter-spacing:.04em;text-transform:none;font-size:12px}
-.v3d-list{display:grid;gap:8px}
-.v3d-model{display:grid;gap:3px;width:100%;padding:11px 13px;text-align:left;border:1px solid var(--portal-line);border-radius:13px;background:transparent;color:var(--portal-text);cursor:pointer;font:inherit}
-.v3d-model b{font-size:15px}
-.v3d-model span{font-size:12px;line-height:1.35;color:var(--portal-muted)}
-.v3d-model:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--portal-line))}
-.v3d-model.is-on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent)}
-.v3d-tabs{display:flex;gap:4px;padding:4px;border-radius:12px;background:color-mix(in srgb,var(--portal-text) 6%,transparent)}
-.v3d-tab{flex:1;min-height:34px;padding:0 6px;border:0;border-radius:9px;background:transparent;color:var(--portal-muted);font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+/* ---- Panel: compact header (model picker + quality pill), icon tabs, one pane. Docked right on desktop. ---- */
+.v3d-panel{position:relative;flex:0 0 340px;width:340px;display:flex;flex-direction:column;gap:12px;padding:14px 14px 16px;border-left:1px solid var(--portal-line);background:var(--portal-panel-solid);overflow:auto;color:var(--portal-text);min-height:0}
+.v3d-panel.is-compact{flex-basis:300px;width:300px}
+.v3d-head{display:grid;gap:8px}
+.v3d-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.v3d-select{position:relative;display:block}
+.v3d-select select{appearance:none;-webkit-appearance:none;width:100%;min-height:40px;padding:0 36px 0 12px;border:1px solid var(--portal-line);border-radius:12px;background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;font-size:15px;font-weight:750;cursor:pointer}
+.v3d-select svg{position:absolute;right:11px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--portal-muted)}
+.v3d-select select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.v3d-pill{display:flex;gap:2px;padding:3px;border-radius:999px;border:1px solid var(--portal-line);background:color-mix(in srgb,var(--portal-text) 5%,transparent)}
+.v3d-pill button{flex:1;min-height:30px;padding:0 6px;border:0;border-radius:999px;background:transparent;color:var(--portal-muted);font:inherit;font-size:12px;font-weight:750;cursor:pointer;white-space:nowrap}
+.v3d-pill button.is-on{background:var(--accent);color:#fff}
+.v3d-pill button.is-auto{color:var(--portal-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 60%,transparent)}
+.v3d-pill button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.v3d-desc{margin:0;font-size:12px;line-height:1.4;color:var(--portal-muted)}
+.v3d-tabs{display:flex;gap:3px;padding:4px;border-radius:12px;background:color-mix(in srgb,var(--portal-text) 6%,transparent)}
+.v3d-tab{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:34px;padding:0 6px;border:0;border-radius:9px;background:transparent;color:var(--portal-muted);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
 .v3d-tab.is-on{background:var(--portal-panel-solid);color:var(--portal-text);box-shadow:0 1px 4px rgba(0,0,0,.12),inset 0 -2px 0 var(--accent)}
+.v3d-fold{display:none}
 .v3d-pane{display:flex;flex-direction:column;gap:16px}
+.v3d-focus{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.v3d-focusbtn{display:flex;align-items:center;gap:8px;min-height:38px;padding:0 11px;border:1px solid var(--portal-line);border-radius:11px;background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;font-size:12.5px;font-weight:650;text-align:left;cursor:pointer}
+.v3d-focusbtn svg{flex:none;color:var(--accent)}
+.v3d-focusbtn:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--portal-line))}
+.v3d-focusbtn:disabled{opacity:.5;cursor:default}
+.v3d-focusbtn:focus-visible,.v3d-fold:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.v3d-hint kbd{display:inline-block;min-width:18px;padding:0 4px;border:1px solid var(--portal-line);border-radius:5px;font:inherit;font-size:11px;text-align:center;color:var(--portal-text)}
+.v3d-live{font-variant-numeric:tabular-nums}
+.v3d-depthctl .v3d-chips{margin-bottom:10px}
+.v3d-sizes{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.v3d-sizes li{position:relative;display:grid;grid-template-columns:40px 1fr;align-items:center;gap:8px;font-size:12.5px;line-height:1.3}
+.v3d-sizes li span{display:grid;gap:1px}
+.v3d-sizes small{font-size:11px;color:var(--portal-muted)}
+.v3d-sizes em{position:absolute;left:14px;bottom:-11px;font-style:normal;font-size:11px;color:var(--portal-muted);transform:rotate(90deg)}
+.v3d-ring{justify-self:center;border-radius:50%;border:2px solid #a8b0bb;box-shadow:inset 0 0 0 2px color-mix(in srgb,#ff8a2a 55%,transparent)}
+.v3d-ring.is-pipe{border-color:#8b939e;box-shadow:inset 0 0 0 3px color-mix(in srgb,#3aa8ff 70%,transparent)}
 .v3d-chips{display:flex;flex-wrap:wrap;gap:7px}
 .v3d-chip{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;font-size:12.5px;font-weight:650;cursor:pointer;white-space:nowrap}
 .v3d-chip.is-on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--portal-panel-solid))}
 .v3d-chip:disabled{opacity:.5;cursor:default}
-.v3d-chip:focus-visible,.v3d-model:focus-visible,.v3d-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.v3d-chip:focus-visible,.v3d-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .v3d-time input,.v3d-depthctl input{width:100%;accent-color:var(--accent)}
 .v3d-ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--portal-muted);margin-top:2px}
 .v3d-hint{display:flex;gap:8px;align-items:flex-start;margin:0;font-size:12px;line-height:1.45;color:var(--portal-muted)}
@@ -62,19 +83,25 @@ html.v3d-on,html.v3d-on body{overflow:hidden}
 .v3d-loading{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;--portal-text:#eaf3ff;--portal-muted:#a9b8cf;color:#eaf3ff}
 .v3d-loading .ld-brand{min-height:0}
 .v3d-msg{position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:24px;text-align:center;color:#dfe8f6;font-size:14px}
-/* Phones and narrow windows: the stage is always full screen; the right panel slides in over it from the right. */
+/* Phones and narrow windows: the scene on top, the panel as a compact sheet docked below it (no overlay). Tap a tab to open it; tap it again to fold. */
 @media (max-width:800px){
-  .v3d-panel{position:absolute;top:0;right:0;bottom:0;z-index:5;width:min(340px,86vw);flex:none;padding:58px 14px calc(14px + env(safe-area-inset-bottom));border-left:1px solid var(--portal-line);box-shadow:-18px 0 40px rgba(0,0,0,.35);transform:translateX(102%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s linear .28s}
-  .v3d.is-open .v3d-panel{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
-  .v3d-pclose{display:inline-grid;place-items:center;position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;width:38px;height:38px;border-radius:999px;border:1px solid var(--portal-line);background:var(--portal-panel-solid);color:var(--portal-text);cursor:pointer}
-  .v3d-topright .v3d-panelbtn{display:none}
-  .v3d:not(.is-open) .v3d-topright .v3d-panelbtn{display:inline-flex}
+  .v3d{flex-direction:column}
+  .v3d-panel,.v3d-panel.is-compact{flex:0 0 auto;width:auto;max-height:min(46dvh,420px);gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-left:0;border-top:1px solid var(--portal-line);box-shadow:0 -10px 30px rgba(0,0,0,.18)}
+  .v3d-head{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .v3d-select select{min-height:36px;font-size:14px}
+  .v3d-pill button{min-height:28px;padding:0 5px;font-size:11px}
+  .v3d-desc{display:none}
+  .v3d-tab span{font-size:12px}
+  .v3d-fold{display:inline-grid;place-items:center;flex:0 0 34px;min-height:34px;border:0;border-radius:9px;background:transparent;color:var(--portal-muted);cursor:pointer}
+  .v3d-panel.is-folded .v3d-pane{display:none}
+  .v3d-focus{grid-template-columns:1fr 1fr}
   .v3d-topleft{gap:6px}
   .v3d-brand span{display:none}
   .v3d-brand{padding:0 6px}
   .v3d-label{font-size:10px;padding:2px 6px}
 }
-@media (prefers-reduced-motion:reduce){.v3d-canvas,.v3d-panel{transition:none}}
+@media (max-width:420px){.v3d-head{grid-template-columns:1fr}.v3d-tab{gap:3px;padding:0 3px}}
+@media (prefers-reduced-motion:reduce){.v3d-canvas{transition:none}}
 
 /* Uniq Group (moved here from the old UniqGroup Logo mini app): black space scene filling the 3D stage. */
 .v3d-stage.is-group{background:#000}

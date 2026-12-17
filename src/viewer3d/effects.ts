@@ -24,11 +24,11 @@ export function createEffects(renderer: WebGLRenderer, scene: Scene, camera: Cam
   }
   if (flags.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
   let dof: DepthOfFieldEffect | null = null;
-  if (flags.dof) { dof = new DepthOfFieldEffect(camera, { focusDistance: 60, focusRange: 45, bokehScale: 2.2 }); composer.addPass(new EffectPass(camera, dof)); }
+  if (flags.dof) { dof = new DepthOfFieldEffect(camera, { focusDistance: 60, focusRange: 160, bokehScale: 1.0, resolutionScale: 1 }); composer.addPass(new EffectPass(camera, dof)); }
   const finals = [];
   if (flags.bloom) finals.push(new BloomEffect({ luminanceThreshold: 1.25, luminanceSmoothing: 0.25, intensity: 0.85, mipmapBlur: true, radius: 0.7 }));
   if (flags.vignette) finals.push(new VignetteEffect({ offset: 0.32, darkness: 0.5 }));
-  finals.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
+  finals.push(new ToneMappingEffect({ mode: ToneMappingMode.AGX }));
   composer.addPass(new EffectPass(camera, ...finals));
   composer.setSize(width, height, false);
   return {
@@ -38,7 +38,8 @@ export function createEffects(renderer: WebGLRenderer, scene: Scene, camera: Cam
       if (!dof) return;
       dof.target = target;
       const d = camera.position.distanceTo(target);
-      dof.cocMaterial.focusRange = Math.max(8, d * 0.7);
+      // Gentle: a wide in-focus band around the target so only far background softens.
+      dof.cocMaterial.focusRange = Math.max(40, d * 2.2);
     },
     dispose() { composer.dispose(); },
   };

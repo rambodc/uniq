@@ -16,7 +16,7 @@ export function createPathTracer(renderer: WebGLRenderer, mobile: boolean): Path
   const tracer = new WebGLPathTracer(renderer);
   tracer.bounces = mobile ? 3 : 5;
   tracer.filterGlossyFactor = 0.5;
-  tracer.renderScale = mobile ? 0.5 : 0.75;
+  tracer.renderScale = mobile ? 0.5 : 1.0;
   tracer.tiles.set(mobile ? 2 : 3, mobile ? 2 : 3);
   tracer.minSamples = 1; tracer.renderDelay = 0; tracer.fadeDuration = 250;
   tracer.dynamicLowRes = false; tracer.rasterizeScene = false;
