@@ -23,3 +23,16 @@
   .pu-detail-head .pl-headacts .pu-status{display:inline-flex}
 }
 @media(prefers-reduced-motion:reduce){.pl-open,.pl-open svg{transition:none!important}.pl-open:hover{transform:none!important}}
+
+/* Whole product row opens the product page in the same tab; only the chevron expands (Dec 17, 2026). */
+.ib .pr-row{position:relative;cursor:pointer}
+.ib .pr-rowlink{position:absolute;inset:0;z-index:1;border:0;padding:0;background:none}
+.ib .pr-rowlink:focus-visible{outline:2px solid var(--portal-teal);outline-offset:-2px}
+.ib .pr-row .ib-exp{position:relative;z-index:3}
+.ib .pr-row .pl-pic{position:relative;z-index:2}
+.ib .pr-name,.ib .pr-row .ib-plink{position:relative;z-index:2;color:var(--portal-text);font-weight:650;text-decoration:none;overflow-wrap:anywhere}
+.ib .pr-name:hover,.ib .pr-row .ib-plink:hover{color:var(--portal-teal);text-decoration:underline;text-underline-offset:3px}
+.ib .pr-row:hover>td{background:var(--portal-chip)}
+.ib .ib-pcard.pr-row:hover{border-color:color-mix(in srgb,var(--portal-teal) 45%,var(--portal-line))}
+.ib .ib-lcard.pr-row{position:relative}
+.ib .ib-pcard.pr-row,.ib .ib-lcard.pr-row{position:relative}

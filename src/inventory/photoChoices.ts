@@ -3,12 +3,12 @@ import { collection, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { db, functions } from "../core/firebase";
 import { previewActive } from "../auth/preview";
-import { PALLETS } from "./packaging";
+import { PALLETS, PICKER } from "./packaging";
 
 /** Product picture choices (Dec 16, 2026): any user with Inventory can pick the picture (package and colour) a product shows.
  *  Stored in inventoryBot/v2/productPhotos: one doc per picture key, written only by the inventoryBotSetProductPhoto callable
  *  (which checks Inventory access). Every Inventory tab and the product page read the same choices, so a product looks the same everywhere. */
-export const ALL_PICTURES: string[] = Object.values(PALLETS).flat();
+export const ALL_PICTURES: string[] = [...new Set([...Object.values(PALLETS).flat(), ...Object.values(PICKER).flat(), "polysack-white", "polysack-blue"])];
 export const isPicture = (id: string) => ALL_PICTURES.includes(id);
 
 export type PhotoChoice = { picture: string; whole?: boolean; updatedAt?: string; updatedBy?: { uid: string; name: string } | null };

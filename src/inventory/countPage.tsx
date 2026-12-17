@@ -6,7 +6,7 @@ import { Failed, Frame, MainTabs, SearchBox, useLoad, useParam } from "./pages";
 import { rememberScroll, useDetailLink, useRestoreScroll } from "./navState";
 import { loadInventoryCount, loadLowStock, type CountData, type CountRow } from "./usageData";
 import { RowThumb } from "./Thumb";
-import { OpenProductPage, PicLink } from "./productLinks";
+import { NameLink, OpenProductPage, PicLink, RowOpen } from "./productLinks";
 import { CountUp } from "./anim";
 import { SplitBar, SplitLegend, SplitPanel, TotalCell } from "./stockSplit";
 import { warehouseLabel } from "./warehouseNames";
@@ -25,8 +25,8 @@ const neg = (v: number) => (v < 0 ? "ix-neg" : v === 0 ? "ic-zero" : "");
 
 function CountTabs({ on, lowCount }: { on: "count" | "low"; lowCount?: number }) {
   return <div className="ib-sub" role="tablist" aria-label="Inventory Count">
-    <Link role="tab" aria-selected={on === "count"} to="/inventory-bot/count" className={on === "count" ? "on" : ""}>By product</Link>
-    <Link role="tab" aria-selected={on === "low"} to="/inventory-bot/count?view=low" className={on === "low" ? "on" : ""}>Low stock by warehouse{lowCount != null && <b>{nf(lowCount)}</b>}</Link>
+    <Link replace role="tab" aria-selected={on === "count"} to="/inventory-bot/count" className={on === "count" ? "on" : ""}>By product</Link>
+    <Link replace role="tab" aria-selected={on === "low"} to="/inventory-bot/count?view=low" className={on === "low" ? "on" : ""}>Low stock by warehouse{lowCount != null && <b>{nf(lowCount)}</b>}</Link>
   </div>;
 }
 
@@ -38,16 +38,16 @@ function CountTable({ rows, sort, onSort, open, toggle }: { rows: CountRow[]; so
     <table className="ib-table ib-inv ic-table">
       <thead><tr>{th("Product", "name", "")}{th("Xpress", "xpress")}{th("MIM", "mim")}{th("On Rigs", "rigs")}{th("Total", "total")}</tr></thead>
       <tbody>{rows.map((r) => { const isOpen = open === r.key; return <Fragment key={r.key}>
-        <tr className={"ib-rowbtn ic-row" + (isOpen ? " is-open" : "")}>
-          <td className="ib-pn"><div className="pl-cell"><PicLink name={r.name} pack={r.pack}><RowThumb name={r.name} pack={r.pack} /></PicLink><button type="button" className="pu-name ic-name" aria-expanded={isOpen} onClick={() => toggle(r.key)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}<span className="pu-title">{r.name} <span className="ix-pack">{r.pack}</span></span></button></div></td>
+        <tr className={"ib-rowbtn ic-row pr-row" + (isOpen ? " is-open" : "")}>
+          <td className="ib-pn"><div className="pl-cell"><button type="button" className="ib-exp" aria-expanded={isOpen} aria-label={(isOpen ? "Hide" : "Show") + " details for " + r.name} onClick={() => toggle(r.key)}>{isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button><PicLink name={r.name} pack={r.pack}><RowThumb name={r.name} pack={r.pack} /></PicLink><NameLink name={r.name} pack={r.pack} className="pu-title pr-name">{r.name} <span className="ix-pack">{r.pack}</span></NameLink></div><RowOpen name={r.name} pack={r.pack} /></td>
           <td className={"n " + neg(r.xpress)}>{qty(r.xpress)}</td><td className={"n " + neg(r.mim)}>{qty(r.mim)}{r.mimNegative && <span className="ic-negflag" title="MIM shows a negative quantity"><AlertTriangle size={14} aria-label="MIM shows a negative quantity" /></span>}</td><td className={"n " + neg(r.rigs)}>{qty(r.rigs)}</td>
           <td className="n"><TotalCell s={r} /></td>
         </tr>
         {isOpen && <tr className="ib-expand"><td colSpan={5}><Detail r={r} /></td></tr>}
       </Fragment>; })}</tbody>
     </table>
-    <div className="ib-cards">{rows.map((r) => { const isOpen = open === r.key; return <article className={"ib-pcard" + (isOpen ? " is-open" : "")} key={r.key}>
-      <div className="pl-cell pl-cardh"><PicLink name={r.name} pack={r.pack}><RowThumb name={r.name} pack={r.pack} /></PicLink><button type="button" className="ib-pcard-h ic-cardh" aria-expanded={isOpen} onClick={() => toggle(r.key)}><div className="ib-ptext"><h3>{r.name} <span className="ix-pack">{r.pack}</span></h3></div>{isOpen ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</button></div>
+    <div className="ib-cards">{rows.map((r) => { const isOpen = open === r.key; return <article className={"ib-pcard pr-row" + (isOpen ? " is-open" : "")} key={r.key}>
+      <div className="pl-cell pl-cardh"><PicLink name={r.name} pack={r.pack}><RowThumb name={r.name} pack={r.pack} /></PicLink><div className="ib-ptext"><h3><NameLink name={r.name} pack={r.pack} className="pr-name">{r.name} <span className="ix-pack">{r.pack}</span></NameLink></h3></div><button type="button" className="ib-exp" aria-expanded={isOpen} aria-label={(isOpen ? "Hide" : "Show") + " details for " + r.name} onClick={() => toggle(r.key)}>{isOpen ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</button></div><RowOpen name={r.name} pack={r.pack} />
       <dl><div><dt>Xpress</dt><dd className={neg(r.xpress)}>{qty(r.xpress)}</dd></div><div><dt>MIM</dt><dd className={neg(r.mim)}>{qty(r.mim)}</dd></div><div><dt>On Rigs</dt><dd className={neg(r.rigs)}>{qty(r.rigs)}</dd></div></dl>
       <div className="ic-cardtot"><span>Total</span><b className={neg(r.total)}>{qty(r.total)}</b></div><SplitBar s={r} />
       {isOpen && <Detail r={r} />}

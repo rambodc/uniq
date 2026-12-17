@@ -15,16 +15,16 @@ const LOOSE_NOISE = /\b(?:pails?|drums?|totes?|bags?|sacks?|jugs?|buckets?)\b/g;
 export const looseName = (raw: string) => (raw || "").toLowerCase().replace(/\(([^)]*)\)/g, (_m, inner: string) => (/[a-z]{3,}/.test(inner.replace(LOOSE_SIZE, " ").replace(LOOSE_NOISE, " ")) ? " " + inner + " " : " ")).replace(LOOSE_SIZE, " ").replace(LOOSE_NOISE, " ").replace(/[^a-z0-9]+/g, "");
 const PACKAGING = /\bempty\s+(drums?|totes?|pails?|bags?)\b|\bpallets?\b|\bmsds\b|\bsds\s+books?\b/i;
 
-export type Catalog = { ready: boolean; products: Product[]; recent: Recent; byId: Map<string, Product>; byName: Map<string, Product>; byLoose: Map<string, Product | null>; images: Map<string, string>; countNames: Map<string, CountHit>; countKeys: Set<string> };
+export type Catalog = { ready: boolean; products: Product[]; recent: Recent; byId: Map<string, Product>; byName: Map<string, Product>; byLoose: Map<string, Product | null>; images: Map<string, string>; countNames: Map<string, CountHit>; countKeys: Set<string>; countRows: (CountHit & { pack: string })[] };
 /** A product row of Inventory Count: its page address (product id, else n- + cleaned count name) and its picture key. */
 export type CountHit = { page: string; imageKey?: string; name: string };
-const empty: Catalog = { ready: false, products: [], recent: {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map(), countNames: new Map(), countKeys: new Set() };
+const empty: Catalog = { ready: false, products: [], recent: {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map(), countNames: new Map(), countKeys: new Set(), countRows: [] };
 let cache: Catalog | null = null;
 let pending: Promise<Catalog> | null = null;
 export function loadCatalog(): Promise<Catalog> {
   if (cache) return Promise.resolve(cache);
   return (pending ||= Promise.all([loadProductCatalog(), loadProductImages().catch(() => ({})), loadInventoryCount().catch(() => null)]).then(([res, images, count]) => {
-    const c: Catalog = { ready: true, products: res?.data.products || [], recent: res?.data.recent || {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map(Object.entries(images)), countNames: new Map(), countKeys: new Set() };
+    const c: Catalog = { ready: true, products: res?.data.products || [], recent: res?.data.recent || {}, byId: new Map(), byName: new Map(), byLoose: new Map(), images: new Map(Object.entries(images)), countNames: new Map(), countKeys: new Set(), countRows: [] };
     for (const p of c.products) {
       c.byId.set(p.id, p);
       for (const n of [p.name, ...(p.xpressNames || []), ...(p.mimNames || []), ...(p.appNames || [])]) {
@@ -38,13 +38,14 @@ export function loadCatalog(): Promise<Catalog> {
     for (const r of count?.data.rows || []) {
       const page = r.productId || "n-" + (nameKey(r.name) || fullKey(r.name));
       c.countKeys.add(page);
+      c.countRows.push({ page, imageKey: r.imageKey, name: r.name, pack: r.pack });
       for (const n of [r.name, ...(r.xpressNames || []), ...(r.mimRows || []).map((m) => m.name)]) {
         const k = fullKey(n); if (!k) continue;
         if (!c.countNames.has(k)) c.countNames.set(k, { page, imageKey: r.imageKey, name: r.name });
       }
     }
     return (cache = c);
-  }).catch(() => { pending = null; return { ...empty, ready: true, countNames: new Map(), countKeys: new Set() }; }));
+  }).catch(() => { pending = null; return { ...empty, ready: true, countNames: new Map(), countKeys: new Set(), countRows: [] }; }));
 }
 export function useCatalog(): Catalog {
   const [c, set] = useState<Catalog>(cache || empty);
@@ -58,12 +59,29 @@ export const productFor = (c: Catalog, name: string): Product | undefined => c.b
  *  So Xpress, MIM, rigs, Usage, Count and the product page all show the same picture for the same product. */
 export const imageKeyFor = (c: Catalog, name: string) => c.images.get(fullKey(name)) || productFor(c, name)?.id || looseName(name) || nameKey(name) || name;
 /** Address of a product page: the product id when we know it, else the cleaned name. */
-export const productKey = (c: Catalog, name: string) => productFor(c, name)?.id || c.countNames.get(fullKey(name))?.page || "n-" + (nameKey(name) || fullKey(name));
+const packKey = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9.]+/g, "");
+/** A shortened list name (Low stock's MIM rows drop the size at the end: "CAL CHLORIDE TOTES" for "CAL CHLORIDE TOTES 1000KG")
+ *  -> the one Inventory Count row with the same picture key and pack size, or the one row whose name starts with it. Only when exactly one row fits. */
+function shortNameHit(c: Catalog, name: string, pack?: string): CountHit | undefined {
+  if (!pack || PACKAGING.test(name)) return undefined;
+  const pk = packKey(pack);
+  const same = c.countRows.filter((r) => packKey(r.pack) === pk);
+  const img = imageKeyFor(c, name);
+  const byImg = same.filter((r) => !!r.imageKey && r.imageKey === img);
+  if (byImg.length === 1) return byImg[0];
+  const fk = fullKey(name);
+  const byPrefix = fk.length >= 4 ? same.filter((r) => fullKey(r.name).startsWith(fk)) : [];
+  if (byPrefix.length === 1) return byPrefix[0];
+  return undefined;
+}
+export const productKey = (c: Catalog, name: string, pack?: string) => productFor(c, name)?.id || c.countNames.get(fullKey(name))?.page || shortNameHit(c, name, pack)?.page || "n-" + (nameKey(name) || fullKey(name));
+/** Packaging (empty pails, pallets, MSDS books) has no product page. "40/PALLET" product names are products. */
+export const isPackagingName = (name: string) => /^(empty\s+(drums?|totes?|pails?|bags?)\b|pallets?\b(?!\s*recycling)|msds\b|sds\s+books?\b)/i.test((name || "").trim());
 /** The picture key of a product page address, so a page opened by an Xpress or MIM alias uses the same saved picture as the tabs. */
 export const imageKeyOfPage = (c: Catalog, pageKey: string) => { for (const h of c.countNames.values()) if (h.page === pageKey && h.imageKey) return h.imageKey; return undefined; };
 /** Address of a product page from a list row. The row's own name and pack size travel along (?row=&pack=) so the product page
  *  can preselect the pack tab he tapped (Dec 16, 2026: tapping a tote opened the drum tab). */
-export const productHref = (c: Catalog, name: string, pack?: string, src?: "xpress" | "mim") => "/inventory-bot/product/" + encodeURIComponent(productKey(c, name)) + "?row=" + encodeURIComponent(name) + (pack ? "&pack=" + encodeURIComponent(pack) : "") + (src ? "&src=" + src : "");
+export const productHref = (c: Catalog, name: string, pack?: string, src?: "xpress" | "mim") => "/inventory-bot/product/" + encodeURIComponent(productKey(c, name, pack)) + "?row=" + encodeURIComponent(name) + (pack ? "&pack=" + encodeURIComponent(pack) : "") + (src ? "&src=" + src : "");
 /** The pallet picture for one stock row. */
 export const palletFor = (c: Catalog, name: string, unit: string): Pick => {
   const p = productFor(c, name);

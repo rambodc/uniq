@@ -12,6 +12,24 @@ export const PALLETS: Record<Exclude<PackKind, "icon">, string[]> = {
   bulk: ["bulk-white", "bulk-tan"],
   cases: ["jugcase-kraft", "jugcase-white"],
 };
+/** Pictures offered in the picture picker. Pails, drums, IBC totes and sacks each offer exactly these 8 colours (Dec 17, 2026):
+ *  Red, Green, Blue, White, Black, Yellow, Orange, Light brown. The sack "kraft" picture is the light brown one.
+ *  Bulk bags and cases are unchanged. The automatic pictures (PALLETS) stay as they were, so no product changes picture by itself. */
+export const PICKER: Record<Exclude<PackKind, "icon">, string[]> = {
+  pail: ["pail-red", "pail-green", "pail-blue", "pail-white", "pail-black", "pail-yellow", "pail-orange", "pail-lightbrown"],
+  drum: ["drum-red", "drum-green", "drum-blue", "drum-white", "drum-black", "drum-yellow", "drum-orange", "drum-lightbrown"],
+  tote: ["tote-red", "tote-green", "tote-blue", "tote-white", "tote-black", "tote-yellow", "tote-orange", "tote-lightbrown"],
+  sack: ["sack-red", "sack-green", "sack-blue", "sack-white", "sack-black", "sack-yellow", "sack-orange", "sack-kraft"],
+  bulk: PALLETS.bulk,
+  cases: PALLETS.cases,
+};
+/** Every picture that can be shown: the automatic ones plus the picker ones. */
+export const KNOWN: Record<Exclude<PackKind, "icon">, string[]> = Object.fromEntries(
+  (Object.keys(PALLETS) as Exclude<PackKind, "icon">[]).map((k) => [k, [...new Set([...PALLETS[k], ...PICKER[k]])]]),
+) as Record<Exclude<PackKind, "icon">, string[]>;
+/** A saved picture that is no longer offered (polysack pictures, removed Dec 17, 2026) falls back to the same kind's nearest offered colour. */
+const RETIRED: Record<string, string> = { "polysack-white": "sack-white", "polysack-blue": "sack-blue" };
+export const offered = (id: string) => Object.values(PICKER).some((l) => l.includes(id));
 export const KIND_LABEL: Record<PackKind, string> = {
   pail: "Pails", drum: "Drums", tote: "IBC totes", sack: "Sacks", bulk: "Bulk bags", cases: "Cases", icon: "Not a chemical",
 };
@@ -56,7 +74,8 @@ export function hashOf(s: string) {
 export type Pick = { kind: PackKind; id: string | null; src: string; thumb: string; colour: string };
 /** The picture with this id (a saved choice), or null if it is not one of the renders. */
 export function pictureById(id: string): Pick | null {
-  for (const [kind, list] of Object.entries(PALLETS) as [Exclude<PackKind, "icon">, string[]][]) {
+  id = RETIRED[id] || id;
+  for (const [kind, list] of Object.entries(KNOWN) as [Exclude<PackKind, "icon">, string[]][]) {
     if (list.includes(id)) return { kind, id, src: "/images/inventory/pallets/" + id + ".webp", thumb: "/images/inventory/pallets/thumbs/" + id + ".webp", colour: id.replace(/^[a-z]+-/, "") };
   }
   return null;
@@ -70,9 +89,8 @@ export function applyChoice(auto: Pick, savedId: string, whole = false): Pick {
   const saved = pictureById(savedId);
   if (!saved || auto.kind === "icon") return auto;
   if (whole || saved.kind === auto.kind) return saved;
-  const list = PALLETS[auto.kind as Exclude<PackKind, "icon">];
-  const autoPoly = (auto.id || "").startsWith("polysack");
-  const same = list.find((id) => colourOf(id) === saved.colour && id.startsWith("polysack") === autoPoly) || list.find((id) => colourOf(id) === saved.colour);
+  const list = PICKER[auto.kind as Exclude<PackKind, "icon">];
+  const same = list.find((id) => colourOf(id) === saved.colour);
   return (same && pictureById(same)) || auto;
 }
 /** The picture for a product. "key" is the product id when known, else its cleaned name. */
