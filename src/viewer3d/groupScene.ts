@@ -25,7 +25,7 @@ export const GROUP_LOGOS = [
   { id: "uniquem", name: "Uniquem", url: "/brand/group/uniquem-orbit.png", site: "https://uniquem.ca/", height: 0.991 }, // same wordmark size as 1.03 with the old file; "Chemical Company" line removed,
   { id: "uniqenergy", name: "UniqEnergy", url: "/brand/group/uniqenergy.png", site: "https://uniqenergy.com/", height: 1.3 },
   { id: "kemko", name: "Kemko", url: "/brand/group/kemko.png", site: "https://www.kemko.ca/", height: 0.72 },
-  { id: "mudmaster", name: "Mud Master", url: "/brand/group/mudmaster.png", site: "https://mudmaster.ca/", height: 0.8 },
+  { id: "mudmaster", name: "Mud Master", url: "/brand/group/mudmaster.png", site: "https://mudmaster.ca/", height: 0.65 },
 ] as const;
 
 const ORBIT = 4.25;
