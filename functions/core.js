@@ -66,3 +66,20 @@ export async function requireSignedIn(request, database = db) {
 }
 
 export const isSuperAdmin = (access) => access?.type === SUPER_ADMIN;
+
+/** Allows either a regular authorized user with `appId` OR a read-only external partner token with `externalAppId`. */
+export async function requireMiniAppOrExternalRead(request, appId, externalAppId, database = db) {
+  const token = request.auth?.token;
+  if (token?.external === true && Array.isArray(token.allowedApps) && token.allowedApps.includes(externalAppId)) {
+    return {
+      uid: request.auth.uid,
+      email: typeof token.email === "string" ? token.email : "",
+      type: null,
+      external: true,
+      miniApps: [appId],
+      profile: null,
+      showPricing: false,
+    };
+  }
+  return requireMiniApp(request, appId, database);
+}

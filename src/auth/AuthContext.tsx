@@ -5,6 +5,7 @@ import { getAccess, getAccessWithRetry, type Access, type Profile } from "../cor
 import type { MiniAppId, UserType } from "./miniApps";
 import { clearWellsListState } from "../wells/listState";
 import { accessErrorMessage } from "./signInMessages";
+import { partnerAppToMiniApp } from "../embed/embedConfig";
 
 export type AuthState = {
   user: User | null;
@@ -18,15 +19,23 @@ export type AuthState = {
   can: (app: MiniAppId) => boolean;
   /** Wells Inventory shows list prices next to quantities for this user (a per-user switch, off by default). */
   showPricing: boolean;
+  /** True when signed in via a partner embed Custom Auth Token (external: true claim). */
+  isExternal?: boolean;
+  /** Partner app IDs granted on the external token (e.g. ["uniq-wells"] or ["inventory"]). */
+  allowedPartnerApps?: string[];
   logout: () => Promise<void>;
 };
 const NO_ACCESS: Access = { type: null, miniApps: [], profile: null };
 const Context = createContext<AuthState | null>(null);
 
+type ExternalAccess = { uid: string; allowedPartnerApps: string[]; miniApps: MiniAppId[] };
+
 function AuthProviderLive({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [access, setAccess] = useState<{ uid: string; value: Access } | null>(null);
+  const [externalAccess, setExternalAccess] = useState<ExternalAccess | null>(null);
+  const [claimsCheckedUid, setClaimsCheckedUid] = useState<string | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,6 +48,10 @@ function AuthProviderLive({ children }: { children: ReactNode }) {
         if (!active) return;
         window.clearTimeout(fallback);
         setUser(next);
+        if (!next) {
+          setExternalAccess(null);
+          setClaimsCheckedUid(null);
+        }
         setLoading(false);
       });
     });
@@ -48,16 +61,43 @@ function AuthProviderLive({ children }: { children: ReactNode }) {
   const uid = user?.uid;
   const verified = user?.emailVerified === true;
   const [accessAttempt, setAccessAttempt] = useState(0);
+
+  // Inspect custom claims first so external partner SSO tokens resolve without a users/{uid} doc or emailVerified.
   useEffect(() => {
     let active = true;
-    if (!uid || !verified) return () => { active = false; };
+    if (!user || !uid) return () => { active = false; };
+    user.getIdTokenResult().then((tokenResult) => {
+      if (!active) return;
+      const claims = tokenResult.claims as { external?: unknown; allowedApps?: unknown };
+      if (claims.external === true && Array.isArray(claims.allowedApps)) {
+        const partnerApps = claims.allowedApps.filter((a): a is string => typeof a === "string");
+        const mapped = partnerApps.map(partnerAppToMiniApp).filter((id): id is MiniAppId => id !== null);
+        setExternalAccess({ uid, allowedPartnerApps: partnerApps, miniApps: mapped });
+      } else {
+        setExternalAccess(null);
+      }
+      setClaimsCheckedUid(uid);
+    }).catch(() => {
+      if (!active) return;
+      setExternalAccess(null);
+      setClaimsCheckedUid(uid);
+    });
+    return () => { active = false; };
+  }, [user, uid]);
+
+  const isExternalForUid = Boolean(uid && externalAccess && externalAccess.uid === uid);
+  const claimsReady = !uid || claimsCheckedUid === uid;
+
+  useEffect(() => {
+    let active = true;
+    if (!uid || !verified || !claimsReady || isExternalForUid) return () => { active = false; };
     getAccessWithRetry().then((result) => {
       if (active) { setAccess({ uid, value: result }); setAccessError(null); }
     }, (cause: unknown) => {
       if (active) { setAccess({ uid, value: NO_ACCESS }); setAccessError(accessErrorMessage(cause)); }
     });
     return () => { active = false; };
-  }, [uid, verified, accessAttempt]);
+  }, [uid, verified, claimsReady, isExternalForUid, accessAttempt]);
 
   // Back on screen after the app was in the background: if the access check had failed, check again instead of staying locked out.
   const accessFailed = accessError !== null;
@@ -71,6 +111,23 @@ function AuthProviderLive({ children }: { children: ReactNode }) {
   }, [accessFailed]);
 
   const value = useMemo<AuthState>(() => {
+    if (isExternalForUid && externalAccess) {
+      return {
+        user,
+        loading,
+        type: null,
+        miniApps: externalAccess.miniApps,
+        profile: null,
+        refreshAccess: async () => {},
+        accessError: null,
+        accessLoading: false,
+        can: (app) => externalAccess.miniApps.includes(app),
+        showPricing: false,
+        isExternal: true,
+        allowedPartnerApps: externalAccess.allowedPartnerApps,
+        logout: () => { clearWellsListState(); return signOut(auth); },
+      };
+    }
     const ready = access && access.uid === uid ? access.value : null;
     const miniApps = ready?.miniApps ?? [];
     return {
@@ -85,12 +142,14 @@ function AuthProviderLive({ children }: { children: ReactNode }) {
         setAccess({ uid: current, value: await getAccess() });
       },
       accessError,
-      accessLoading: Boolean(user && verified && !ready),
+      accessLoading: Boolean(user && (!claimsReady || (verified && !ready))),
       can: (app) => miniApps.includes(app),
       showPricing: ready?.showPricing === true,
+      isExternal: false,
+      allowedPartnerApps: [],
       logout: () => { clearWellsListState(); return signOut(auth); },
     };
-  }, [user, loading, uid, verified, access, accessError]);
+  }, [user, loading, uid, verified, claimsReady, isExternalForUid, externalAccess, access, accessError]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

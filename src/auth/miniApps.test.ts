@@ -27,8 +27,9 @@ describe("mini-app registry", () => {
       expect(app.includes(`path="${route}"`) || app.includes(`path="${route}/*"`)).toBe(true);
       expect(hosting.some((entry) => entry.source === route && entry.headers.some((header) => header.key === "X-Robots-Tag" && header.value.includes("noindex")))).toBe(true);
     }
-    expect(PRIVATE_ROOTS).toEqual(["signin", "dashboard", "profile", "contact-inbox", "inventory-bot", "wells", "well-planner", "3d", "users", "builder"]);
+    expect(PRIVATE_ROOTS).toEqual(["signin", "dashboard", "embed", "profile", "contact-inbox", "inventory-bot", "wells", "well-planner", "3d", "users", "builder"]);
     expect(isPrivatePage("/users")).toBe(true);
+    expect(isPrivatePage("/embed/uniq-wells")).toBe(true);
     expect(isPrivatePage("/contact-us")).toBe(false);
     expect(safeNext("/users")).toBe("/users");
     expect(safeNext("/portal")).toBe("/dashboard");

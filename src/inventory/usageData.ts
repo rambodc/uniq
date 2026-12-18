@@ -18,6 +18,10 @@ export type Meta = { version: number; parts: number; updatedAt: string; stockDat
 export type LowData = Low & { stockDate: string };
 
 async function chunked<T>(name: string, tries = 3): Promise<{ data: T; meta: Meta } | null> {
+  if (import.meta.env.DEV) {
+    const mock = (globalThis as { __UNIQ_PREVIEW_V2__?: Record<string, unknown> }).__UNIQ_PREVIEW_V2__?.[name];
+    if (mock) return { data: mock as T, meta: { version: 1, parts: 1, updatedAt: "2026-12-18T12:00:00Z", stockDate: "2026-12-18" } };
+  }
   for (let attempt = 0; attempt < tries; attempt++) {
     const metaSnap = await getDoc(doc(db, "inventoryBot", "v2", "views", name));
     if (!metaSnap.exists()) return null;

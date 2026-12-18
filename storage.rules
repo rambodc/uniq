@@ -1,7 +1,14 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // Ticket PDFs are the one client read. Signed-in staff with Inventory Bot, and super admins, can read them. Nobody can write from a browser.
+    function isExternalAppAllowed(appId) {
+      return request.auth != null
+        && request.auth.token.external == true
+        && request.auth.token.allowedApps is list
+        && appId in request.auth.token.allowedApps;
+    }
+
+    // Ticket PDFs are the one client read. Signed-in staff with Inventory Bot, super admins, and read-only partner embeds for inventory can read them. Nobody can write from a browser.
     function canReadInventoryTickets() {
       let user = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
       return request.auth != null
@@ -15,7 +22,7 @@ service firebase.storage {
         && (user.type == "super_admin" || (user.miniApps is list && user.miniApps.hasAny(["inventoryBot"])));
     }
     match /inventoryBot/tickets/{file=**} {
-      allow read: if canReadInventoryTickets();
+      allow read: if canReadInventoryTickets() || isExternalAppAllowed("inventory");
       allow write: if false;
     }
 

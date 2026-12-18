@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from "firebase/app-check";
-import { browserLocalPersistence, getAuth, setPersistence } from "firebase/auth";
+import { browserLocalPersistence, getAuth, inMemoryPersistence, setPersistence } from "firebase/auth";
 import { initializeFirestore } from "firebase/firestore";
 import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
@@ -15,7 +15,8 @@ const app = initializeApp({
 });
 
 export const auth = getAuth(app);
-export const authReady = setPersistence(auth, browserLocalPersistence)
+const isEmbedPath = typeof window !== "undefined" && (window.location.pathname === "/embed" || window.location.pathname.startsWith("/embed/"));
+export const authReady = setPersistence(auth, isEmbedPath ? inMemoryPersistence : browserLocalPersistence)
   .catch((error) => console.warn("Firebase auth persistence unavailable", error))
   .then(() => auth.authStateReady());
 export let appCheck: AppCheck | undefined;
