@@ -18,7 +18,7 @@ function SizesLegend({ dh }: { dh: MetaDownhole }) {
     ["BHA / MWD", dh.bha.size],
   ];
   return <div className="v3d-group">
-    <h3>Wellbore sizes <span className="v3d-scale">drawn ×2.5</span></h3>
+    <h3>Wellbore sizes <span className="v3d-scale">drawn ×20 (same as Explore)</span></h3>
     <dl className="v3d-sizes">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
   </div>;
 }
