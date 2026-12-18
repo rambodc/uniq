@@ -3,10 +3,12 @@
 // using the ORIGINAL rig.glb BHA + tricone bit, light see-through glass hole/casing walls,
 // and calm synced top-side rig motion (drawworks locked on the rig floor).
 //
-// Visual diameters are drawn at x2.5 real size so the 311 mm surface hole is ~0.78 m wide,
-// proportional to the rotary table / cellar, instead of the old x20 (6.2 m wide) hole.
+// Visual diameters are drawn at x20 real size, exactly like the original rig.glb wellbore in the Explore view,
+// so the hole, casing, drill pipe and BHA are big and easy to see (Rambod, Dec 18 2026).
 import {
   BufferAttribute,
+  Matrix3,
+  Matrix4,
   BufferGeometry,
   CylinderGeometry,
   DoubleSide,
@@ -32,7 +34,8 @@ export interface SequenceStageDef {
 }
 
 /** Drawn diameter scale relative to real life (was x20 in Drop 4). */
-export const VISUAL_SCALE = 2.5;
+// Same drawn size as the original rig.glb wellbore in the regular Explore / Downhole view (real diameters x20).
+export const VISUAL_SCALE = 20;
 const K = VISUAL_SCALE / 1000 / 2; // mm diameter -> scene radius
 
 export const R_SURF_HOLE = 311.2 * K;
@@ -142,7 +145,8 @@ function buildTube(radius: number, half: boolean, mat: MeshStandardMaterial, nam
   const cols = half ? RADIAL / 2 + 1 : RADIAL;
   const quads = half ? RADIAL / 2 : RADIAL;
   const pos: number[] = [], nor: number[] = [], idx: number[] = [];
-  const start = half ? Math.PI * 0.5 : 0;
+  // Half-pipe keeps the BACK half (-Z), so its open cut faces the front (+Z) camera directly and the glass wraps behind the bit/BHA.
+  const start = half ? Math.PI : 0;
   const arc = half ? Math.PI : Math.PI * 2;
   for (const stt of ST) {
     const r = radiusFn ? radiusFn(stt.s) : radius;
@@ -185,6 +189,8 @@ export interface DownholeSequenceController {
   setProgress(p: number): void;
   jumpToStage(stageIndex: number): void;
   update(dt: number, spinEnabled: boolean, flowEnabled: boolean): void;
+  /** Drilled extents along the well path (scene units) of the surface, intermediate and main holes. */
+  drilledExtents(): [number, number, number];
   dispose(): void;
 }
 
@@ -229,6 +235,8 @@ export function createDownholeSequence(): DownholeSequenceController {
   const standMat = new MeshStandardMaterial({ color: "#8d99a8", roughness: 0.36, metalness: 0.78 });
 
   let halfPipe = false; // default: full see-through glass tube
+  // Drilled extents (path distance s) of each hole section, for carving the formation wall.
+  let cutSurfS = 0, cutInterS = PATH.sSurfShoe, cutMainS = PATH.sInterShoe;
 
   const tubes: { t: Tube; radius: number; mat: MeshStandardMaterial; name: string; radiusFn?: (s: number) => number }[] = [];
   function makeTube(radius: number, mat: MeshStandardMaterial, name: string, radiusFn?: (s: number) => number, order = 2) {
@@ -253,6 +261,17 @@ export function createDownholeSequence(): DownholeSequenceController {
   const drillPipe = makeTube(R_DRILL_PIPE, drillPipeMat, "Seq_DrillPipe", undefined, 0);
   drillPipe.t.mesh.renderOrder = 0;
 
+  /** Like showSpan, but the tube always reaches (or slightly passes) s1: used for the drill pipe so it never stops short of the BHA top. */
+  function showSpanReach(rec: { t: Tube }, s0: number, s1: number) {
+    const g = rec.t.mesh.geometry;
+    if (s1 - s0 < 0.3) { rec.t.mesh.visible = false; g.setDrawRange(0, 0); return; }
+    rec.t.mesh.visible = true;
+    const i0 = stationBefore(s0);
+    let i1 = stationBefore(s1);
+    if (ST[i1].s < s1 - 1e-4 && i1 < ST.length - 1) i1++;
+    g.setDrawRange(i0 * rec.t.idxPerRing, Math.max(0, i1 - i0) * rec.t.idxPerRing);
+  }
+
   function showSpan(rec: { t: Tube }, s0: number, s1: number) {
     const g = rec.t.mesh.geometry;
     if (s1 - s0 < 0.3) { rec.t.mesh.visible = false; g.setDrawRange(0, 0); return; }
@@ -274,6 +293,53 @@ export function createDownholeSequence(): DownholeSequenceController {
   wellboreGroup.add(bhaPose);
   bhaPose.visible = false;
   const coneClones: { node: Object3D; axis: Vector3; base: Quaternion }[] = [];
+  // Bend the rigid original BHA along the well path so it stays centred inside the curved hole on the kickoff build
+  // (a straight BHA laid along the chord cuts toward the inside of the curve). Each vertex keeps its distance back from
+  // the bit tip, measured along the path, and its radial offset is placed in the path frame at that station.
+  const bhaRest = new Map<Mesh, { p: Float32Array; n: Float32Array | null }>();
+  const m4a = new Matrix4(), m4b = new Matrix4(), m3 = new Matrix3(), va = new Vector3(), vn = new Vector3();
+  function bendBha(bitS: number) {
+    bhaPose.position.set(0, 0, 0);
+    bhaPose.quaternion.identity();
+    bhaPose.updateMatrixWorld(true);
+    const invPose = new Matrix4().copy(bhaPose.matrixWorld).invert();
+    bhaHolder.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+      mesh.frustumCulled = false;
+      const geo = mesh.geometry as BufferGeometry;
+      const pos = geo.getAttribute("position") as BufferAttribute;
+      const nor = geo.getAttribute("normal") as BufferAttribute | undefined;
+      let rest = bhaRest.get(mesh);
+      if (!rest) {
+        rest = { p: Float32Array.from(pos.array as ArrayLike<number>), n: nor ? Float32Array.from(nor.array as ArrayLike<number>) : null };
+        bhaRest.set(mesh, rest);
+      }
+      m4a.multiplyMatrices(invPose, mesh.matrixWorld); // mesh local -> BHA pose space (bit tip at origin, axis +X)
+      m4b.copy(mesh.matrixWorld).invert().multiply(bhaPose.matrixWorld); // BHA pose space -> mesh local
+      m3.getNormalMatrix(m4a);
+      for (let i = 0; i < pos.count; i++) {
+        va.set(rest.p[i * 3], rest.p[i * 3 + 1], rest.p[i * 3 + 2]).applyMatrix4(m4a);
+        const fr = samplePath(bitS + va.x); // local +X points downhole; the BHA body lies at local x <= 0
+        // Pose-space axes mapped like setFromUnitVectors(+X -> tangent): local Y -> -n, local Z -> b.
+        const wx = fr.p.x - fr.n.x * va.y + fr.b.x * va.z;
+        const wy = fr.p.y - fr.n.y * va.y + fr.b.y * va.z;
+        const wz = fr.p.z - fr.n.z * va.y + fr.b.z * va.z;
+        va.set(wx, wy, wz).applyMatrix4(m4b);
+        pos.setXYZ(i, va.x, va.y, va.z);
+        if (nor && rest.n) {
+          vn.set(rest.n[i * 3], rest.n[i * 3 + 1], rest.n[i * 3 + 2]).applyMatrix3(m3).normalize();
+          const ax = fr.t.x * vn.x - fr.n.x * vn.y + fr.b.x * vn.z;
+          const ay = fr.t.y * vn.x - fr.n.y * vn.y + fr.b.y * vn.z;
+          const az = fr.t.z * vn.x - fr.n.z * vn.y + fr.b.z * vn.z;
+          vn.set(ax, ay, az).transformDirection(m4b);
+          nor.setXYZ(i, vn.x, vn.y, vn.z);
+        }
+      }
+      pos.needsUpdate = true;
+      if (nor) nor.needsUpdate = true;
+    });
+  }
   let bhaBound = false;
   const X_AXIS = new Vector3(1, 0, 0);
 
@@ -422,6 +488,7 @@ export function createDownholeSequence(): DownholeSequenceController {
 
     // drilled / run distances along the path
     let surfHoleS = sTop, interHoleS = sSurfShoe, mainHoleS = sInterShoe;
+    cutSurfS = sTop; cutInterS = sSurfShoe; cutMainS = sInterShoe;
     let surfCasS = sTop, interCasS = sTop, linerS = sTop;
     let surfCem = false, interCem = false, linerCem = false;
 
@@ -570,6 +637,7 @@ export function createDownholeSequence(): DownholeSequenceController {
     }
 
     // Wellbore, cement, casing along the path
+    cutSurfS = surfHoleS; cutInterS = interHoleS; cutMainS = mainHoleS;
     showSpan(holeSurf, sTop, surfHoleS);
     showSpan(holeInter, sSurfShoe, interHoleS);
     showSpan(holeMain, sInterShoe, mainHoleS);
@@ -587,7 +655,12 @@ export function createDownholeSequence(): DownholeSequenceController {
     const bitFrame = samplePath(bitS);
     if (bhaPose.visible) {
       bhaPose.position.copy(bitFrame.p);
-      bhaPose.quaternion.copy(qTmp.setFromUnitVectors(X_AXIS, bitFrame.t));
+      // On the build curve a straight BHA laid along the bit tangent drifts off the curved path at its top, leaving the
+      // drill pipe (which follows the path) visibly disconnected. Aim the BHA along the chord from the path point at the
+      // BHA top to the bit, so the BHA top sits on the drill pipe end. Straight sections are unchanged.
+      const bhaTopFrame = samplePath(Math.max(0, bitS - bhaLen));
+      const chord = bitFrame.p.clone().sub(bhaTopFrame.p);
+      bhaPose.quaternion.copy(qTmp.setFromUnitVectors(X_AXIS, chord.lengthSq() > 1e-6 ? chord.normalize() : bitFrame.t));
       bhaScale.scale.setScalar(bitScale);
       if (spinEnabled && (action === "Drilling" || !playing)) {
         const rate = action === "Drilling" ? 3.2 * Math.max(0.5, speed) : 1.2;
@@ -595,12 +668,14 @@ export function createDownholeSequence(): DownholeSequenceController {
       }
       bhaSpin.rotation.x = spinPhase;
       for (const c of coneClones) { c.node.quaternion.copy(c.base); c.node.rotateOnAxis(c.axis, -spinPhase * 2.2); }
+      bendBha(bitS);
     }
 
     // Drill pipe from the surface down to the top of the BHA
-    const pipeEnd = bitS - bhaLen;
+    // Overlap the drill pipe ~0.6 m into the top of the BHA / drill collars so they always join seamlessly.
+    const pipeEnd = bitS - bhaLen + 0.6;
     drillPipe.t.mesh.visible = showDrillString && pipeEnd > 1.5;
-    if (drillPipe.t.mesh.visible) showSpan(drillPipe, sTop, pipeEnd); else drillPipe.t.mesh.geometry.setDrawRange(0, 0);
+    if (drillPipe.t.mesh.visible) showSpanReach(drillPipe, sTop, pipeEnd); else drillPipe.t.mesh.geometry.setDrawRange(0, 0);
 
     // Mud circulation beads: down inside the drill pipe, back up in the annulus. None beyond the bit (no jet spray).
     const showFlow = flowEnabled && showDrillString && (action === "Drilling");
@@ -711,6 +786,7 @@ export function createDownholeSequence(): DownholeSequenceController {
       progress = (idx + frac) / SEQUENCE_STAGES.length;
       applyPose(0, true, true);
     },
+    drilledExtents() { return [cutSurfS, cutInterS, cutMainS]; },
     update(dt: number, spinEnabled: boolean, flowEnabled: boolean) {
       if (!active) {
         if (spinEnabled) for (const ex of extraSpinObjs) ex.obj.rotation.x += dt * 1.6;

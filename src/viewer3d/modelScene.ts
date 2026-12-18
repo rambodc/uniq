@@ -23,6 +23,7 @@ import { resolveEquipmentInfo, type EquipmentInfo } from "./rigEducation";
 import { buildChemicalYard } from "./chemicalYard";
 import type { TeachingCardData } from "./TeachingCard";
 import { createDownholeSequence, type SequenceCameraPreset, type SequenceStatus } from "./downholeSequence";
+import { createFormationWall, type FormationWall } from "./formationWall";
 
 interface MetaPath { name: string; flow_order: number; branch: string | null; line_kind: "supply" | "return" | string; points_yup: Vec3[] }
 interface MetaLabel { name: string; text: string; pos_yup: Vec3 }
@@ -277,9 +278,13 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const seq = createDownholeSequence();
   modelRoot.add(seq.root);
   let seqFollowCam = false;
+  // Vertical formation cross-section wall behind the wellbore; only shown in Downhole / cutaway views.
+  let formationWall: FormationWall | null = null;
+  const oldFormations: Object3D[] = [];
   /** Close follow-the-bit framing: sits off to the +Z side, a little behind the bit, so the slim BHA and bit read clearly. */
   function seqFollowPose(focus: Vector3, tangent: Vector3) {
-    return focus.clone().addScaledVector(tangent, -3.2).add(new Vector3(-1.6, 1.4, 8.5));
+    // Framed for the Explore-sized (x20) hole/BHA: far enough back to show the bit, BHA and the drill-pipe joint.
+    return focus.clone().addScaledVector(tangent, -16).add(new Vector3(0, 5, 48));
   }
   let paused = false;
   const fpsWin = { frames: 0, start: performance.now(), fps: 60 };
@@ -446,8 +451,15 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (style === "mats") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("gravel", 1)); set(mats, groundMaterial("mats", 1)); }
     contactDirty = true; traceDirty = true;
   }
+  /** Underground: the new vertical strata wall replaces the far Earth_Section bands and the flat horizontal rock slabs. */
+  function syncFormations() {
+    if (!formationWall) return;
+    formationWall.setVisible(cutaway);
+    for (const o of oldFormations) o.visible = !cutaway;
+  }
   function setCutaway(on: boolean) {
     cutaway = on;
+    syncFormations();
     controls.maxDistance = on || under ? 900 : SURFACE_MAX_DIST;
     applyGround(settings?.ground ?? "gravel");
     updateMarkers();
@@ -583,7 +595,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     travelLight.intensity = 290; travelFill.intensity = 150; syncUnderLight(); markMoved(); updateMarkers();
   }
   function endFollow() {
-    follow.active = false; follow.playing = false; controls.enabled = true; for (const o of followHide) o.visible = true;
+    follow.active = false; follow.playing = false; controls.enabled = true; for (const o of followHide) o.visible = true; if (cutaway && formationWall) for (const o of oldFormations) o.visible = false;
     travelLight.intensity = 0; travelFill.intensity = 0; under = false; applyFog(); updateMarkers(); applyFov(); syncUnderLight();
   }
   function stopFollow() { endFollow(); const dh = model.views.find((v) => v.cutaway); if (dh) setView(dh.camera); }
@@ -664,6 +676,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     root.traverse((o) => {
       if (g?.hide.includes(o.name)) groundHide.push(o);
       if (model.downhole?.hideWhileFollowing?.includes(o.name)) followHide.push(o);
+      if (/^(Earth_Section|Rock_Layer)/.test(o.name)) oldFormations.push(o);
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
       const isGround = Boolean(g && [...g.outer, ...g.pad, ...g.mats].includes(o.name));
@@ -697,6 +710,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       }
     });
     for (const o of followHide) slabBoxes.push(new Box3().setFromObject(o).expandByScalar(1));
+    if (model.id === "rig" && oldFormations.length) { formationWall = createFormationWall(renderer.capabilities.getMaxAnisotropy()); modelRoot.add(formationWall.root); syncFormations(); }
     seq.bindRig(root);
     // Bit spin: the bit turns about its axis and each cone rolls about its own axis (axes from the meta, converted to each node's local frame).
     const q = new Quaternion();
@@ -775,6 +789,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const inSlab = (p: Vector3) => slabBoxes.some((b) => b.containsPoint(p));
     const hideSlabs = seq.active || (under && (inSlab(camera.position) || (inSlab(controls.target) && camera.position.distanceTo(controls.target) < 240)));
     for (const o of followHide) o.visible = !hideSlabs;
+    if (cutaway && formationWall) for (const o of oldFormations) o.visible = false;
     if (under) {
       const d = camera.position.distanceTo(controls.target);
       travelLight.intensity = Math.min(900, 160 + d * 6); travelLight.position.copy(controls.target).addScaledVector(lightOff, Math.max(1, d / 14));
@@ -827,6 +842,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       mixer?.update(dt); for (const m of flowMats) m.uniforms.uTime.value = t;
       if (settings?.spin) for (const b of bitSpin) b.node.rotateOnAxis(b.axis, b.rate * dt);
       seq.update(dt, Boolean(settings?.spin), Boolean(settings?.flow));
+      if (formationWall) { const [cs, ci, cm] = seq.drilledExtents(); formationWall.setDrilled(cs, ci, cm, seq.active); }
       if (seq.active && markerRoot.visible) markerRoot.visible = false;
       if (seq.active && seqFollowCam && !director.busy && !walk.active) {
         const desiredTarget = new Vector3(...seq.status.focus);
@@ -997,7 +1013,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         flyTo(seqFollowPose(f, new Vector3(...seq.status.tangent)), f, true, false);
       } else if (preset === "half-pipe") {
         const f = new Vector3(...seq.status.focus);
-        flyTo(f.clone().add(new Vector3(-2.5, 3.5, 13)), f, true, false);
+        flyTo(f.clone().add(new Vector3(0, 6, 66)), f, true, false);
       } else if (preset === "rig-floor") {
         setCutaway(true);
         flyTo(new Vector3(-13, 1.5, 19), new Vector3(0, 3, 0), true, false);
