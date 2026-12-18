@@ -202,7 +202,10 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
       {error && <p className="v3d-msg">The {model.name} model did not load. Reload the page to try again. ({error})</p>}
       {showMapStage && <MapStage wells={wells} flyingWell={flyingWell} zoomOutFrom={zoomOutFrom} selectedId={selectedWell?.id ?? null} fadingOut={fadingOut} onPickWell={pickWell} onFlyArrived={onFlyArrived} onZoomOutDone={() => setZoomOutFrom(null)} />}
       {ready && !showMapStage && teachingCard && !status.walk && !f.active && (
-        <TeachingCard card={teachingCard} onClose={() => scene?.clearTeachingCard()} />
+        <TeachingCard
+          card={{ ...teachingCard, bottomOffset: (trace.state !== "off" ? 44 : 0) + (selectedWell && mapMode === "landed" ? 58 : 0) + (seq.active ? 96 : 0) }}
+          onClose={() => scene?.clearTeachingCard()}
+        />
       )}
       {ready && !showMapStage && trace.state !== "off" && <div className="v3d-badge" role="status">
         <Sparkles size={13} aria-hidden="true" />

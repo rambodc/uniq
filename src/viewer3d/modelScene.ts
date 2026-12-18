@@ -20,13 +20,14 @@ import { createCameraDirector } from "./cameraDirector";
 import { createWalkController, type WalkSpawnId } from "./walkController";
 import { createSatellitePad, type SatellitePadMesh } from "./satelliteGround";
 import { resolveEquipmentInfo, type EquipmentInfo } from "./rigEducation";
+import { buildChemicalYard } from "./chemicalYard";
 import type { TeachingCardData } from "./TeachingCard";
 import { createDownholeSequence, type SequenceCameraPreset, type SequenceStatus } from "./downholeSequence";
 
 interface MetaPath { name: string; flow_order: number; branch: string | null; line_kind: "supply" | "return" | string; points_yup: Vec3[] }
 interface MetaLabel { name: string; text: string; pos_yup: Vec3 }
 interface MetaCamera { name: string; pos_yup: Vec3; lens: number }
-export interface FocusItem { name: string; label: string; pos_yup: Vec3; objects: string[]; radius: number }
+export interface FocusItem { name: string; label: string; pos_yup: Vec3; objects: string[]; radius: number; /** Optional camera offset direction from the target (e.g. to view an area from its open front). */ view_dir_yup?: Vec3 }
 interface MetaCone { node: string; origin_yup: Vec3; axis_yup: Vec3 }
 interface MetaBit { node: string; pos_yup: Vec3; axis_yup: Vec3; parts: string[]; gauge_r: number; cones?: MetaCone[] }
 /** Downhole sizes from the model's meta (metres in model space, real diameters x scale). */
@@ -345,7 +346,8 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const target = new Vector3(...item.pos_yup), below = target.y < -2;
     const dist = Math.min(110, Math.max(8, item.radius * (item.radius > 15 ? 1.85 : 2.35)));
     // Underground parts: look across the hole from the open side, a little above, so the bit and BHA read clearly.
-    const pos = below ? target.clone().add(new Vector3(-0.45, 0.42, 1).normalize().multiplyScalar(item.radius * 2.5)) : poseAround(target, dist, true);
+    const pos = below ? target.clone().add(new Vector3(-0.45, 0.42, 1).normalize().multiplyScalar(item.radius * 2.5))
+      : item.view_dir_yup ? target.clone().add(new Vector3(...item.view_dir_yup).normalize().multiplyScalar(dist)) : poseAround(target, dist, true);
     flyTo(pos, target, true, true);
     setActiveCard({ info: resolveEquipmentInfo(item.label, item.name), worldPos: target.clone() });
   }
@@ -723,6 +725,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       draco.dispose();
       if (disposed) return;
       modelRoot.add(gltf.scene); gltf.scene.updateMatrixWorld(true); prepareModel(gltf.scene);
+      if (model.id === "rig") buildChemicalYard(gltf.scene);
       if (gltf.animations.length) { mixer = new AnimationMixer(gltf.scene); for (const clip of gltf.animations) mixer.clipAction(clip).play(); }
       if (meta.paths) buildFlow(meta.paths);
       if (meta.labels) buildLabels(meta.labels);
