@@ -27,7 +27,7 @@ export interface ViewerSettings {
   ground: GroundStyle;
   labels: boolean;
   flow: boolean;
-  /** Downhole: spin the bit and its three cones. */
+  /** Downhole: spin the bit, its three cones, and the spiral MWD/stabilizer. */
   spin: boolean;
   markers: boolean;
 }
@@ -35,9 +35,9 @@ export interface ViewerSettings {
 type PresetKeys = "hdri" | "shadows" | "contact" | "ao" | "bloom" | "dof" | "vignette" | "smaa";
 export const PRESETS: Record<Quality, Pick<ViewerSettings, PresetKeys>> = {
   low: { hdri: false, shadows: false, contact: false, ao: false, bloom: false, dof: false, vignette: false, smaa: false },
-  medium: { hdri: true, shadows: true, contact: true, ao: false, bloom: true, dof: false, vignette: true, smaa: true },
-  high: { hdri: true, shadows: true, contact: true, ao: true, bloom: true, dof: false, vignette: true, smaa: true },
-  ultra: { hdri: true, shadows: true, contact: true, ao: true, bloom: true, dof: false, vignette: true, smaa: true },
+  medium: { hdri: true, shadows: true, contact: false, ao: true, bloom: true, dof: false, vignette: true, smaa: true },
+  high: { hdri: true, shadows: true, contact: false, ao: true, bloom: true, dof: false, vignette: true, smaa: true },
+  ultra: { hdri: true, shadows: true, contact: false, ao: true, bloom: true, dof: false, vignette: true, smaa: true },
 };
 
 /** Renderer limits per preset. Phones keep the 1.5 pixel-ratio cap whatever the preset. */
@@ -48,7 +48,7 @@ export const QUALITY_PARAMS: Record<Quality, { pixelRatio: number; shadowMap: nu
   ultra: { pixelRatio: 2, shadowMap: 4096, aoHalfRes: false, contactRes: 1024 },
 };
 
-export const STORAGE_KEY = "uniqenergy-3d-settings-v2";
+export const STORAGE_KEY = "uniqenergy-3d-settings-v3";
 
 export const isPhone = () => typeof navigator !== "undefined" && (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) || matchMedia("(pointer: coarse)").matches);
 
@@ -74,7 +74,27 @@ export function presetSettings(quality: Quality, base: ViewerSettings): ViewerSe
 
 export function defaultSettings(): ViewerSettings {
   const quality = detectQuality();
-  return { autoQuality: true, quality, time: "dusk", ...PRESETS[quality], fog: true, pathTrace: false, ground: "gravel", labels: false, flow: true, spin: true, markers: true };
+  return {
+    autoQuality: true,
+    quality,
+    time: "golden",
+    ...PRESETS[quality],
+    hdri: quality !== "low",
+    shadows: quality !== "low",
+    contact: false,
+    ao: quality !== "low",
+    bloom: quality !== "low",
+    fog: true,
+    dof: false,
+    vignette: quality !== "low",
+    smaa: quality !== "low",
+    pathTrace: false,
+    ground: "gravel",
+    labels: false,
+    flow: true,
+    spin: true,
+    markers: true,
+  };
 }
 
 export function loadSettings(): ViewerSettings {
@@ -83,7 +103,7 @@ export function loadSettings(): ViewerSettings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return base;
     const saved = JSON.parse(raw) as Partial<ViewerSettings>;
-    const merged = { ...base, ...saved };
+    const merged = { ...base, ...saved, labels: false };
     // Auto keeps re-picking for the device, but never above what the saved choice dropped to.
     if (merged.autoQuality && saved.quality && QUALITIES.indexOf(saved.quality) > QUALITIES.indexOf(base.quality)) Object.assign(merged, presetSettings(base.quality, merged));
     return merged;

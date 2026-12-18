@@ -21,6 +21,7 @@ import { createWalkController, type WalkSpawnId } from "./walkController";
 import { createSatellitePad, type SatellitePadMesh } from "./satelliteGround";
 import { resolveEquipmentInfo, type EquipmentInfo } from "./rigEducation";
 import type { TeachingCardData } from "./TeachingCard";
+import { createDownholeSequence, type SequenceCameraPreset, type SequenceStatus } from "./downholeSequence";
 
 interface MetaPath { name: string; flow_order: number; branch: string | null; line_kind: "supply" | "return" | string; points_yup: Vec3[] }
 interface MetaLabel { name: string; text: string; pos_yup: Vec3 }
@@ -55,6 +56,8 @@ export interface EngineStatus {
   walk: boolean;
   /** Worker elevation in metres while walking (0 on lease, ~9 on rig floor). */
   walkY: number;
+  /** 6-stage drilling & casing sequence status. */
+  seq: SequenceStatus;
 }
 
 export interface ModelScene {
@@ -82,6 +85,14 @@ export interface ModelScene {
   landOnSatellitePad(): void;
   clearSatellitePad(): void;
   clearTeachingCard(): void;
+  setSeqActive(on: boolean): void;
+  setSeqPlaying(on: boolean): void;
+  setSeqSpeed(speed: number): void;
+  setSeqHalfPipe(on: boolean): void;
+  setSeqProgress(p: number): void;
+  jumpToSeqStage(stageIndex: number): void;
+  setSeqCamera(preset: SequenceCameraPreset): void;
+  setPaused(paused: boolean): void;
   resize(width: number, height: number): void;
   start(): void;
   stop(): void;
@@ -264,6 +275,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     onExit: () => { controls.enabled = true; applyFov(); emitStatus(); },
   });
   scene.add(walk.root);
+  const seq = createDownholeSequence();
+  modelRoot.add(seq.root);
+  let seqFollowCam = false;
+  let paused = false;
   const fpsWin = { frames: 0, start: performance.now(), slow: 0, warmUntil: Infinity, fps: 60 };
 
   const camMeta = (name: string) => meta.cameras?.find((c) => c.name === name);
@@ -369,7 +384,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   renderer.domElement.addEventListener("pointerdown", onDown);
   renderer.domElement.addEventListener("pointerup", onUp);
   const markMoved = () => { lastMove = performance.now(); if (traceState === "tracing" || traceState === "done") traceState = "waiting"; };
-  controls.addEventListener("start", markMoved);
+  controls.addEventListener("start", () => { seqFollowCam = false; markMoved(); });
   controls.addEventListener("change", markMoved);
 
   // ---------- labels ----------
@@ -678,6 +693,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       }
     });
     for (const o of followHide) slabBoxes.push(new Box3().setFromObject(o).expandByScalar(1));
+    seq.bindRig(root);
     // Bit spin: the bit turns about its axis and each cone rolls about its own axis (axes from the meta, converted to each node's local frame).
     const q = new Quaternion();
     const addSpin = (name: string, axis: Vec3, rate: number) => {
@@ -733,7 +749,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (changed("hdri")) applyEnv(s.hdri);
     if (changed("shadows") || changed("quality")) applyShadows(s.shadows, s.quality);
     if (changed("ground") || changed("contact")) applyGround(s.ground);
-    if (changed("flow")) flowRoot.visible = s.flow;
+    if (changed("flow")) flowRoot.visible = s.flow && !seq.active;
     if (changed("markers")) updateMarkers();
     if (changed("quality") && contact && model.ground) { scene.remove(contact.plane); contact.dispose(); contact = new ContactShadows(model.ground.contact, QUALITY_PARAMS[s.quality].contactRes); scene.add(contact.plane); applyGround(s.ground); }
     syncEffects(); syncTracer();
@@ -751,7 +767,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const isUnder = camera.position.y < -0.5 || controls.target.y < -6;
     if (isUnder !== under) { under = isUnder; applyFog(); syncUnderLight(); traceDirty = true; }
     fadeHole(under ? Math.min(1, Math.max(0.1, (camera.position.distanceTo(controls.target) - 8) / 90)) : 1);
-    const wantCut = under || Boolean(currentView?.cutaway);
+    const wantCut = under || Boolean(currentView?.cutaway) || seq.active;
     if (wantCut !== cutaway) setCutaway(wantCut);
     const inSlab = (p: Vector3) => slabBoxes.some((b) => b.containsPoint(p));
     const hideSlabs = under && (inSlab(camera.position) || (inSlab(controls.target) && camera.position.distanceTo(controls.target) < 240));
@@ -807,6 +823,16 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (!tracing) {
       mixer?.update(dt); for (const m of flowMats) m.uniforms.uTime.value = t;
       if (settings?.spin) for (const b of bitSpin) b.node.rotateOnAxis(b.axis, b.rate * dt);
+      seq.update(dt, Boolean(settings?.spin), Boolean(settings?.flow));
+      if (seq.active && seqFollowCam && !director.busy && !walk.active) {
+        const fy = seq.status.focusY;
+        const desiredTarget = new Vector3(0, fy + 2, 0);
+        const desiredPos = new Vector3(-3.5, fy + 9, 26);
+        const k = 1 - Math.exp(-dt * 4.0);
+        camera.position.lerp(desiredPos, k);
+        controls.target.lerp(desiredTarget, k);
+        controls.update();
+      }
     }
     updateNear();
     updateLabelVisibility();
@@ -825,7 +851,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function emitStatus() {
     const pct = tracer && traceState !== "off" ? Math.min(100, Math.round((tracer.samples / targetSamples) * 100)) : 0;
     const tvd = hole ? Math.max(0, hole.surfaceY - atDepth(hole, follow.md).point.y) : 0;
-    opts.onStatus?.({ fps: Math.round(fpsWin.fps), trace: { state: settings?.pathTrace ? traceState : "off", pct }, follow: { active: follow.active, playing: follow.playing, md: follow.md, tvd, length: hole?.length ?? 0 }, orbit: director.orbiting, under, depth: Math.max(0, -controls.target.y), walk: walk.active, walkY: walk.active ? Math.round(walk.root.position.y * 100) / 100 : 0 });
+    opts.onStatus?.({ fps: Math.round(fpsWin.fps), trace: { state: settings?.pathTrace ? traceState : "off", pct }, follow: { active: follow.active, playing: follow.playing, md: follow.md, tvd, length: hole?.length ?? 0 }, orbit: director.orbiting, under, depth: Math.max(0, -controls.target.y), walk: walk.active, walkY: walk.active ? Math.round(walk.root.position.y * 100) / 100 : 0, seq: { ...seq.status } });
   }
 
   function resize(w: number, h: number) {
@@ -900,12 +926,99 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       applyGround(settings?.ground ?? "gravel");
     },
     clearTeachingCard() { setActiveCard(null); },
+    setSeqActive(on) {
+      if (!loaded) return;
+      if (on) {
+        if (walk.active) walk.exit();
+        if (follow.active) endFollow();
+        setActiveCard(null);
+      } else {
+        seqFollowCam = false;
+      }
+      seq.setActive(on);
+      flowRoot.visible = Boolean(settings?.flow) && !on;
+      setCutaway(on || Boolean(currentView?.cutaway));
+      emitStatus();
+    },
+    setSeqPlaying(on) {
+      if (!loaded) return;
+      if (on && !seq.active) {
+        if (walk.active) walk.exit();
+        if (follow.active) endFollow();
+        setActiveCard(null);
+        seq.setActive(true);
+        flowRoot.visible = false;
+        setCutaway(true);
+      }
+      seq.setPlaying(on);
+      emitStatus();
+    },
+    setSeqSpeed(s) { seq.setSpeed(s); emitStatus(); },
+    setSeqHalfPipe(on) { seq.setHalfPipe(on); emitStatus(); },
+    setSeqProgress(p) {
+      if (!loaded) return;
+      if (!seq.active) {
+        if (walk.active) walk.exit();
+        if (follow.active) endFollow();
+        setActiveCard(null);
+        seq.setActive(true);
+        flowRoot.visible = false;
+        setCutaway(true);
+      }
+      seq.setProgress(p);
+      emitStatus();
+    },
+    jumpToSeqStage(stageIndex) {
+      if (!loaded) return;
+      if (walk.active) walk.exit();
+      if (follow.active) endFollow();
+      setActiveCard(null);
+      if (!seq.active) {
+        seq.setActive(true);
+        flowRoot.visible = false;
+        setCutaway(true);
+      }
+      seq.jumpToStage(stageIndex);
+      emitStatus();
+    },
+    setSeqCamera(preset) {
+      if (!loaded) return;
+      if (walk.active) walk.exit();
+      if (follow.active) endFollow();
+      setActiveCard(null);
+      if (!seq.active) {
+        seq.setActive(true);
+        flowRoot.visible = false;
+        setCutaway(true);
+      }
+      seqFollowCam = preset === "follow-bit";
+      if (preset === "follow-bit") {
+        const fy = seq.status.focusY;
+        flyTo(new Vector3(-3.5, fy + 9, 26), new Vector3(0, fy + 2, 0), true, false);
+      } else if (preset === "half-pipe") {
+        flyTo(new Vector3(-8, -58, 72), new Vector3(0, -78, 0), true, false);
+      } else if (preset === "rig-floor") {
+        setCutaway(false);
+        flyTo(new Vector3(-22, 30, 34), new Vector3(0, 22, 0), true, false);
+      } else {
+        flyTo(new Vector3(-18, -95, 195), new Vector3(0, -108, 0), true, false);
+      }
+      emitStatus();
+    },
+    setPaused(on) {
+      paused = on;
+      if (on) {
+        if (running) { running = false; renderer.setAnimationLoop(null); }
+      } else if (!running && !disposed && !document.hidden) {
+        running = true; clock.getDelta(); renderer.setAnimationLoop(frame);
+      }
+    },
     setFollowPlaying(on) { if (!follow.active) { if (on) startFollow(); return; } if (on && hole && follow.md >= hole.length - 1) follow.md = 0; follow.playing = on; emitStatus(); },
     setFollowDepth(md) { if (!hole) return; if (!follow.active) startFollow(); follow.playing = false; follow.md = Math.max(0, Math.min(hole.length, md)); markMoved(); emitStatus(); },
-    start() { if (running || disposed) return; running = true; clock.getDelta(); fpsWin.start = performance.now(); fpsWin.frames = 0; fpsWin.warmUntil = performance.now() + 3000; renderer.setAnimationLoop(frame); },
+    start() { if (running || disposed || paused) return; running = true; clock.getDelta(); fpsWin.start = performance.now(); fpsWin.frames = 0; fpsWin.warmUntil = performance.now() + 3000; renderer.setAnimationLoop(frame); },
     stop() { running = false; renderer.setAnimationLoop(null); },
     dispose() {
-      disposed = true; running = false; renderer.setAnimationLoop(null); detachKeys(); walk.dispose(); satPad?.dispose(); director.dispose(); controls.dispose();
+      disposed = true; running = false; renderer.setAnimationLoop(null); detachKeys(); walk.dispose(); seq.dispose(); satPad?.dispose(); director.dispose(); controls.dispose();
       renderer.domElement.removeEventListener("pointerdown", onDown); renderer.domElement.removeEventListener("pointerup", onUp); renderer.domElement.removeEventListener("wheel", onWheel);
       effects?.dispose(); tracer?.dispose(); contact?.dispose();
       scene.traverse((o) => {

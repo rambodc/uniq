@@ -1,4 +1,4 @@
-import { Box, CircleDot, Cog, Container, Crosshair, Filter, House, Layers, Orbit, RotateCcw, Tag, Waves } from "lucide-react";
+import { Box, CircleDot, Cog, Container, Crosshair, Filter, House, Layers, Orbit, RotateCcw, Waves } from "lucide-react";
 import type { ReactNode } from "react";
 import { Chip, Group } from "./ui";
 import type { TabContext } from "./types";
@@ -30,7 +30,6 @@ export default function ExploreTab({ model, scene, ready, status, info, settings
       <Chip onClick={() => { setWholeOrbit(false); pickView(model.views[0]?.camera ?? ""); }} disabled={!ready}><RotateCcw size={14} aria-hidden="true" />Reset</Chip>
     </Group>
     <Group title="Show">
-      <Chip on={settings.labels} onClick={() => flip("labels")}><Tag size={14} aria-hidden="true" />Labels</Chip>
       <Chip on={settings.flow} onClick={() => flip("flow")}><Waves size={14} aria-hidden="true" />Mud flow</Chip>
     </Group>
     <p className="v3d-hint"><Crosshair size={14} aria-hidden="true" /><span>Click or tap any part to fly in and circle it; drag or scroll to take over. <kbd>↑</kbd> <kbd>↓</kbd> raise or lower the camera, down through the ground to the well.</span></p>
