@@ -149,6 +149,17 @@ const CATALOG: { match: RegExp; info: EquipmentInfo }[] = [
     },
   },
   {
+    // Checked before the power/bulk storage entry so the chemical shelter gets its own card.
+    match: /Chemical|Chem_Shelter|Sack_Stacks|IBC_Tote|FOCUS_DrillingFluidChemicals/i,
+    info: {
+      id: "drilling-fluid-chemicals",
+      title: "Drilling fluid chemicals",
+      category: "Drilling Fluids",
+      summary: "Covered storage beside the mud tanks for drilling fluid chemicals: IBC totes, drums, pails and bagged products on pallets, kept dry and ready to mix into the mud system.",
+      role: "Chemical yard → Mixing hopper → Mud tanks",
+    },
+  },
+  {
     match: /Generator|Fuel_Tank|Water_Tank|Silo|Barite|Chemical/i,
     info: {
       id: "power-storage",
