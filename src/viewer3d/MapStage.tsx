@@ -1,6 +1,5 @@
 // Full-stage MapLibre GL satellite view (Esri World Imagery) for the 3D Map tab.
-// Supports smooth full-depth fly-in (waits for both MapLibre moveend AND 3D satellite texture ready)
-// and Google Earth style smooth zoom-out when pulling back out of a 3D well pad.
+// Zero-freeze zoom-in: Three.js is paused while MapStage is visible, and satellite pad stitching runs only AFTER MapLibre finishes flying in.
 // Always loads MapLibre via loadMaplibre() + dynamic CSS import (required by core/maplibre.test.ts).
 import { useEffect, useRef, useState } from "react";
 import type { Map as MlMap, Marker as MlMarker } from "maplibre-gl";
@@ -16,7 +15,6 @@ export function MapStage({
   flyingWell,
   zoomOutFrom,
   selectedId,
-  satReady,
   fadingOut,
   onPickWell,
   onFlyArrived,
@@ -26,7 +24,6 @@ export function MapStage({
   flyingWell: MapWell | null;
   zoomOutFrom: MapWell | null;
   selectedId: string | null;
-  satReady: boolean;
   fadingOut: boolean;
   onPickWell: (w: MapWell) => void;
   onFlyArrived: (w: MapWell) => void;
@@ -38,7 +35,6 @@ export function MapStage({
   const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
-  const [flyFinishedId, setFlyFinishedId] = useState<string | null>(null);
 
   const onPickRef = useRef(onPickWell);
   const onFlyArrivedRef = useRef(onFlyArrived);
@@ -79,7 +75,11 @@ export function MapStage({
           attributionControl: false,
         });
         map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
-        map.on("load", () => { if (!disposed) setMapReady(true); });
+        map.on("load", () => {
+          if (disposed) return;
+          map.resize();
+          setMapReady(true);
+        });
         map.on("error", () => { /* keep map usable if a single tile fails */ });
         mapRef.current = map;
       })
@@ -95,7 +95,7 @@ export function MapStage({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Google Earth pull-out animation: when entering map via zoom-out from a 3D pad, smoothly ease out to regional altitude
+  // Google Earth pull-out animation when returning from a 3D pad
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !zoomOutFrom) return;
@@ -105,11 +105,11 @@ export function MapStage({
         zoom: 8.6,
         pitch: 18,
         bearing: 0,
-        duration: 1500,
+        duration: 1450,
         essential: true,
       });
       map.once("moveend", () => onZoomOutDoneRef.current());
-    }, 60);
+    }, 50);
     return () => clearTimeout(t);
   }, [zoomOutFrom, mapReady]);
 
@@ -132,32 +132,36 @@ export function MapStage({
     }
   }, [wells, selectedId, mapReady]);
 
-  // Smooth cinematic fly-in onto the selected well's GPS pad: wait for MapLibre to actually reach z >= 17.5!
+  // Silky-smooth fly-in onto the selected well's GPS pad with zero overlapping flyTo races
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !flyingWell) return;
     let cancelled = false;
-    const markDone = () => { if (!cancelled) setFlyFinishedId(flyingWell.id); };
-    const safety = setTimeout(markDone, 6500);
-    map.once("moveend", () => { clearTimeout(safety); markDone(); });
+    let fired = false;
+    const finish = () => {
+      if (cancelled || fired) return;
+      fired = true;
+      clearTimeout(safety);
+      onFlyArrivedRef.current(flyingWell);
+    };
+    map.stop();
+    const safety = setTimeout(finish, 3400);
+    map.once("moveend", finish);
     map.flyTo({
       center: [flyingWell.lon, flyingWell.lat],
-      zoom: 17.8,
+      zoom: 17.6,
       pitch: 60,
       bearing: 0,
-      duration: 2400,
-      curve: 1.4,
+      duration: 2300,
+      curve: 1.35,
       essential: true,
     });
-    return () => { cancelled = true; clearTimeout(safety); };
+    return () => {
+      cancelled = true;
+      clearTimeout(safety);
+      map.off("moveend", finish);
+    };
   }, [flyingWell, mapReady]);
-
-  // Only hand off to the 3D rig once BOTH MapLibre's zoom-in has completed AND the 3D satellite ground texture is ready!
-  useEffect(() => {
-    if (flyingWell && flyFinishedId === flyingWell.id && satReady) {
-      onFlyArrivedRef.current(flyingWell);
-    }
-  }, [flyingWell, flyFinishedId, satReady]);
 
   return <div className={fadingOut ? "v3d-mapstage is-fading" : "v3d-mapstage"} aria-label="Satellite map of Uniq Wells">
     <div ref={hostRef} className="v3d-mapcanvas" />

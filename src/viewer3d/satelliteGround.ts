@@ -83,6 +83,7 @@ export async function createSatellitePad(lat: number, lon: number, zoom = 17): P
   const metresPerTile = (EARTH_CIRCUMFERENCE * Math.cos((lat * Math.PI) / 180)) / (2 ** zoom);
   const spanMetres = Math.max(1200, metresPerTile * grid * 1.4);
 
+  await new Promise<void>((r) => requestAnimationFrame(() => r()));
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 8;

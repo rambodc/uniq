@@ -1,6 +1,6 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, ChevronUp, Compass, Map as MapIcon, MapPin, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Compass, Map as MapIcon, MapPin, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { ThemeToggle } from "../auth/Theme";
 import { miniAppById } from "../auth/miniApps";
 import { BrandLoader } from "../core/loaders";
@@ -21,7 +21,7 @@ const UniqGroupStage = lazy(() => import("./UniqGroupStage"));
 /** Entries in the model picker. Rig is first and the default; Uniq Group is its own scene, not a GLB model. */
 const UNIQ_GROUP = { id: "uniq-group", name: "Uniq Group", description: "The UniqEnergy globe with UniqEnergy, Uniquem, Kemko, Alchem and Mud Master in orbit." };
 const CHOICES = [...MODELS.map(({ id, name, description }) => ({ id, name, description })), UNIQ_GROUP];
-const PANEL_KEY = "uniqenergy-3d-panel";
+
 
 /** Full-screen 3D viewer: the scene fills the window; controls live in one panel (docked right on desktop, a compact sheet below the scene on phones). */
 export default function Viewer3DApp() {
@@ -36,11 +36,17 @@ export default function Viewer3DApp() {
 }
 
 function usePageClass() { useEffect(() => { document.documentElement.classList.add("v3d-on"); return () => document.documentElement.classList.remove("v3d-on"); }, []); }
-/** Phone sheet: open or folded down to its header and tabs (remembered). Desktop ignores it; the panel is always docked. */
+/** Mobile starts full-screen (menu closed by default); desktop keeps the side panel open. */
 function useSheet() {
-  const [open, setOpen] = useState(() => { try { return localStorage.getItem(PANEL_KEY) !== "closed"; } catch { return true; } });
-  const set = useCallback((v: boolean) => { setOpen(v); try { localStorage.setItem(PANEL_KEY, v ? "open" : "closed"); } catch { /* private mode */ } }, []);
-  return [open, set] as const;
+  const [isMobile, setIsMobile] = useState(() => (typeof window !== "undefined" && window.innerWidth <= 820));
+  const [open, setOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth > 820));
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 820px)");
+    const onChange = () => { setIsMobile(mq.matches); setOpen(!mq.matches); };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return { open, setOpen, isMobile };
 }
 
 function TopBar() {
@@ -62,7 +68,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const [selectedWell, setSelectedWell] = useState<MapWell | null>(null);
   const [flyingWell, setFlyingWell] = useState<MapWell | null>(null);
   const [zoomOutFrom, setZoomOutFrom] = useState<MapWell | null>(null);
-  const [satReady, setSatReady] = useState(false);
+  const [landingBusy, setLandingBusy] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
   const [mapMode, setMapMode] = useState<"map" | "flying" | "landed">("map");
 
@@ -81,7 +87,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const { stage, canvas, labelHost, scene, webgl, ready, progress, error, status, info, teachingCard } = useModelScene(model, settings, { onSlow, onZoomOutToMap });
   const [view, setView] = useState(model.views[0]?.camera ?? "");
   const [wholeOrbit, setWholeOrbit] = useState(false);
-  const [sheetOpen, setSheetOpen] = useSheet();
+  const { open: sheetOpen, setOpen: setSheetOpen, isMobile } = useSheet();
   // Esc closes the floating 3D teaching card when not walking
   useEffect(() => {
     if (!teachingCard || status.walk) return;
@@ -119,25 +125,30 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const pickWell = useCallback((w: MapWell) => {
     setZoomOutFrom(null);
     setFadingOut(false);
-    setSatReady(false);
+    setLandingBusy(false);
     setSelectedWell(w);
     setFlyingWell(w);
     setMapMode("flying");
     setWholeOrbit(false);
     if (status.walk) scene?.exitWalk();
-    void (scene ? scene.setSatellitePad(w.lat, w.lon) : Promise.resolve()).finally(() => setSatReady(true));
   }, [scene, status.walk]);
 
   const onFlyArrived = useCallback((w: MapWell) => {
+    if (landingBusy) return;
+    setLandingBusy(true);
     setSelectedWell(w);
-    setFadingOut(true);
-    scene?.landOnSatellitePad();
-    setTimeout(() => {
-      setFlyingWell(null);
-      setFadingOut(false);
-      setMapMode("landed");
-    }, 360);
-  }, [scene]);
+    void (scene ? scene.setSatellitePad(w.lat, w.lon) : Promise.resolve()).then(() => {
+      scene?.setPaused(false);
+      scene?.landOnSatellitePad();
+      setFadingOut(true);
+      setTimeout(() => {
+        setFlyingWell(null);
+        setFadingOut(false);
+        setLandingBusy(false);
+        setMapMode("landed");
+      }, 340);
+    });
+  }, [scene, landingBusy]);
 
   const showMap = useCallback(() => {
     setFlyingWell(null);
@@ -166,7 +177,24 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const Active = TAB_REGISTRY[tab]?.Component;
 
   const showMapStage = tab === "map" && mapMode !== "landed";
-  const trace = status.trace, f = status.follow;
+  useEffect(() => {
+    scene?.setPaused(showMapStage && !fadingOut);
+    return () => { scene?.setPaused(false); };
+  }, [scene, showMapStage, fadingOut]);
+  const trace = status.trace, f = status.follow, seq = status.seq;
+  const paneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = paneRef.current;
+    if (!node || !isMobile || !sheetOpen) return;
+    const onClick = (e: Event) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("button.v3d-chip, button.v3d-focusbtn, button.v3d-wellitem, button.v3d-stagebtn")) {
+        setSheetOpen(false);
+      }
+    };
+    node.addEventListener("click", onClick);
+    return () => node.removeEventListener("click", onClick);
+  }, [isMobile, sheetOpen, setSheetOpen]);
 
   return <div className="v3d" style={{ "--accent": miniAppById("viewer3d").accent } as CSSProperties}>
     <div className="v3d-stage" ref={stage} data-walk-y={status.walk ? status.walkY : undefined}>
@@ -175,7 +203,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
       <div className="v3d-label-host" ref={labelHost} />
       {webgl && !ready && !error && !showMapStage && <div className="v3d-loading"><BrandLoader label={"Loading " + model.name + "…"} sub={progress ? progress + "%" : undefined} /></div>}
       {error && <p className="v3d-msg">The {model.name} model did not load. Reload the page to try again. ({error})</p>}
-      {showMapStage && <MapStage wells={wells} flyingWell={flyingWell} zoomOutFrom={zoomOutFrom} selectedId={selectedWell?.id ?? null} satReady={satReady} fadingOut={fadingOut} onPickWell={pickWell} onFlyArrived={onFlyArrived} onZoomOutDone={() => setZoomOutFrom(null)} />}
+      {showMapStage && <MapStage wells={wells} flyingWell={flyingWell} zoomOutFrom={zoomOutFrom} selectedId={selectedWell?.id ?? null} fadingOut={fadingOut} onPickWell={pickWell} onFlyArrived={onFlyArrived} onZoomOutDone={() => setZoomOutFrom(null)} />}
       {ready && !showMapStage && teachingCard && !status.walk && !f.active && (
         <TeachingCard card={teachingCard} onClose={() => scene?.clearTeachingCard()} />
       )}
@@ -209,10 +237,37 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
           <button type="button" className="v3d-stripbtn is-x" aria-label="Return to standard lease" onClick={clearPad}><X size={14} aria-hidden="true" /></button>
         </div>
       )}
+      {ready && !showMapStage && seq.active && !status.walk && (
+        <div className="v3d-seqhud" role="status">
+          <div className="v3d-seqhud-top">
+            <span className="v3d-seqhud-act">{seq.action}</span>
+            <b>{seq.stageLabel}</b>
+          </div>
+          <div className="v3d-seqhud-meta">
+            <span>MD <b>{seq.depthM.toLocaleString()} m</b></span>
+            <span>{seq.toolSizeLabel}</span>
+            <span>{seq.rackedStands > 0 ? seq.rackedStands + " stands racked" : "Stand #" + seq.standNumber}</span>
+          </div>
+        </div>
+      )}
       {notice && <div className="v3d-badge is-note" role="status">{notice}</div>}
+      {isMobile && !sheetOpen && (
+        <button type="button" className="v3d-mmenu-btn" aria-label="Open viewer menu" onClick={() => setSheetOpen(true)}>
+          <SlidersHorizontal size={15} aria-hidden="true" />
+          <span>Menu</span>
+        </button>
+      )}
       <TopBar />
     </div>
-    <aside id="v3d-panel" className={sheetOpen ? "v3d-panel" : "v3d-panel is-folded"} aria-label="3D viewer controls">
+    <aside id="v3d-panel" className={sheetOpen ? (isMobile ? "v3d-panel is-mobile-open" : "v3d-panel") : "v3d-panel is-folded"} aria-label="3D viewer controls">
+      {isMobile && sheetOpen && (
+        <div className="v3d-mmenu-bar">
+          <b>Controls</b>
+          <button type="button" className="v3d-mmenu-close" aria-label="Close menu" onClick={() => setSheetOpen(false)}>
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       <PanelHeader choices={CHOICES} current={model.id} onPick={onPick} quality={settings.quality} auto={settings.autoQuality} onQuality={pickQuality} />
       <div className="v3d-tabs" role="tablist" aria-label={model.name + " options"}>
         {tabs.map((t) => { const Icon = TAB_REGISTRY[t]!.Icon; return <button key={t} type="button" role="tab" id={"v3d-tab-" + t} aria-selected={tab === t} aria-controls="v3d-pane" className={tab === t ? "v3d-tab is-on" : "v3d-tab"} onClick={() => pickTab(t)}>
@@ -222,7 +277,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
           {sheetOpen ? <ChevronDown size={17} aria-hidden="true" /> : <ChevronUp size={17} aria-hidden="true" />}
         </button>
       </div>
-      <div id="v3d-pane" className="v3d-pane" role="tabpanel" aria-labelledby={"v3d-tab-" + tab}>{Active && <Active {...ctx} />}</div>
+      <div ref={paneRef} id="v3d-pane" className="v3d-pane" role="tabpanel" aria-labelledby={"v3d-tab-" + tab}>{Active && <Active {...ctx} />}</div>
     </aside>
   </div>;
 }
