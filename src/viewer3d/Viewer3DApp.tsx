@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, ChevronUp, Compass, Map as MapIcon, MapPin, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowLeft, ChevronDown, LogOut, ChevronUp, Compass, MapPin, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { ThemeToggle } from "../auth/Theme";
 import { miniAppById } from "../auth/miniApps";
 import { BrandLoader } from "../core/loaders";
@@ -49,13 +49,53 @@ function useSheet() {
   return { open, setOpen, isMobile };
 }
 
-function TopBar() {
+/**
+ * Top-left Back on /3d only. Normally it asks "Are you sure you want to exit?" in an in-app popup before leaving.
+ * While a well opened from the Map is on screen (flying in or landed), it becomes "Back to map" and returns to the map instead.
+ * The UniqEnergy pill that used to sit beside Back was removed (the Back button already leads to the dashboard).
+ */
+function TopBar({ backToMap = false, onBackToMap }: { backToMap?: boolean; onBackToMap?: () => void } = {}) {
+  const navigate = useNavigate();
+  const [confirmExit, setConfirmExit] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const closeConfirm = useCallback(() => { setConfirmExit(false); requestAnimationFrame(() => backRef.current?.focus()); }, []);
+  useEffect(() => {
+    if (!confirmExit) return;
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeConfirm(); return; }
+      if (e.key !== "Tab") return;
+      // Keep Tab focus inside the popup while it is open.
+      const btns = Array.from(document.querySelectorAll<HTMLButtonElement>(".v3d-exit-card button"));
+      if (!btns.length) return;
+      const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+      e.preventDefault();
+      btns[(i + (e.shiftKey ? -1 : 1) + btns.length) % btns.length].focus();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [confirmExit, closeConfirm]);
   return <>
     <div className="v3d-topleft">
-      <Link className="v3d-back" to="/dashboard"><ArrowLeft size={17} aria-hidden="true" /><span>Back</span></Link>
-      <Link className="v3d-brand" to="/dashboard" aria-label="UniqEnergy dashboard"><img src="/brand/uniqenergy-mark-64.png" alt="" width={26} height={26} /><span>UniqEnergy</span></Link>
+      {backToMap
+        ? <button type="button" className="v3d-back" onClick={onBackToMap}><ArrowLeft size={17} aria-hidden="true" /><span>Back to map</span></button>
+        : <button ref={backRef} type="button" className="v3d-back" onClick={() => setConfirmExit(true)}><ArrowLeft size={17} aria-hidden="true" /><span>Back</span></button>}
     </div>
     <div className="v3d-topright"><span className="v3d-theme"><ThemeToggle /></span></div>
+    {confirmExit && (
+      <div className="v3d-exit-backdrop">
+        <button type="button" className="v3d-exit-outside" tabIndex={-1} aria-label="Close" onClick={closeConfirm} />
+        <div className="v3d-exit-card" role="alertdialog" aria-modal="true" aria-labelledby="v3d-exit-title" aria-describedby="v3d-exit-sub">
+          <span className="v3d-exit-icon" aria-hidden="true"><LogOut size={22} /></span>
+          <h2 id="v3d-exit-title">Are you sure you want to exit?</h2>
+          <p id="v3d-exit-sub">Leaving will reset your current 3D view.</p>
+          <div className="v3d-exit-actions">
+            <button ref={cancelRef} type="button" className="v3d-exit-btn" onClick={closeConfirm}>Cancel</button>
+            <button type="button" className="v3d-exit-btn is-exit" onClick={() => navigate("/dashboard")}>Exit</button>
+          </div>
+        </div>
+      </div>)}
   </>;
 }
 
@@ -173,6 +213,8 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   };
   const Active = TAB_REGISTRY[tab]?.Component;
 
+  // A well picked from the Map is on screen (flying in, or landed on its pad): top-left Back becomes "Back to map".
+  const mapBackActive = Boolean(selectedWell) && mapMode !== "map";
   const showMapStage = tab === "map" && mapMode !== "landed";
   useEffect(() => {
     scene?.setPaused(showMapStage && !fadingOut);
@@ -233,7 +275,6 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
             </span>
           </span>
           <span className="v3d-north" title="Oriented to true north"><Compass size={13} aria-hidden="true" />N</span>
-          <button type="button" className="v3d-stripbtn" onClick={showMap}><MapIcon size={13} aria-hidden="true" /><span>Back to Map</span></button>
           <button type="button" className="v3d-stripbtn is-x" aria-label="Return to standard lease" onClick={clearPad}><X size={14} aria-hidden="true" /></button>
         </div>
       )}
@@ -256,7 +297,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
           <span>Menu</span>
         </button>
       )}
-      <TopBar />
+      <TopBar backToMap={mapBackActive} onBackToMap={showMap} />
     </div>
     <aside id="v3d-panel" className={sheetOpen ? (isMobile ? "v3d-panel is-mobile-open" : "v3d-panel") : "v3d-panel is-folded"} aria-label="3D viewer controls">
       {isMobile && sheetOpen && (
