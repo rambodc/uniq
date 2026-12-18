@@ -1,16 +1,20 @@
-// 6-Stage Telescoping Drilling & Casing Animation + Half-Pipe Cross-Section Cutaway + Synced Top-Side Rig Motion.
-// Real relative diameters (x20 scale): 311mm -> 244.5mm (9-5/8") -> 222mm -> 177.8mm (7") -> 159mm -> 114.3mm (4-1/2").
+// 6-Stage Telescoping Drilling & Casing Animation along a directional well path
+// (vertical surface + intermediate, then main hole: kickoff -> build curve -> horizontal lateral),
+// using the ORIGINAL rig.glb BHA + tricone bit, light see-through glass hole/casing walls,
+// and calm synced top-side rig motion (drawworks locked on the rig floor).
+//
+// Visual diameters are drawn at x2.5 real size so the 311 mm surface hole is ~0.78 m wide,
+// proportional to the rotary table / cellar, instead of the old x20 (6.2 m wide) hole.
 import {
-  Box3,
-  BoxGeometry,
-  ConeGeometry,
+  BufferAttribute,
+  BufferGeometry,
   CylinderGeometry,
   DoubleSide,
   Group,
   Mesh,
   MeshStandardMaterial,
   Object3D,
-  TorusGeometry,
+  Quaternion,
   Vector3,
 } from "three";
 
@@ -23,19 +27,29 @@ export interface SequenceStageDef {
   kind: "drill" | "casing";
   fromDepthM: number;
   toDepthM: number;
-  fromY: number;
-  toY: number;
   toolSizeLabel: string;
   radius: number;
 }
 
+/** Drawn diameter scale relative to real life (was x20 in Drop 4). */
+export const VISUAL_SCALE = 2.5;
+const K = VISUAL_SCALE / 1000 / 2; // mm diameter -> scene radius
+
+export const R_SURF_HOLE = 311.2 * K;
+export const R_SURF_CASING = 244.5 * K;
+export const R_INTER_HOLE = 222.3 * K;
+export const R_INTER_CASING = 177.8 * K;
+export const R_MAIN_HOLE = 158.75 * K;
+export const R_LINER = 114.3 * K;
+export const R_DRILL_PIPE = 101.6 * K;
+
 export const SEQUENCE_STAGES: SequenceStageDef[] = [
-  { id: 0, short: "1. Surface Hole", label: "1. Drill Surface Hole", kind: "drill", fromDepthM: 0, toDepthM: 600, fromY: -1, toY: -60, toolSizeLabel: '311 mm (12-1/4") bit', radius: 3.11 },
-  { id: 1, short: "2. Surface Casing", label: "2. Run & Cement Surface Casing", kind: "casing", fromDepthM: 0, toDepthM: 600, fromY: -1, toY: -60, toolSizeLabel: '244.5 mm (9-5/8") casing', radius: 2.445 },
-  { id: 2, short: "3. Inter. Hole", label: "3. Drill Intermediate Hole", kind: "drill", fromDepthM: 600, toDepthM: 1400, fromY: -60, toY: -140, toolSizeLabel: '222 mm (8-3/4") bit', radius: 2.223 },
-  { id: 3, short: "4. Inter. Casing", label: "4. Run & Cement Inter. Casing", kind: "casing", fromDepthM: 0, toDepthM: 1400, fromY: -1, toY: -140, toolSizeLabel: '177.8 mm (7" 23#) casing', radius: 1.778 },
-  { id: 4, short: "5. Main Hole", label: "5. Drill Main Hole", kind: "drill", fromDepthM: 1400, toDepthM: 2800, fromY: -140, toY: -220, toolSizeLabel: '159 mm (6-1/4") bit', radius: 1.59 },
-  { id: 5, short: "6. Main Casing", label: "6. Run & Cement Main Casing", kind: "casing", fromDepthM: 0, toDepthM: 2800, fromY: -1, toY: -220, toolSizeLabel: '114.3 mm (4-1/2") liner', radius: 1.143 },
+  { id: 0, short: "1. Surface Hole", label: "1. Drill Surface Hole", kind: "drill", fromDepthM: 0, toDepthM: 600, toolSizeLabel: '311 mm (12-1/4") bit', radius: R_SURF_HOLE },
+  { id: 1, short: "2. Surface Casing", label: "2. Run & Cement Surface Casing", kind: "casing", fromDepthM: 0, toDepthM: 600, toolSizeLabel: '244.5 mm (9-5/8") casing', radius: R_SURF_CASING },
+  { id: 2, short: "3. Inter. Hole", label: "3. Drill Intermediate Hole", kind: "drill", fromDepthM: 600, toDepthM: 1400, toolSizeLabel: '222 mm (8-3/4") bit', radius: R_INTER_HOLE },
+  { id: 3, short: "4. Inter. Casing", label: "4. Run & Cement Inter. Casing", kind: "casing", fromDepthM: 0, toDepthM: 1400, toolSizeLabel: '177.8 mm (7" 23#) casing', radius: R_INTER_CASING },
+  { id: 4, short: "5. Main Hole", label: "5. Drill Main Hole (KOP + Horizontal)", kind: "drill", fromDepthM: 1400, toDepthM: 2800, toolSizeLabel: '159 mm (6-1/4") bit', radius: R_MAIN_HOLE },
+  { id: 5, short: "6. Production Liner", label: "6. Run & Cement Production Liner", kind: "casing", fromDepthM: 0, toDepthM: 2800, toolSizeLabel: '114.3 mm (4-1/2") liner', radius: R_LINER },
 ];
 
 export type SequenceCameraPreset = "follow-bit" | "half-pipe" | "rig-floor" | "full-wellbore";
@@ -49,36 +63,113 @@ export interface SequenceStatus {
   stageIndex: number; // 0..5
   stageLabel: string;
   action: SequenceAction;
-  depthM: number; // live real-world MD/TVD in metres (0..2800)
+  depthM: number; // live real-world MD in metres (0..2800)
   toolSizeLabel: string;
   standNumber: number;
   rackedStands: number;
   focusY: number; // live scene Y of bit/casing shoe for camera tracking
+  focus: [number, number, number]; // live scene position of bit/casing shoe
+  tangent: [number, number, number]; // drilling direction at the bit
 }
 
 const TOTAL_BASE_SECONDS = 48; // 8 s per stage at 1x speed
 const MAX_RACKED_STANDS = 24;
 
-// Half-pipe cylinder oriented so the OPEN cross-section faces +Z (towards the viewer!)
-function makeShell(radiusTop: number, radiusBottom: number, openHalf: boolean, radialSegs = 28) {
-  return new CylinderGeometry(
-    radiusTop,
-    radiusBottom,
-    1,
-    radialSegs,
-    1,
-    true,
-    openHalf ? Math.PI * 0.5 : 0,
-    openHalf ? Math.PI : Math.PI * 2,
-  );
+// ---------- Well path (scene units; vertical depths use 10 m per unit, as in rig.glb) ----------
+const TOP_Y = -0.5;
+const S_SURF_SHOE_Y = -60; // 600 m
+const S_INTER_SHOE_Y = -140; // 1,400 m
+const KOP_Y = -150; // kickoff point just below the intermediate shoe
+const BUILD_R = 120; // build radius, same curve as the original rig.glb well path
+const LAT_Y = KOP_Y - BUILD_R; // -270
+const EOB_X = BUILD_R; // end of build
+const TD_X = 250; // end of the horizontal lateral
+
+interface Station { s: number; p: Vector3; t: Vector3; n: Vector3; b: Vector3 }
+
+function buildPath(): { st: Station[]; sSurfShoe: number; sInterShoe: number; sKop: number; sEob: number; sTd: number } {
+  const raw: { p: Vector3; t: Vector3 }[] = [];
+  const down = new Vector3(0, -1, 0);
+  for (let y = TOP_Y; y > KOP_Y + 1e-6; y -= 2) raw.push({ p: new Vector3(0, y, 0), t: down.clone() });
+  raw.push({ p: new Vector3(0, KOP_Y, 0), t: down.clone() });
+  const ARC = 60;
+  for (let i = 1; i <= ARC; i++) {
+    const a = (i / ARC) * Math.PI * 0.5;
+    raw.push({ p: new Vector3(BUILD_R * (1 - Math.cos(a)), KOP_Y - BUILD_R * Math.sin(a), 0), t: new Vector3(Math.sin(a), -Math.cos(a), 0) });
+  }
+  for (let x = EOB_X + 3; x < TD_X - 1e-6; x += 3) raw.push({ p: new Vector3(x, LAT_Y, 0), t: new Vector3(1, 0, 0) });
+  raw.push({ p: new Vector3(TD_X, LAT_Y, 0), t: new Vector3(1, 0, 0) });
+  const st: Station[] = [];
+  let s = 0;
+  const side = new Vector3(0, 0, 1);
+  for (let i = 0; i < raw.length; i++) {
+    if (i > 0) s += raw[i].p.distanceTo(raw[i - 1].p);
+    const t = raw[i].t.clone().normalize();
+    const n = new Vector3().crossVectors(t, side).normalize(); // lies in the XY plane
+    st.push({ s, p: raw[i].p, t, n, b: side.clone() });
+  }
+  const sAtY = (y: number) => TOP_Y - y;
+  const sKop = sAtY(KOP_Y);
+  const sEob = sKop + BUILD_R * Math.PI * 0.5;
+  return { st, sSurfShoe: sAtY(S_SURF_SHOE_Y), sInterShoe: sAtY(S_INTER_SHOE_Y), sKop, sEob, sTd: sEob + (TD_X - EOB_X) };
 }
 
-/** Places a vertical cylinder mesh (unit height 1) spanning cleanly from yTop down to yBottom. */
-function spanY(mesh: Object3D, yTop: number, yBottom: number) {
-  const len = Math.max(0.001, yTop - yBottom);
-  mesh.visible = len > 0.05;
-  mesh.scale.y = len;
-  mesh.position.y = (yTop + yBottom) * 0.5;
+const PATH = buildPath();
+const ST = PATH.st;
+
+function samplePath(s: number): { p: Vector3; t: Vector3; n: Vector3; b: Vector3 } {
+  const sc = Math.max(0, Math.min(ST[ST.length - 1].s, s));
+  let lo = 0, hi = ST.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ST[mid].s <= sc) lo = mid; else hi = mid; }
+  const a = ST[lo], c = ST[hi];
+  const f = c.s > a.s ? (sc - a.s) / (c.s - a.s) : 0;
+  return { p: a.p.clone().lerp(c.p, f), t: a.t.clone().lerp(c.t, f).normalize(), n: a.n.clone().lerp(c.n, f).normalize(), b: a.b.clone() };
+}
+
+/** Index of the last station with s <= value (at least 0). */
+function stationBefore(s: number) {
+  let lo = 0, hi = ST.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ST[mid].s <= s) lo = mid; else hi = mid; }
+  return ST[hi].s <= s ? hi : lo;
+}
+
+const RADIAL = 28;
+
+interface Tube { mesh: Mesh; idxPerRing: number; cols: number }
+
+/** Tube along the well path; vertices are laid out ring by ring so a draw range shows the tube up to any distance. */
+function buildTube(radius: number, half: boolean, mat: MeshStandardMaterial, name: string, radiusFn?: (s: number) => number): Tube {
+  const cols = half ? RADIAL / 2 + 1 : RADIAL;
+  const quads = half ? RADIAL / 2 : RADIAL;
+  const pos: number[] = [], nor: number[] = [], idx: number[] = [];
+  const start = half ? Math.PI * 0.5 : 0;
+  const arc = half ? Math.PI : Math.PI * 2;
+  for (const stt of ST) {
+    const r = radiusFn ? radiusFn(stt.s) : radius;
+    for (let j = 0; j < cols; j++) {
+      const a = start + arc * (j / quads);
+      const c = Math.cos(a), sn = Math.sin(a);
+      const nx = stt.n.x * c + stt.b.x * sn, ny = stt.n.y * c + stt.b.y * sn, nz = stt.n.z * c + stt.b.z * sn;
+      pos.push(stt.p.x + nx * r, stt.p.y + ny * r, stt.p.z + nz * r);
+      nor.push(nx, ny, nz);
+    }
+  }
+  for (let i = 0; i < ST.length - 1; i++) {
+    for (let j = 0; j < quads; j++) {
+      const j2 = (j + 1) % cols;
+      const a = i * cols + j, b = i * cols + j2, c = (i + 1) * cols + j, d = (i + 1) * cols + j2;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("normal", new BufferAttribute(new Float32Array(nor), 3));
+  g.setIndex(idx);
+  g.setDrawRange(0, 0);
+  const mesh = new Mesh(g, mat);
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  return { mesh, idxPerRing: quads * 6, cols };
 }
 
 export interface DownholeSequenceController {
@@ -97,176 +188,131 @@ export interface DownholeSequenceController {
   dispose(): void;
 }
 
+// Original rig.glb BHA geometry (model units, x20): bit tip and top of the drill collars along +X at y=-270.072.
+const BIT_TIP_X = 423.15;
+const BHA_TOP_X = 383.6;
+const BHA_AXIS_Y = -270.072;
+const GLB_TO_VIS = VISUAL_SCALE / 20;
+
+function glass(color: string, opacity: number): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ color, roughness: 0.12, metalness: 0.05, transparent: true, opacity, depthWrite: false, side: DoubleSide });
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      "float fresRim = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.4);\n\tdiffuseColor.a = clamp(diffuseColor.a + fresRim * 0.6, 0.0, 0.9);\n\toutgoingLight = mix(outgoingLight, vec3(0.92, 0.96, 1.0), fresRim * 0.55);\n\t#include <opaque_fragment>",
+    );
+  };
+  m.customProgramCacheKey = () => "downhole-glass-rim";
+  return m;
+}
+
 export function createDownholeSequence(): DownholeSequenceController {
   const root = new Group();
   root.name = "DownholeSequence_Root";
   root.visible = false;
 
-  // ---------- 1. Procedural Concentric Wellbore & Half-Pipe Cutaway ----------
   const wellboreGroup = new Group();
   wellboreGroup.name = "DownholeSequence_Wellbore";
   root.add(wellboreGroup);
 
-  // Materials
-  const strataColors = ["#6e5845", "#5a4b3f", "#4c4a46", "#3f464e", "#353d47"];
-  const strataMats = strataColors.map((c) => new MeshStandardMaterial({ color: c, roughness: 0.94, metalness: 0.04, side: DoubleSide }));
-  const holeWallMat = new MeshStandardMaterial({ color: "#2d2620", roughness: 0.95, metalness: 0.02, side: DoubleSide });
-  const cementMat = new MeshStandardMaterial({ color: "#cfd5dc", roughness: 0.85, metalness: 0.05, side: DoubleSide });
-  const casingSurfMat = new MeshStandardMaterial({ color: "#6d88a8", roughness: 0.34, metalness: 0.78, side: DoubleSide });
-  const casingInterMat = new MeshStandardMaterial({ color: "#4e92b8", roughness: 0.30, metalness: 0.82, side: DoubleSide });
-  const casingMainMat = new MeshStandardMaterial({ color: "#38a39e", roughness: 0.28, metalness: 0.84, side: DoubleSide });
-  const drillPipeMat = new MeshStandardMaterial({ color: "#9aa5b4", roughness: 0.32, metalness: 0.82 });
-  const bhaBodyMat = new MeshStandardMaterial({ color: "#c89b3c", roughness: 0.28, metalness: 0.85 });
-  const spiralBladeMat = new MeshStandardMaterial({ color: "#e8b94f", roughness: 0.24, metalness: 0.88 });
-  const bitBodyMat = new MeshStandardMaterial({ color: "#d65a2a", roughness: 0.32, metalness: 0.76 });
-  const coneMat = new MeshStandardMaterial({ color: "#424a54", roughness: 0.35, metalness: 0.86 });
-  const toothMat = new MeshStandardMaterial({ color: "#e6edf5", roughness: 0.25, metalness: 0.9 });
-  const mudDownMat = new MeshStandardMaterial({ color: "#38a6ff", emissive: "#1565c0", emissiveIntensity: 0.9, roughness: 0.2, transparent: true, opacity: 0.88 });
-  const mudUpMat = new MeshStandardMaterial({ color: "#ff9b3d", emissive: "#d95b12", emissiveIntensity: 0.85, roughness: 0.3, transparent: true, opacity: 0.85 });
+  // Light see-through glass walls (no outer brown shell / strata cylinder: only the drilled hole itself).
+  const holeSurfMat = glass("#c9a98a", 0.34);
+  const holeInterMat = glass("#bd9a7c", 0.34);
+  const holeMainMat = glass("#b3917a", 0.34);
+  const cemMat = glass("#dfe5ea", 0.14);
+  const casSurfMat = glass("#6f9bd0", 0.5);
+  const casInterMat = glass("#4aa3d6", 0.5);
+  const linerMat = glass("#3cc2b8", 0.52);
+  const drillPipeMat = new MeshStandardMaterial({ color: "#a3adbb", roughness: 0.32, metalness: 0.82, side: DoubleSide });
+  const mudDownMat = new MeshStandardMaterial({ color: "#38a6ff", emissive: "#1565c0", emissiveIntensity: 0.9, roughness: 0.2, transparent: true, opacity: 0.85 });
+  const mudUpMat = new MeshStandardMaterial({ color: "#ff9b3d", emissive: "#d95b12", emissiveIntensity: 0.85, roughness: 0.3, transparent: true, opacity: 0.8 });
   const standMat = new MeshStandardMaterial({ color: "#8d99a8", roughness: 0.36, metalness: 0.78 });
 
-  // Outer geological strata half-cylinder background (shows real sedimentary layers behind the borehole)
-  const strataGroup = new Group();
-  wellboreGroup.add(strataGroup);
-  const strataBands: [number, number][] = [[-0.5, -35], [-35, -75], [-75, -125], [-125, -175], [-175, -225]];
-  const strataMeshes: Mesh[] = [];
-  for (let i = 0; i < strataBands.length; i++) {
-    const [yT, yB] = strataBands[i];
-    const m = new Mesh(makeShell(8.5, 8.5, true, 24), strataMats[i]);
-    spanY(m, yT, yB);
-    strataGroup.add(m);
-    strataMeshes.push(m);
+  let halfPipe = false; // default: full see-through glass tube
+
+  const tubes: { t: Tube; radius: number; mat: MeshStandardMaterial; name: string; radiusFn?: (s: number) => number }[] = [];
+  function makeTube(radius: number, mat: MeshStandardMaterial, name: string, radiusFn?: (s: number) => number, order = 2) {
+    const t = buildTube(radius, halfPipe, mat, name, radiusFn);
+    t.mesh.renderOrder = order;
+    wellboreGroup.add(t.mesh);
+    const rec = { t, radius, mat, name, radiusFn };
+    tubes.push(rec);
+    return rec;
+  }
+  const holeSurf = makeTube(R_SURF_HOLE, holeSurfMat, "Seq_Hole_Surface");
+  const holeInter = makeTube(R_INTER_HOLE, holeInterMat, "Seq_Hole_Intermediate");
+  const holeMain = makeTube(R_MAIN_HOLE, holeMainMat, "Seq_Hole_Main");
+  // Thin cement sheaths, snug between casing OD and hole wall
+  const cemSurf = makeTube(R_SURF_HOLE * 0.985, cemMat, "Seq_Cement_Surface", undefined, 1);
+  const cemInter = makeTube(R_INTER_HOLE * 0.985, cemMat, "Seq_Cement_Intermediate", undefined, 1);
+  const cemLiner = makeTube(R_MAIN_HOLE * 0.985, cemMat, "Seq_Cement_Liner", undefined, 1);
+  // Very thin steel casing tubes (single-wall shells) sitting close to the borehole wall
+  const casSurf = makeTube(R_SURF_CASING, casSurfMat, "Seq_Casing_Surface", undefined, 3);
+  const casInter = makeTube(R_INTER_CASING, casInterMat, "Seq_Casing_Intermediate", undefined, 3);
+  const liner = makeTube(R_LINER, linerMat, "Seq_Liner_Production", undefined, 3);
+  const drillPipe = makeTube(R_DRILL_PIPE, drillPipeMat, "Seq_DrillPipe", undefined, 0);
+  drillPipe.t.mesh.renderOrder = 0;
+
+  function showSpan(rec: { t: Tube }, s0: number, s1: number) {
+    const g = rec.t.mesh.geometry;
+    if (s1 - s0 < 0.3) { rec.t.mesh.visible = false; g.setDrawRange(0, 0); return; }
+    rec.t.mesh.visible = true;
+    const i0 = stationBefore(s0), i1 = stationBefore(s1);
+    g.setDrawRange(i0 * rec.t.idxPerRing, Math.max(0, i1 - i0) * rec.t.idxPerRing);
   }
 
-  // Borehole walls (3 telescoping diameters: 3.11, 2.223, 1.59)
-  const holeSurf = new Mesh(makeShell(3.11, 3.11, true), holeWallMat);
-  const holeInter = new Mesh(makeShell(2.223, 2.223, true), holeWallMat);
-  const holeMain = new Mesh(makeShell(1.59, 1.59, true), holeWallMat);
-  wellboreGroup.add(holeSurf, holeInter, holeMain);
+  // ---------- Original rig.glb BHA + tricone bit (cloned on bind) ----------
+  const bhaPose = new Group(); // position + orientation along the path tangent
+  bhaPose.name = "DownholeSequence_OriginalBHA";
+  const bhaSpin = new Group(); // spins the whole BHA + bit around its own axis (local +X)
+  const bhaScale = new Group();
+  const bhaHolder = new Group(); // shifts the bit tip to the origin
+  bhaHolder.position.set(-BIT_TIP_X, -BHA_AXIS_Y, 0);
+  bhaPose.add(bhaSpin);
+  bhaSpin.add(bhaScale);
+  bhaScale.add(bhaHolder);
+  wellboreGroup.add(bhaPose);
+  bhaPose.visible = false;
+  const coneClones: { node: Object3D; axis: Vector3; base: Quaternion }[] = [];
+  let bhaBound = false;
+  const X_AXIS = new Vector3(1, 0, 0);
 
-  // Cement sheaths (sitting snugly between hole wall and casing OD)
-  const cemSurf = new Mesh(makeShell(2.96, 2.96, true), cementMat);
-  const cemInter = new Mesh(makeShell(2.12, 2.12, true), cementMat);
-  const cemMain = new Mesh(makeShell(1.50, 1.50, true), cementMat);
-  wellboreGroup.add(cemSurf, cemInter, cemMain);
-
-  // Steel casing strings (real OD radii: 2.445, 1.778, 1.143)
-  const casSurf = new Mesh(makeShell(2.445, 2.445, true), casingSurfMat);
-  const casInter = new Mesh(makeShell(1.778, 1.778, true), casingInterMat);
-  const casMain = new Mesh(makeShell(1.143, 1.143, true), casingMainMat);
-  wellboreGroup.add(casSurf, casInter, casMain);
-
-  // Casing shoe rings so each telescoping step pops visually
-  const shoeSurf = new Mesh(new TorusGeometry(2.445, 0.14, 10, 24, Math.PI), casingSurfMat);
-  shoeSurf.rotation.x = Math.PI / 2;
-  const shoeInter = new Mesh(new TorusGeometry(1.778, 0.13, 10, 24, Math.PI), casingInterMat);
-  shoeInter.rotation.x = Math.PI / 2;
-  const shoeMain = new Mesh(new TorusGeometry(1.143, 0.11, 10, 24, Math.PI), casingMainMat);
-  shoeMain.rotation.x = Math.PI / 2;
-  wellboreGroup.add(shoeSurf, shoeInter, shoeMain);
-
-  // ---------- 2. Active Drill String + Spinning Spiral MWD/Stabilizer + 3-Cone Tricone Bit ----------
-  const drillPipeMesh = new Mesh(new CylinderGeometry(0.86, 0.86, 1, 20), drillPipeMat);
-  wellboreGroup.add(drillPipeMesh);
-
-  // Spinning BHA group: Spiral Stabilizer / MWD + Mud Motor + Tricone Bit
-  const bhaRoot = new Group();
-  bhaRoot.name = "DownholeSequence_BHA";
-  wellboreGroup.add(bhaRoot);
-
-  // MWD / Mud Motor Collar (8.5 m long behind bit)
-  const mwdCollar = new Mesh(new CylinderGeometry(0.95, 0.95, 8.5, 20), bhaBodyMat);
-  mwdCollar.position.y = 5.5;
-  bhaRoot.add(mwdCollar);
-
-  // Helical Spiral Stabilizer / MWD Swirl Blades (3 helical flutes wrapping 270 deg around the collar!)
-  const spiralGroup = new Group();
-  spiralGroup.name = "DownholeSequence_SpiralMWD";
-  bhaRoot.add(spiralGroup);
-  const segGeo = new BoxGeometry(0.32, 0.72, 0.42);
-  for (let blade = 0; blade < 3; blade++) {
-    const baseAngle = (blade * Math.PI * 2) / 3;
-    for (let s = 0; s < 14; s++) {
-      const frac = s / 13;
-      const angle = baseAngle + frac * Math.PI * 1.65;
-      const seg = new Mesh(segGeo, spiralBladeMat);
-      const r = 1.06;
-      seg.position.set(Math.cos(angle) * r, 2.0 + frac * 6.8, Math.sin(angle) * r);
-      seg.rotation.y = -angle;
-      seg.rotation.z = 0.42;
-      spiralGroup.add(seg);
-    }
-  }
-
-  // Tricone Bit assembly at bottom of BHA (scales horizontally to match 311mm / 222mm / 159mm!)
-  const bitGroup = new Group();
-  bitGroup.name = "DownholeSequence_TriconeBit";
-  bhaRoot.add(bitGroup);
-  const bitShank = new Mesh(new CylinderGeometry(0.96, 1.18, 1.5, 18), bitBodyMat);
-  bitShank.position.y = 0.85;
-  bitGroup.add(bitShank);
-
-  const bitCones: Group[] = [];
-  const coneGeo = new ConeGeometry(0.68, 1.25, 14);
-  const toothGeo = new CylinderGeometry(0.08, 0.1, 0.18, 6);
-  for (let i = 0; i < 3; i++) {
-    const a = (i * Math.PI * 2) / 3;
-    const pivot = new Group();
-    pivot.position.set(Math.cos(a) * 0.62, -0.05, Math.sin(a) * 0.62);
-    pivot.rotation.y = -a;
-    pivot.rotation.z = 0.58;
-    const cone = new Mesh(coneGeo, coneMat);
-    pivot.add(cone);
-    for (let t = 0; t < 6; t++) {
-      const ta = (t * Math.PI * 2) / 6;
-      const tooth = new Mesh(toothGeo, toothMat);
-      tooth.position.set(Math.cos(ta) * 0.42, -0.18, Math.sin(ta) * 0.42);
-      tooth.rotation.z = Math.PI / 2;
-      tooth.rotation.y = -ta;
-      pivot.add(tooth);
-    }
-    bitGroup.add(pivot);
-    bitCones.push(pivot);
-  }
-
-  // ---------- 3. Animated Mud Circulation Beads (Blue down inside pipe, Amber up annulus) ----------
+  // ---------- Mud circulation beads (inside the drill pipe / in the annulus; nothing jets out of the bit) ----------
   const flowGroup = new Group();
   wellboreGroup.add(flowGroup);
-  const downRings: Mesh[] = [];
+  const downBeads: Mesh[] = [];
   const upBeads: Mesh[] = [];
-  const downGeo = new CylinderGeometry(0.45, 0.45, 2.2, 12);
-  const upGeo = new CylinderGeometry(0.22, 0.22, 1.8, 10);
-  for (let i = 0; i < 16; i++) {
-    const dm = new Mesh(downGeo, mudDownMat);
+  for (let i = 0; i < 18; i++) {
+    const dm = new Mesh(new CylinderGeometry(R_DRILL_PIPE * 0.45, R_DRILL_PIPE * 0.45, 1.6, 8), mudDownMat);
     flowGroup.add(dm);
-    downRings.push(dm);
+    downBeads.push(dm);
   }
-  for (let i = 0; i < 32; i++) {
-    const um = new Mesh(upGeo, mudUpMat);
+  for (let i = 0; i < 36; i++) {
+    const um = new Mesh(new CylinderGeometry(R_DRILL_PIPE * 0.16, R_DRILL_PIPE * 0.16, 1.2, 6), mudUpMat);
     flowGroup.add(um);
     upBeads.push(um);
   }
+  const Y_AXIS = new Vector3(0, 1, 0);
 
-  // ---------- 4. Racked Pipe Stands in the Derrick Fingerboard (Top-Side Sync) ----------
+  // ---------- Racked pipe stands ----------
   const rackedGroup = new Group();
   rackedGroup.name = "DownholeSequence_RackedStands";
   root.add(rackedGroup);
   const standGeo = new CylinderGeometry(0.085, 0.085, 27.0, 8);
   const stands: Mesh[] = [];
   for (let i = 0; i < MAX_RACKED_STANDS; i++) {
-    const row = Math.floor(i / 8); // 3 rows in setback
+    const row = Math.floor(i / 8);
     const col = i % 8;
     const m = new Mesh(standGeo, standMat);
-    // Stands rest on the rig floor setback (y=9.0) and lean cleanly into DET_Racking_Board_Fingers (y=36.0, z=1.1..2.4)
     m.position.set(-1.95 + col * 0.56, 22.5, 1.25 + row * 0.46);
     m.visible = false;
     rackedGroup.add(m);
     stands.push(m);
   }
 
-  // ---------- 5. Bound GLB Top-Side & Static Downhole Meshes ----------
+  // ---------- Bound rig ----------
   const topDriveObjs: { obj: Object3D; baseY: number }[] = [];
-  const drawworksObjs: { obj: Object3D; basePos: Vector3; baseRotX: number; center: Vector3 }[] = [];
+  const drawworksObjs: Object3D[] = [];
   const staticDownholeObjs: Object3D[] = [];
   const extraSpinObjs: { obj: Object3D; baseRotX: number }[] = [];
 
@@ -277,42 +323,47 @@ export function createDownholeSequence(): DownholeSequenceController {
     extraSpinObjs.length = 0;
 
     const topRe = /^(Traveling_Block|DET_TravelingBlock_Sheave_Rims|Hook|TopDrive_Motor_Gearbox|TopDrive_Gooseneck_Links_Elevator|DET_TopDrive_|DrillString_Surface)/;
-    const dwRe = /^(DET_Drawworks_Line_Wraps|DET_Drawworks_Brakes)/;
-    const staticDhRe = /^(Hole_Surface|Hole_Intermediate|Casing_Surface|Casing_Intermediate|Wellbore_OpenHole|DrillString_Wellpath|BHA_Assembly|BHA_Drill_Collars|TriconeBit)/;
+    const dwRe = /^(DET_Drawworks_|Drawworks_)/;
+    const staticDhRe = /^(DrillString_Surface|Drill_Lines_Reeved|Spin_Marker_Stripes|MUD_Annulus_Return_Surface|Hole_Surface|Hole_Intermediate|Casing_Surface|Casing_Intermediate|Wellbore_OpenHole|DrillString_Wellpath|BHA_Assembly|BHA_Drill_Collars|TriconeBit)/;
 
     modelRoot.traverse((o) => {
-      if (topRe.test(o.name)) {
-        topDriveObjs.push({ obj: o, baseY: o.position.y });
-      }
-      if (dwRe.test(o.name)) {
-        const box = new Box3().setFromObject(o);
-        const center = box.getCenter(new Vector3());
-        drawworksObjs.push({ obj: o, basePos: o.position.clone(), baseRotX: o.rotation.x, center });
-      }
-      if (staticDhRe.test(o.name)) {
-        staticDownholeObjs.push(o);
-      }
-      if (o.name === "BHA_Assembly") {
-        extraSpinObjs.push({ obj: o, baseRotX: o.rotation.x });
-      }
+      if (topRe.test(o.name)) topDriveObjs.push({ obj: o, baseY: o.position.y });
+      if (dwRe.test(o.name)) drawworksObjs.push(o);
+      if (staticDhRe.test(o.name)) staticDownholeObjs.push(o);
+      if (o.name === "BHA_Assembly") extraSpinObjs.push({ obj: o, baseRotX: o.rotation.x });
     });
+
+    if (!bhaBound) {
+      for (const nm of ["BHA_Drill_Collars", "BHA_Assembly", "TriconeBit"]) {
+        const src = modelRoot.getObjectByName(nm);
+        if (!src) continue;
+        const c = src.clone(true);
+        c.visible = true;
+        c.traverse((o) => { o.visible = true; });
+        bhaHolder.add(c);
+        if (nm === "TriconeBit") {
+          for (const cn of c.children) {
+            if (/^TriconeBit_Cone/.test(cn.name)) coneClones.push({ node: cn, axis: new Vector3(0, 1, 0), base: cn.quaternion.clone() });
+          }
+        }
+      }
+      bhaBound = bhaHolder.children.length > 0;
+    }
   }
 
   // ---------- State ----------
   let active = false;
   let playing = false;
   let speed = 1;
-  let halfPipe = true;
-  let progress = 0.08; // start mid-Surface Hole drilling so activating immediately shows live action
+  let progress = 0.08;
   let spinPhase = 0;
   let flowPhase = 0;
-  let drumAngle = 0;
 
   const status: SequenceStatus = {
     active: false,
     playing: false,
     speed: 1,
-    halfPipe: true,
+    halfPipe: false,
     progress: 0.08,
     stageIndex: 0,
     stageLabel: SEQUENCE_STAGES[0].label,
@@ -322,300 +373,273 @@ export function createDownholeSequence(): DownholeSequenceController {
     standNumber: 10,
     rackedStands: 0,
     focusY: -28,
+    focus: [0, -28, 0],
+    tangent: [0, -1, 0],
   };
 
-  function rebuildShellGeometries(openHalf: boolean) {
-    const swap = (m: Mesh, r: number, segs = 28) => {
-      m.geometry.dispose();
-      m.geometry = makeShell(r, r, openHalf, segs);
-    };
-    for (const sm of strataMeshes) swap(sm, 8.5, 24);
-    swap(holeSurf, 3.11);
-    swap(holeInter, 2.223);
-    swap(holeMain, 1.59);
-    swap(cemSurf, 2.96);
-    swap(cemInter, 2.12);
-    swap(cemMain, 1.50);
-    swap(casSurf, 2.445);
-    swap(casInter, 1.778);
-    swap(casMain, 1.143);
-
-    for (const [shoe, r, t] of [[shoeSurf, 2.445, 0.14], [shoeInter, 1.778, 0.13], [shoeMain, 1.143, 0.11]] as [Mesh, number, number][]) {
-      shoe.geometry.dispose();
-      shoe.geometry = new TorusGeometry(r, t, 10, 24, openHalf ? Math.PI : Math.PI * 2);
+  function rebuildTubes() {
+    for (const rec of tubes) {
+      wellboreGroup.remove(rec.t.mesh);
+      rec.t.mesh.geometry.dispose();
     }
-
-    // When full 360° pipe mode is chosen, make outer shells semi-transparent so the inside still reads
-    for (const m of [holeWallMat, cementMat, casingSurfMat, casingInterMat, casingMainMat, ...strataMats]) {
-      m.transparent = !openHalf;
-      m.opacity = openHalf ? 1.0 : 0.42;
-      m.depthWrite = openHalf;
-      m.needsUpdate = true;
+    const old = tubes.splice(0, tubes.length);
+    const remap = new Map<string, { t: Tube; radius: number; mat: MeshStandardMaterial; name: string; radiusFn?: (s: number) => number }>();
+    for (const rec of old) {
+      const t = buildTube(rec.radius, halfPipe, rec.mat, rec.name, rec.radiusFn);
+      t.mesh.renderOrder = rec.t.mesh.renderOrder;
+      wellboreGroup.add(t.mesh);
+      const nr = { ...rec, t };
+      tubes.push(nr);
+      remap.set(rec.name, nr);
     }
+    for (const rec of [holeSurf, holeInter, holeMain, cemSurf, cemInter, cemLiner, casSurf, casInter, liner, drillPipe]) {
+      const nr = remap.get(rec.name);
+      if (nr) rec.t = nr.t;
+    }
+    for (const m of [holeSurfMat, holeInterMat, holeMainMat, cemMat, casSurfMat, casInterMat, linerMat]) m.needsUpdate = true;
   }
 
+  const dwBase = new Map<Object3D, { p: Vector3; r: [number, number, number] }>();
   function restoreRig() {
     for (const t of topDriveObjs) t.obj.position.y = t.baseY;
-    for (const d of drawworksObjs) {
-      d.obj.position.copy(d.basePos);
-      d.obj.rotation.x = d.baseRotX;
-    }
     for (const o of staticDownholeObjs) o.visible = true;
   }
+
+  // Top-drive stroke: 2 smooth up/down cycles per phase, calm amplitude.
+  const stroke = (u: number, cycles = 2) => Math.sin(Math.max(0, Math.min(1, u)) * Math.PI * 2 * cycles);
+  const TD_AMPLITUDE = 4.5;
+
+  const qTmp = new Quaternion();
 
   function applyPose(dt: number, spinEnabled: boolean, flowEnabled: boolean) {
     const clamped = Math.max(0, Math.min(0.9999, progress));
     const stageFloat = clamped * SEQUENCE_STAGES.length;
     const stageIndex = Math.min(SEQUENCE_STAGES.length - 1, Math.floor(stageFloat));
-    const localT = stageFloat - stageIndex; // 0..1 within current stage
+    const localT = stageFloat - stageIndex;
     const st = SEQUENCE_STAGES[stageIndex];
+    const { sSurfShoe, sInterShoe, sTd } = PATH;
+    const sTop = 0;
 
-    // Defaults for each telescoping section
-    let surfHoleY = -0.5;
-    let surfCasY = -0.5;
-    let surfCemY = -0.5;
-    let interHoleY = -60;
-    let interCasY = -0.5;
-    let interCemY = -60;
-    let mainHoleY = -140;
-    let mainCasY = -0.5;
-    let mainCemY = -140;
+    // drilled / run distances along the path
+    let surfHoleS = sTop, interHoleS = sSurfShoe, mainHoleS = sInterShoe;
+    let surfCasS = sTop, interCasS = sTop, linerS = sTop;
+    let surfCem = false, interCem = false, linerCem = false;
 
     let showDrillString = false;
-    let bitY = -1;
-    let bitScaleR = 1.0;
+    let bitS = sTop;
+    let bitHoleR = R_SURF_HOLE;
     let action: SequenceAction = "Drilling";
     let depthM = 0;
     let rackedCount = 0;
-    let topDriveCycle = 0; // -1..+1 relative to neutral
+    let topDriveCycle = 0;
 
     if (stageIndex === 0) {
-      // Stage 1: Drill Surface Hole (0 -> 600 m, 311 mm)
       action = "Drilling";
       showDrillString = true;
-      bitY = st.fromY + (st.toY - st.fromY) * localT;
-      surfHoleY = bitY;
-      depthM = st.fromDepthM + (st.toDepthM - st.fromDepthM) * localT;
-      bitScaleR = 3.11 / 1.59;
-      // 6 smooth pipe-connection cycles during surface drilling
-      const cyc = (localT * 6) % 1;
-      topDriveCycle = cyc < 0.82 ? 1 - (cyc / 0.82) * 2 : -1 + ((cyc - 0.82) / 0.18) * 2;
-      rackedCount = 0;
+      bitS = sTop + (sSurfShoe - sTop) * localT;
+      surfHoleS = bitS;
+      depthM = 600 * localT;
+      bitHoleR = R_SURF_HOLE;
+      topDriveCycle = stroke(localT, 2);
     } else if (stageIndex === 1) {
-      // Stage 2: Trip Out, Run 9-5/8" Surface Casing, Cement
-      surfHoleY = -60;
+      surfHoleS = sSurfShoe;
       if (localT < 0.36) {
         const u = localT / 0.36;
         action = "Tripping Out";
         showDrillString = true;
-        bitY = -60 + 59 * u;
+        bitS = sSurfShoe * (1 - u);
         depthM = 600 * (1 - u);
-        bitScaleR = 3.11 / 1.59;
+        bitHoleR = R_SURF_HOLE;
         rackedCount = Math.round(u * 8);
-        topDriveCycle = Math.sin(u * Math.PI * 12);
+        topDriveCycle = stroke(u, 2);
       } else if (localT < 0.76) {
         const u = (localT - 0.36) / 0.40;
         action = "Running Casing";
-        surfCasY = -1 + (-60 - -1) * u;
-        bitY = surfCasY;
+        surfCasS = sTop + (sSurfShoe - sTop) * u;
+        bitS = surfCasS;
         depthM = 600 * u;
         rackedCount = 8;
-        const cyc = (u * 5) % 1;
-        topDriveCycle = 1 - cyc * 2;
+        topDriveCycle = stroke(u, 2);
       } else {
         const u = (localT - 0.76) / 0.24;
         action = "Cementing";
-        surfCasY = -60;
-        surfCemY = -60 + 59.5 * u; // cement rises from shoe up annulus
-        bitY = -60;
+        surfCasS = sSurfShoe;
+        surfCem = u > 0.02;
+        bitS = sSurfShoe;
         depthM = 600;
         rackedCount = 8;
-        topDriveCycle = -0.6;
+        topDriveCycle = 0;
       }
     } else if (stageIndex === 2) {
-      // Stage 3: Drill Intermediate Hole (600 -> 1400 m, 222 mm)
-      surfHoleY = -60; surfCasY = -60; surfCemY = -0.5;
+      surfHoleS = sSurfShoe; surfCasS = sSurfShoe; surfCem = true;
       showDrillString = true;
-      bitScaleR = 2.223 / 1.59;
+      bitHoleR = R_INTER_HOLE;
       if (localT < 0.22) {
         const u = localT / 0.22;
         action = "Tripping In";
-        bitY = -1 + (-60 - -1) * u;
+        bitS = sTop + (sSurfShoe - sTop) * u;
         depthM = 600 * u;
         rackedCount = Math.round((1 - u) * 8);
-        topDriveCycle = -Math.sin(u * Math.PI * 8);
+        topDriveCycle = -stroke(u, 2);
       } else {
         const u = (localT - 0.22) / 0.78;
         action = "Drilling";
-        bitY = -60 + (-140 - -60) * u;
-        interHoleY = bitY;
+        bitS = sSurfShoe + (sInterShoe - sSurfShoe) * u;
+        interHoleS = bitS;
         depthM = 600 + 800 * u;
-        rackedCount = 0;
-        const cyc = (u * 8) % 1;
-        topDriveCycle = cyc < 0.82 ? 1 - (cyc / 0.82) * 2 : -1 + ((cyc - 0.82) / 0.18) * 2;
+        topDriveCycle = stroke(u, 2);
       }
     } else if (stageIndex === 3) {
-      // Stage 4: Trip Out, Run 7" Intermediate Casing, Cement
-      surfHoleY = -60; surfCasY = -60; surfCemY = -0.5;
-      interHoleY = -140;
+      surfHoleS = sSurfShoe; surfCasS = sSurfShoe; surfCem = true;
+      interHoleS = sInterShoe;
       if (localT < 0.36) {
         const u = localT / 0.36;
         action = "Tripping Out";
         showDrillString = true;
-        bitY = -140 + 139 * u;
+        bitS = sInterShoe * (1 - u);
         depthM = 1400 * (1 - u);
-        bitScaleR = 2.223 / 1.59;
+        bitHoleR = R_INTER_HOLE;
         rackedCount = Math.round(u * 16);
-        topDriveCycle = Math.sin(u * Math.PI * 14);
+        topDriveCycle = stroke(u, 2);
       } else if (localT < 0.76) {
         const u = (localT - 0.36) / 0.40;
         action = "Running Casing";
-        interCasY = -1 + (-140 - -1) * u;
-        bitY = interCasY;
+        interCasS = sTop + (sInterShoe - sTop) * u;
+        bitS = interCasS;
         depthM = 1400 * u;
         rackedCount = 16;
-        const cyc = (u * 7) % 1;
-        topDriveCycle = 1 - cyc * 2;
+        topDriveCycle = stroke(u, 2);
       } else {
-        const u = (localT - 0.76) / 0.24;
         action = "Cementing";
-        interCasY = -140;
-        interCemY = -140 + 80 * u;
-        bitY = -140;
+        interCasS = sInterShoe;
+        interCem = localT > 0.78;
+        bitS = sInterShoe;
         depthM = 1400;
         rackedCount = 16;
-        topDriveCycle = -0.6;
       }
     } else if (stageIndex === 4) {
-      // Stage 5: Drill Main Hole (1400 -> 2800 m, 159 mm)
-      surfHoleY = -60; surfCasY = -60; surfCemY = -0.5;
-      interHoleY = -140; interCasY = -140; interCemY = -60;
+      surfHoleS = sSurfShoe; surfCasS = sSurfShoe; surfCem = true;
+      interHoleS = sInterShoe; interCasS = sInterShoe; interCem = true;
       showDrillString = true;
-      bitScaleR = 1.0;
+      bitHoleR = R_MAIN_HOLE;
       if (localT < 0.22) {
         const u = localT / 0.22;
         action = "Tripping In";
-        bitY = -1 + (-140 - -1) * u;
+        bitS = sTop + (sInterShoe - sTop) * u;
         depthM = 1400 * u;
         rackedCount = Math.round((1 - u) * 16);
-        topDriveCycle = -Math.sin(u * Math.PI * 10);
+        topDriveCycle = -stroke(u, 2);
       } else {
         const u = (localT - 0.22) / 0.78;
         action = "Drilling";
-        bitY = -140 + (-220 - -140) * u;
-        mainHoleY = bitY;
+        bitS = sInterShoe + (sTd - sInterShoe) * u;
+        mainHoleS = bitS;
         depthM = 1400 + 1400 * u;
-        rackedCount = 0;
-        const cyc = (u * 10) % 1;
-        topDriveCycle = cyc < 0.82 ? 1 - (cyc / 0.82) * 2 : -1 + ((cyc - 0.82) / 0.18) * 2;
+        topDriveCycle = stroke(u, 2);
       }
     } else {
-      // Stage 6: Trip Out, Run 4-1/2" Main Casing/Liner, Cement
-      surfHoleY = -60; surfCasY = -60; surfCemY = -0.5;
-      interHoleY = -140; interCasY = -140; interCemY = -60;
-      mainHoleY = -220;
+      surfHoleS = sSurfShoe; surfCasS = sSurfShoe; surfCem = true;
+      interHoleS = sInterShoe; interCasS = sInterShoe; interCem = true;
+      mainHoleS = sTd;
       if (localT < 0.36) {
         const u = localT / 0.36;
         action = "Tripping Out";
         showDrillString = true;
-        bitY = -220 + 219 * u;
+        bitS = sTd * (1 - u);
         depthM = 2800 * (1 - u);
-        bitScaleR = 1.0;
+        bitHoleR = R_MAIN_HOLE;
         rackedCount = Math.round(u * MAX_RACKED_STANDS);
-        topDriveCycle = Math.sin(u * Math.PI * 16);
+        topDriveCycle = stroke(u, 2);
       } else if (localT < 0.76) {
         const u = (localT - 0.36) / 0.40;
         action = "Running Casing";
-        mainCasY = -1 + (-220 - -1) * u;
-        bitY = mainCasY;
+        // Production liner run from surface, through the intermediate casing, round the build and out the lateral
+        linerS = sTop + (sTd - sTop) * u;
+        bitS = linerS;
         depthM = 2800 * u;
         rackedCount = MAX_RACKED_STANDS;
-        const cyc = (u * 8) % 1;
-        topDriveCycle = 1 - cyc * 2;
+        topDriveCycle = stroke(u, 2);
       } else {
-        const u = (localT - 0.76) / 0.24;
         action = "Cementing";
-        mainCasY = -220;
-        mainCemY = -220 + 80 * u;
-        bitY = -220;
+        linerS = sTd;
+        linerCem = localT > 0.78;
+        bitS = sTd;
         depthM = 2800;
         rackedCount = MAX_RACKED_STANDS;
-        topDriveCycle = -0.6;
       }
     }
 
-    // Apply telescoping wellbore spans
-    spanY(holeSurf, -0.5, surfHoleY);
-    spanY(casSurf, -0.5, surfCasY);
-    shoeSurf.visible = surfCasY < -2;
-    shoeSurf.position.y = surfCasY;
-    spanY(cemSurf, stageIndex > 1 ? -0.5 : surfCemY, stageIndex >= 1 && surfCasY < -58 ? -60 : -0.5);
+    // Wellbore, cement, casing along the path
+    showSpan(holeSurf, sTop, surfHoleS);
+    showSpan(holeInter, sSurfShoe, interHoleS);
+    showSpan(holeMain, sInterShoe, mainHoleS);
+    showSpan(casSurf, sTop, surfCasS);
+    showSpan(casInter, sTop, interCasS);
+    showSpan(liner, sTop, linerS);
+    showSpan(cemSurf, sTop, surfCem && surfCasS >= sSurfShoe - 0.01 ? sSurfShoe : sTop);
+    showSpan(cemInter, sSurfShoe, interCem && interCasS >= sInterShoe - 0.01 ? sInterShoe : sSurfShoe);
+    showSpan(cemLiner, sInterShoe, linerCem && linerS >= sTd - 0.01 ? sTd : sInterShoe);
 
-    spanY(holeInter, -60, interHoleY);
-    spanY(casInter, -0.5, interCasY);
-    shoeInter.visible = interCasY < -2;
-    shoeInter.position.y = interCasY;
-    spanY(cemInter, stageIndex > 3 ? -60 : interCemY, stageIndex >= 3 && interCasY < -138 ? -140 : -60);
-
-    spanY(holeMain, -140, mainHoleY);
-    spanY(casMain, -0.5, mainCasY);
-    shoeMain.visible = mainCasY < -2;
-    shoeMain.position.y = mainCasY;
-    spanY(cemMain, mainCemY, stageIndex === 5 && mainCasY < -218 ? -220 : -140);
-
-    // Apply Drill String + Spinning Spiral MWD + Scaled Tricone Bit
-    drillPipeMesh.visible = showDrillString && bitY < -10;
-    if (drillPipeMesh.visible) spanY(drillPipeMesh, 8.8, bitY + 9.2);
-    bhaRoot.visible = showDrillString;
-    if (showDrillString) {
-      bhaRoot.position.y = bitY + 0.9;
-      bitGroup.scale.set(bitScaleR, Math.min(1.45, Math.max(0.95, bitScaleR * 0.85)), bitScaleR);
-      const collarScale = Math.min(1.38, Math.max(0.92, bitScaleR * 0.78));
-      mwdCollar.scale.set(collarScale, 1, collarScale);
-      spiralGroup.scale.set(collarScale, 1, collarScale);
+    // Original BHA + bit, scaled so the bit gauge matches the hole being drilled
+    const bitScale = GLB_TO_VIS * (bitHoleR / R_MAIN_HOLE);
+    const bhaLen = (BIT_TIP_X - BHA_TOP_X) * bitScale;
+    bhaPose.visible = showDrillString && bhaBound;
+    const bitFrame = samplePath(bitS);
+    if (bhaPose.visible) {
+      bhaPose.position.copy(bitFrame.p);
+      bhaPose.quaternion.copy(qTmp.setFromUnitVectors(X_AXIS, bitFrame.t));
+      bhaScale.scale.setScalar(bitScale);
       if (spinEnabled && (action === "Drilling" || !playing)) {
-        const rate = action === "Drilling" ? 3.8 * Math.max(0.5, speed) : 1.4;
+        const rate = action === "Drilling" ? 3.2 * Math.max(0.5, speed) : 1.2;
         spinPhase += dt * rate;
-        bhaRoot.rotation.y = spinPhase;
-        for (const c of bitCones) c.rotation.y = -spinPhase * 2.2;
       }
+      bhaSpin.rotation.x = spinPhase;
+      for (const c of coneClones) { c.node.quaternion.copy(c.base); c.node.rotateOnAxis(c.axis, -spinPhase * 2.2); }
     }
 
-    // Apply animated mud flow beads inside the cutaway
-    const showFlow = flowEnabled && (action === "Drilling" || action === "Cementing");
+    // Drill pipe from the surface down to the top of the BHA
+    const pipeEnd = bitS - bhaLen;
+    drillPipe.t.mesh.visible = showDrillString && pipeEnd > 1.5;
+    if (drillPipe.t.mesh.visible) showSpan(drillPipe, sTop, pipeEnd); else drillPipe.t.mesh.geometry.setDrawRange(0, 0);
+
+    // Mud circulation beads: down inside the drill pipe, back up in the annulus. None beyond the bit (no jet spray).
+    const showFlow = flowEnabled && showDrillString && (action === "Drilling");
     flowGroup.visible = showFlow;
     if (showFlow) {
-      flowPhase += dt * (1.8 * Math.max(0.5, speed));
-      const topY = -1;
-      const botY = Math.min(-10, bitY);
-      const span = Math.max(10, topY - botY);
-      for (let i = 0; i < downRings.length; i++) {
-        const frac = (i / downRings.length + flowPhase * 0.14) % 1;
-        downRings[i].position.set(0, topY - frac * span, 0.35);
+      flowPhase += dt * (1.4 * Math.max(0.5, speed));
+      const sEnd = Math.max(2, pipeEnd);
+      for (let i = 0; i < downBeads.length; i++) {
+        const f = (i / downBeads.length + flowPhase * 0.12) % 1;
+        const fr = samplePath(f * sEnd);
+        downBeads[i].position.copy(fr.p);
+        downBeads[i].quaternion.setFromUnitVectors(Y_AXIS, fr.t);
       }
+      const annR = (bitHoleR + R_DRILL_PIPE) * 0.5;
       for (let i = 0; i < upBeads.length; i++) {
-        const frac = (i / upBeads.length + flowPhase * 0.11) % 1;
-        const y = botY + frac * span;
-        const r = y > -60 ? 1.85 : y > -140 ? 1.42 : 1.24;
-        const ang = (i % 2 === 0 ? 0.35 : Math.PI - 0.35) + Math.sin(frac * 12 + i) * 0.15;
-        upBeads[i].position.set(Math.cos(ang) * r, y, Math.sin(ang) * r * 0.45);
+        const f = (i / upBeads.length + flowPhase * 0.09) % 1;
+        const s = bitS - f * Math.max(1, bitS - sTop);
+        const fr = samplePath(s);
+        const a = (i % 2 === 0 ? 0.0 : Math.PI) + (i % 4 < 2 ? 0.6 : -0.6);
+        const off = fr.n.clone().multiplyScalar(Math.cos(a) * annR).addScaledVector(fr.b, Math.sin(a) * annR * 0.9);
+        upBeads[i].position.copy(fr.p).add(off);
+        upBeads[i].quaternion.setFromUnitVectors(Y_AXIS, fr.t);
+        upBeads[i].visible = s < pipeEnd + bhaLen * 0.2;
       }
     }
 
-    // Apply Racked Pipe Stands in the Derrick Fingerboard
     for (let i = 0; i < stands.length; i++) stands[i].visible = i < rackedCount;
 
-    // Apply Synced Top-Side Rig Motion (Top Drive/Swivel traveling vertically + Drawworks drum spinning!)
-    const dy = topDriveCycle * 9.5; // +-9.5 m travel up & down the mast
+    // Top drive / traveling block: gentle travel. Drawworks: locked on the rig floor (never moved or rotated).
+    const dy = topDriveCycle * TD_AMPLITUDE;
     for (const t of topDriveObjs) t.obj.position.y = t.baseY + dy;
-
-    if (playing) drumAngle += dt * (action === "Drilling" ? 2.8 : 5.2) * speed * (topDriveCycle >= 0 ? 1 : -1);
     for (const d of drawworksObjs) {
-      // Rotate around drum center
-      d.obj.rotation.x = d.baseRotX + drumAngle;
+      const base = dwBase.get(d);
+      if (!base) dwBase.set(d, { p: d.position.clone(), r: [d.rotation.x, d.rotation.y, d.rotation.z] });
     }
 
-    // Update live readout status
+    // Status
+    const focusS = bitS;
+    const ff = samplePath(focusS);
     status.active = active;
     status.playing = playing;
     status.speed = speed;
@@ -628,7 +652,15 @@ export function createDownholeSequence(): DownholeSequenceController {
     status.toolSizeLabel = st.toolSizeLabel;
     status.standNumber = Math.max(1, Math.round(depthM / 27.5));
     status.rackedStands = rackedCount;
-    status.focusY = bitY;
+    status.focusY = ff.p.y;
+    status.focus = [ff.p.x, ff.p.y, ff.p.z];
+    status.tangent = [ff.t.x, ff.t.y, ff.t.z];
+  }
+
+  function activate() {
+    active = true;
+    root.visible = true;
+    for (const o of staticDownholeObjs) o.visible = false;
   }
 
   return {
@@ -639,24 +671,18 @@ export function createDownholeSequence(): DownholeSequenceController {
     bindRig,
     setActive(on: boolean) {
       if (on === active) return;
-      active = on;
-      root.visible = on;
-      if (on) {
-        for (const o of staticDownholeObjs) o.visible = false;
-        applyPose(0, true, true);
-      } else {
+      if (on) { activate(); applyPose(0, true, true); }
+      else {
+        active = false;
         playing = false;
+        root.visible = false;
         status.active = false;
         status.playing = false;
         restoreRig();
       }
     },
     setPlaying(on: boolean) {
-      if (on && !active) {
-        active = true;
-        root.visible = true;
-        for (const o of staticDownholeObjs) o.visible = false;
-      }
+      if (on && !active) activate();
       if (on && progress >= 0.995) progress = 0;
       playing = on;
       status.playing = playing;
@@ -670,55 +696,38 @@ export function createDownholeSequence(): DownholeSequenceController {
       if (on === halfPipe) return;
       halfPipe = on;
       status.halfPipe = on;
-      rebuildShellGeometries(on);
+      rebuildTubes();
+      if (active) applyPose(0, true, true);
     },
     setProgress(p: number) {
-      if (!active) {
-        active = true;
-        root.visible = true;
-        for (const o of staticDownholeObjs) o.visible = false;
-      }
+      if (!active) activate();
       progress = Math.max(0, Math.min(0.9999, p));
       applyPose(0, true, true);
     },
     jumpToStage(stageIndex: number) {
       const idx = Math.max(0, Math.min(SEQUENCE_STAGES.length - 1, stageIndex));
-      if (!active) {
-        active = true;
-        root.visible = true;
-        for (const o of staticDownholeObjs) o.visible = false;
-      }
-      // Jump to 35% into that stage so the action (bit drilling or casing running) is immediately visible!
+      if (!active) activate();
       const frac = SEQUENCE_STAGES[idx].kind === "casing" ? 0.58 : 0.38;
       progress = (idx + frac) / SEQUENCE_STAGES.length;
       applyPose(0, true, true);
     },
     update(dt: number, spinEnabled: boolean, flowEnabled: boolean) {
-      // Even when sequence is OFF, spin the GLB's BHA_Assembly (spiral MWD/stabilizer behind TriconeBit) when spin is enabled!
       if (!active) {
-        if (spinEnabled) {
-          for (const ex of extraSpinObjs) ex.obj.rotation.x += dt * 1.6;
-        }
+        if (spinEnabled) for (const ex of extraSpinObjs) ex.obj.rotation.x += dt * 1.6;
         return;
       }
       if (playing) {
         progress += (dt * speed) / TOTAL_BASE_SECONDS;
-        if (progress >= 0.9999) {
-          progress = 0.9999;
-          playing = false;
-        }
+        if (progress >= 0.9999) { progress = 0.9999; playing = false; }
       }
       applyPose(dt, spinEnabled, flowEnabled);
     },
     dispose() {
       restoreRig();
-      root.traverse((o) => {
-        const mesh = o as Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry?.dispose();
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats) m.dispose();
-      });
+      for (const rec of tubes) rec.t.mesh.geometry.dispose();
+      for (const m of [holeSurfMat, holeInterMat, holeMainMat, cemMat, casSurfMat, casInterMat, linerMat, drillPipeMat, mudDownMat, mudUpMat, standMat]) m.dispose();
+      standGeo.dispose();
+      for (const b of [...downBeads, ...upBeads]) b.geometry.dispose();
     },
   };
 }
