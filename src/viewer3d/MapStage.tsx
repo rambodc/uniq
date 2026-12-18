@@ -1,4 +1,6 @@
 // Full-stage MapLibre GL satellite view (Esri World Imagery) for the 3D Map tab.
+// Supports smooth full-depth fly-in (waits for both MapLibre moveend AND 3D satellite texture ready)
+// and Google Earth style smooth zoom-out when pulling back out of a 3D well pad.
 // Always loads MapLibre via loadMaplibre() + dynamic CSS import (required by core/maplibre.test.ts).
 import { useEffect, useRef, useState } from "react";
 import type { Map as MlMap, Marker as MlMarker } from "maplibre-gl";
@@ -12,15 +14,23 @@ const LABELS_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/Refer
 export function MapStage({
   wells,
   flyingWell,
+  zoomOutFrom,
   selectedId,
+  satReady,
+  fadingOut,
   onPickWell,
-  onLanded,
+  onFlyArrived,
+  onZoomOutDone,
 }: {
   wells: MapWell[];
   flyingWell: MapWell | null;
+  zoomOutFrom: MapWell | null;
   selectedId: string | null;
+  satReady: boolean;
+  fadingOut: boolean;
   onPickWell: (w: MapWell) => void;
-  onLanded: (w: MapWell) => void;
+  onFlyArrived: (w: MapWell) => void;
+  onZoomOutDone: () => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
@@ -28,10 +38,20 @@ export function MapStage({
   const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
+  const [flyFinishedId, setFlyFinishedId] = useState<string | null>(null);
 
   const onPickRef = useRef(onPickWell);
-  const onLandedRef = useRef(onLanded);
-  useEffect(() => { onPickRef.current = onPickWell; onLandedRef.current = onLanded; });
+  const onFlyArrivedRef = useRef(onFlyArrived);
+  const onZoomOutDoneRef = useRef(onZoomOutDone);
+  useEffect(() => {
+    onPickRef.current = onPickWell;
+    onFlyArrivedRef.current = onFlyArrived;
+    onZoomOutDoneRef.current = onZoomOutDone;
+  });
+
+  const initialCenter = zoomOutFrom ? [zoomOutFrom.lon, zoomOutFrom.lat] as [number, number] : [-116.5, 54.4] as [number, number];
+  const initialZoom = zoomOutFrom ? 17.5 : 5.4;
+  const initialPitch = zoomOutFrom ? 58 : 18;
 
   useEffect(() => {
     let disposed = false;
@@ -52,9 +72,9 @@ export function MapStage({
               { id: "labels", type: "raster", source: "labels", paint: { "raster-opacity": 0.78 } },
             ],
           },
-          center: [-116.5, 54.4],
-          zoom: 5.4,
-          pitch: 18,
+          center: initialCenter,
+          zoom: initialZoom,
+          pitch: initialPitch,
           bearing: 0,
           attributionControl: false,
         });
@@ -72,9 +92,28 @@ export function MapStage({
       mapRef.current?.remove();
       mapRef.current = null;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync markers for up to 160 wells (prioritising active/selected) so DOM markers stay snappy
+  // Google Earth pull-out animation: when entering map via zoom-out from a 3D pad, smoothly ease out to regional altitude
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !zoomOutFrom) return;
+    const t = setTimeout(() => {
+      map.easeTo({
+        center: [zoomOutFrom.lon, zoomOutFrom.lat],
+        zoom: 8.6,
+        pitch: 18,
+        bearing: 0,
+        duration: 1500,
+        essential: true,
+      });
+      map.once("moveend", () => onZoomOutDoneRef.current());
+    }, 60);
+    return () => clearTimeout(t);
+  }, [zoomOutFrom, mapReady]);
+
+  // Sync markers for up to 160 wells
   useEffect(() => {
     const map = mapRef.current, ml = mlRef.current;
     if (!map || !ml || !mapReady) return;
@@ -93,27 +132,34 @@ export function MapStage({
     }
   }, [wells, selectedId, mapReady]);
 
-  // Smooth cinematic fly-in onto the selected well's GPS pad, then hand off to the 3D rig
+  // Smooth cinematic fly-in onto the selected well's GPS pad: wait for MapLibre to actually reach z >= 17.5!
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !flyingWell) return;
-    let done = false;
-    const finish = () => { if (done) return; done = true; onLandedRef.current(flyingWell); };
-    const timer = setTimeout(finish, 2600);
-    map.once("moveend", () => { clearTimeout(timer); setTimeout(finish, 250); });
+    let cancelled = false;
+    const markDone = () => { if (!cancelled) setFlyFinishedId(flyingWell.id); };
+    const safety = setTimeout(markDone, 6500);
+    map.once("moveend", () => { clearTimeout(safety); markDone(); });
     map.flyTo({
       center: [flyingWell.lon, flyingWell.lat],
-      zoom: 17.2,
-      pitch: 58,
+      zoom: 17.8,
+      pitch: 60,
       bearing: 0,
-      speed: 1.4,
-      curve: 1.35,
+      duration: 2400,
+      curve: 1.4,
       essential: true,
     });
-    return () => { clearTimeout(timer); done = true; };
+    return () => { cancelled = true; clearTimeout(safety); };
   }, [flyingWell, mapReady]);
 
-  return <div className="v3d-mapstage" aria-label="Satellite map of Uniq Wells">
+  // Only hand off to the 3D rig once BOTH MapLibre's zoom-in has completed AND the 3D satellite ground texture is ready!
+  useEffect(() => {
+    if (flyingWell && flyFinishedId === flyingWell.id && satReady) {
+      onFlyArrivedRef.current(flyingWell);
+    }
+  }, [flyingWell, flyFinishedId, satReady]);
+
+  return <div className={fadingOut ? "v3d-mapstage is-fading" : "v3d-mapstage"} aria-label="Satellite map of Uniq Wells">
     <div ref={hostRef} className="v3d-mapcanvas" />
     {!mapReady && !mapError && <div className="v3d-loading"><BrandLoader label="Loading satellite map…" small /></div>}
     {mapError && <p className="v3d-msg">Could not load the satellite map. ({mapError})</p>}

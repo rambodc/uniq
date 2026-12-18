@@ -25,9 +25,9 @@ function loadTile(url: string): Promise<HTMLImageElement | null> {
 }
 
 function drawFallback(ctx: CanvasRenderingContext2D, size: number) {
-  ctx.fillStyle = "#545d48";
+  ctx.fillStyle = "#4d5942";
   ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = "#918c82";
+  ctx.fillStyle = "#8a857b";
   const pad = size * 0.16;
   ctx.fillRect((size - pad) / 2, (size - pad) / 2, pad, pad);
 }
@@ -38,7 +38,7 @@ export interface SatellitePadMesh {
   dispose(): void;
 }
 
-/** Builds a true-north satellite ground plane (-Z = North, +X = East) centered on (lat, lon). */
+/** Builds a true-north satellite ground plane (-Z = North, +X = East) centered on (lat, lon) beneath the lease mat. */
 export async function createSatellitePad(lat: number, lon: number, zoom = 17): Promise<SatellitePadMesh> {
   const grid = 5;
   const tilePx = 256;
@@ -73,15 +73,15 @@ export async function createSatellitePad(lat: number, lon: number, zoom = 17): P
   }
 
   if (loaded > 0) {
-    const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.36, size / 2, size / 2, size * 0.5);
+    const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.34, size / 2, size / 2, size * 0.5);
     grad.addColorStop(0, "rgba(0,0,0,0)");
-    grad.addColorStop(1, "rgba(56,52,42,0.85)");
+    grad.addColorStop(1, "rgba(74,80,72,0.92)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
   }
 
   const metresPerTile = (EARTH_CIRCUMFERENCE * Math.cos((lat * Math.PI) / 180)) / (2 ** zoom);
-  const spanMetres = metresPerTile * grid;
+  const spanMetres = Math.max(1200, metresPerTile * grid * 1.4);
 
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
@@ -89,10 +89,13 @@ export async function createSatellitePad(lat: number, lon: number, zoom = 17): P
 
   const geo = new PlaneGeometry(spanMetres, spanMetres);
   geo.rotateX(-Math.PI / 2);
-  const mat = new MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0.0 });
+  const mat = new MeshStandardMaterial({ map: tex, roughness: 0.96, metalness: 0.0 });
   const mesh = new Mesh(geo, mat);
   mesh.name = "Satellite_WellPad";
-  mesh.position.y = -0.02;
+  // Deliberate vertical separation below the lease pad (y=0.0) so the lease mat always sits cleanly on top with zero z-fighting.
+  mesh.position.y = -0.10;
+  mesh.renderOrder = 0;
+  mesh.frustumCulled = false;
   mesh.receiveShadow = true;
 
   return {
