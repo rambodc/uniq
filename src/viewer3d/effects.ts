@@ -15,12 +15,10 @@ export interface Effects {
 export function createEffects(renderer: WebGLRenderer, scene: Scene, camera: Camera, flags: EffectFlags, width: number, height: number): Effects {
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: 0 });
   composer.addPass(new RenderPass(scene, camera));
-  let ao: { setSize(w: number, h: number): void; configuration: Record<string, unknown> } | null = null;
   if (flags.ao) {
     const pass = new N8AOPostPass(scene, camera, width, height);
     Object.assign(pass.configuration, { aoRadius: 2.2, distanceFalloff: 1.2, intensity: 2.6, aoSamples: flags.aoHalfRes ? 12 : 16, denoiseSamples: 8, denoiseRadius: 10, halfRes: flags.aoHalfRes, gammaCorrection: false, screenSpaceRadius: false });
     composer.addPass(pass as unknown as Pass);
-    ao = pass;
   }
   if (flags.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
   let dof: DepthOfFieldEffect | null = null;
@@ -33,7 +31,10 @@ export function createEffects(renderer: WebGLRenderer, scene: Scene, camera: Cam
   composer.setSize(width, height, false);
   return {
     render(dt) { composer.render(dt); },
-    setSize(w, h) { composer.setSize(w, h, false); ao?.setSize(w, h); },
+    // composer.setSize already resizes every pass, N8AO included, to the drawing-buffer size (CSS size x pixel ratio).
+    // Calling ao.setSize(w, h) again with CSS pixels shrank the AO buffers on screens with pixel ratio > 1,
+    // which drew a scaled, offset ghost of the scene until the composer was rebuilt.
+    setSize(w, h) { composer.setSize(w, h, false); },
     setFocus(target) {
       if (!dof) return;
       dof.target = target;

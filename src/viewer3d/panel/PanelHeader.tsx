@@ -6,9 +6,9 @@ const SHORT: Record<Quality, string> = { low: "Low", medium: "Med", high: "High"
 export interface ModelChoice { id: string; name: string; description: string }
 
 /** Compact panel header: model picker and the quality pill. */
-export function PanelHeader({ choices, current, onPick, quality, auto, onQuality }: {
+export function PanelHeader({ choices, current, onPick, quality, onQuality }: {
   choices: ModelChoice[]; current: string; onPick: (id: string) => void;
-  quality?: Quality; auto?: boolean; onQuality?: (q: "auto" | Quality) => void;
+  quality?: Quality; onQuality?: (q: Quality) => void;
 }) {
   const desc = choices.find((c) => c.id === current)?.description;
   return <div className="v3d-head">
@@ -20,8 +20,7 @@ export function PanelHeader({ choices, current, onPick, quality, auto, onQuality
       <ChevronDown size={16} aria-hidden="true" />
     </label>
     {onQuality && quality && <div className="v3d-pill" role="radiogroup" aria-label="Quality">
-      <button type="button" role="radio" aria-checked={Boolean(auto)} className={auto ? "is-on" : ""} onClick={() => onQuality("auto")} title={auto ? "Auto · " + SHORT[quality] : "Auto"}>Auto</button>
-      {QUALITIES.map((q) => <button key={q} type="button" role="radio" aria-checked={!auto && quality === q} className={(!auto && quality === q ? "is-on" : "") + (auto && quality === q ? " is-auto" : "")} onClick={() => onQuality(q)}>{SHORT[q]}</button>)}
+      {QUALITIES.map((q) => <button key={q} type="button" role="radio" aria-checked={quality === q} className={quality === q ? "is-on" : ""} onClick={() => onQuality(q)}>{SHORT[q]}</button>)}
     </div>}
     {desc && <p className="v3d-desc">{desc}</p>}
   </div>;

@@ -26,7 +26,6 @@ html.v3d-on,html.v3d-on body{overflow:hidden}
 .v3d-pill{display:flex;gap:2px;padding:3px;border-radius:999px;border:1px solid var(--portal-line);background:color-mix(in srgb,var(--portal-text) 5%,transparent)}
 .v3d-pill button{flex:1;min-height:30px;padding:0 6px;border:0;border-radius:999px;background:transparent;color:var(--portal-muted);font:inherit;font-size:12px;font-weight:750;cursor:pointer;white-space:nowrap}
 .v3d-pill button.is-on{background:var(--accent);color:#fff}
-.v3d-pill button.is-auto{color:var(--portal-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 60%,transparent)}
 .v3d-pill button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .v3d-desc{margin:0;font-size:12px;line-height:1.4;color:var(--portal-muted)}
 .v3d-tabs{display:flex;gap:3px;padding:4px;border-radius:12px;background:color-mix(in srgb,var(--portal-text) 6%,transparent)}

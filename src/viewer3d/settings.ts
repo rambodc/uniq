@@ -10,8 +10,6 @@ export const QUALITY_LABELS: Record<Quality, string> = { low: "Low", medium: "Me
 export const GROUND_LABELS: Record<GroundStyle, string> = { gravel: "Gravel pad", grass: "Grass", mats: "Rig mats", off: "Off" };
 
 export interface ViewerSettings {
-  /** Auto: picked for this device and lowered when the frame rate stays under about 40. */
-  autoQuality: boolean;
   quality: Quality;
   time: TimeOfDay;
   hdri: boolean;
@@ -52,30 +50,16 @@ export const STORAGE_KEY = "uniqenergy-3d-settings-v3";
 
 export const isPhone = () => typeof navigator !== "undefined" && (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) || matchMedia("(pointer: coarse)").matches);
 
-/** Picks a starting preset from the GPU name: phones Medium at most, software GL Low, integrated Medium, Apple silicon and discrete GPUs High. */
-export function detectQuality(): Quality {
-  let gpu = "";
-  try {
-    const gl = document.createElement("canvas").getContext("webgl2") as WebGL2RenderingContext | null;
-    const ext = gl?.getExtension("WEBGL_debug_renderer_info");
-    gpu = String((ext && gl?.getParameter(ext.UNMASKED_RENDERER_WEBGL)) || gl?.getParameter(gl.RENDERER) || "");
-    gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    if (!gl) return "low";
-  } catch { return "low"; }
-  if (/SwiftShader|llvmpipe|Software|Microsoft Basic/i.test(gpu)) return "low";
-  if (isPhone()) return /Mali-[4T]|Adreno \(TM\) [345]\d\d|PowerVR/i.test(gpu) ? "low" : "medium";
-  if (/NVIDIA|GeForce|RTX|Quadro|Radeon|AMD|Apple M\d|Apple GPU/i.test(gpu)) return "high";
-  return "medium";
-}
+/** Every load starts on High, on desktop and on phones alike (no Auto). */
+export const DEFAULT_QUALITY: Quality = "high";
 
 export function presetSettings(quality: Quality, base: ViewerSettings): ViewerSettings {
   return { ...base, quality, ...PRESETS[quality] };
 }
 
 export function defaultSettings(): ViewerSettings {
-  const quality = detectQuality();
+  const quality = DEFAULT_QUALITY;
   return {
-    autoQuality: true,
     quality,
     time: "golden",
     ...PRESETS[quality],
@@ -102,11 +86,12 @@ export function loadSettings(): ViewerSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return base;
-    const saved = JSON.parse(raw) as Partial<ViewerSettings>;
+    const saved = JSON.parse(raw) as Partial<ViewerSettings> & { autoQuality?: boolean };
     const merged = { ...base, ...saved, labels: false };
-    // Auto keeps re-picking for the device, but never above what the saved choice dropped to.
-    if (merged.autoQuality && saved.quality && QUALITIES.indexOf(saved.quality) > QUALITIES.indexOf(base.quality)) Object.assign(merged, presetSettings(base.quality, merged));
-    return merged;
+    delete (merged as { autoQuality?: boolean }).autoQuality;
+    // Quality is never restored from the last visit: a saved Auto/Low choice used to bring the viewer back stuck on Low.
+    // Every load starts on High; a manual pick applies for the current session only.
+    return { ...presetSettings(DEFAULT_QUALITY, merged), quality: DEFAULT_QUALITY };
   } catch { return base; }
 }
 
