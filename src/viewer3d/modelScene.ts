@@ -276,6 +276,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const seq = createDownholeSequence();
   modelRoot.add(seq.root);
   let seqFollowCam = false;
+  /** Close follow-the-bit framing: sits off to the +Z side, a little behind the bit, so the slim BHA and bit read clearly. */
+  function seqFollowPose(focus: Vector3, tangent: Vector3) {
+    return focus.clone().addScaledVector(tangent, -3.2).add(new Vector3(-1.6, 1.4, 8.5));
+  }
   let paused = false;
   const fpsWin = { frames: 0, start: performance.now(), fps: 60 };
 
@@ -593,7 +597,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       markerRoot.add(ring, tag);
     }
   }
-  function updateMarkers() { markerRoot.visible = Boolean(settings?.markers) && (follow.active || cutaway); }
+  function updateMarkers() { markerRoot.visible = Boolean(settings?.markers) && !seq.active && (follow.active || cutaway); }
 
   // ---------- flow, labels, model ----------
   function flowTube(curve: CurvePath<Vector3>, radius: number, color: Color, o: { speed: number; spacing: number; base: number; opacity: number; streaks: number; phase: number; order: number; name: string }) {
@@ -766,7 +770,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const wantCut = under || Boolean(currentView?.cutaway) || seq.active;
     if (wantCut !== cutaway) setCutaway(wantCut);
     const inSlab = (p: Vector3) => slabBoxes.some((b) => b.containsPoint(p));
-    const hideSlabs = under && (inSlab(camera.position) || (inSlab(controls.target) && camera.position.distanceTo(controls.target) < 240));
+    const hideSlabs = seq.active || (under && (inSlab(camera.position) || (inSlab(controls.target) && camera.position.distanceTo(controls.target) < 240)));
     for (const o of followHide) o.visible = !hideSlabs;
     if (under) {
       const d = camera.position.distanceTo(controls.target);
@@ -820,10 +824,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       mixer?.update(dt); for (const m of flowMats) m.uniforms.uTime.value = t;
       if (settings?.spin) for (const b of bitSpin) b.node.rotateOnAxis(b.axis, b.rate * dt);
       seq.update(dt, Boolean(settings?.spin), Boolean(settings?.flow));
+      if (seq.active && markerRoot.visible) markerRoot.visible = false;
       if (seq.active && seqFollowCam && !director.busy && !walk.active) {
-        const fy = seq.status.focusY;
-        const desiredTarget = new Vector3(0, fy + 2, 0);
-        const desiredPos = new Vector3(-3.5, fy + 9, 26);
+        const desiredTarget = new Vector3(...seq.status.focus);
+        const desiredPos = seqFollowPose(desiredTarget, new Vector3(...seq.status.tangent));
         const k = 1 - Math.exp(-dt * 4.0);
         camera.position.lerp(desiredPos, k);
         controls.target.lerp(desiredTarget, k);
@@ -986,15 +990,16 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       }
       seqFollowCam = preset === "follow-bit";
       if (preset === "follow-bit") {
-        const fy = seq.status.focusY;
-        flyTo(new Vector3(-3.5, fy + 9, 26), new Vector3(0, fy + 2, 0), true, false);
+        const f = new Vector3(...seq.status.focus);
+        flyTo(seqFollowPose(f, new Vector3(...seq.status.tangent)), f, true, false);
       } else if (preset === "half-pipe") {
-        flyTo(new Vector3(-8, -58, 72), new Vector3(0, -78, 0), true, false);
+        const f = new Vector3(...seq.status.focus);
+        flyTo(f.clone().add(new Vector3(-2.5, 3.5, 13)), f, true, false);
       } else if (preset === "rig-floor") {
-        setCutaway(false);
-        flyTo(new Vector3(-22, 30, 34), new Vector3(0, 22, 0), true, false);
+        setCutaway(true);
+        flyTo(new Vector3(-13, 1.5, 19), new Vector3(0, 3, 0), true, false);
       } else {
-        flyTo(new Vector3(-18, -95, 195), new Vector3(0, -108, 0), true, false);
+        flyTo(new Vector3(30, -110, 250), new Vector3(95, -170, 0), true, false);
       }
       emitStatus();
     },

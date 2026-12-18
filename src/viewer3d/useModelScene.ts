@@ -6,7 +6,7 @@ import type { EngineStatus, FocusItem, MetaDownhole, ModelScene } from "./modelS
 import type { TeachingCardData } from "./TeachingCard";
 import { isPhone, type ViewerSettings } from "./settings";
 
-export const NO_STATUS: EngineStatus = { fps: 0, trace: { state: "off", pct: 0 }, follow: { active: false, playing: false, md: 0, tvd: 0, length: 0 }, orbit: false, under: false, depth: 0, walk: false, walkY: 0, seq: { active: false, playing: false, speed: 1, halfPipe: true, progress: 0.08, stageIndex: 0, stageLabel: "1. Drill Surface Hole", action: "Drilling", depthM: 280, toolSizeLabel: '311 mm (12-1/4") bit', standNumber: 10, rackedStands: 0, focusY: -28 } };
+export const NO_STATUS: EngineStatus = { fps: 0, trace: { state: "off", pct: 0 }, follow: { active: false, playing: false, md: 0, tvd: 0, length: 0 }, orbit: false, under: false, depth: 0, walk: false, walkY: 0, seq: { active: false, playing: false, speed: 1, halfPipe: true, progress: 0.08, stageIndex: 0, stageLabel: "1. Drill Surface Hole", action: "Drilling", depthM: 280, toolSizeLabel: '311 mm (12-1/4") bit', standNumber: 10, rackedStands: 0, focusY: -28, focus: [0, -28, 0], tangent: [0, -1, 0] } };
 export interface SceneInfo { focus: FocusItem[]; downhole?: MetaDownhole; bit: boolean }
 
 export function canRenderWebGL() { try { const c = document.createElement("canvas"); return Boolean(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
