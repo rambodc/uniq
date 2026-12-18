@@ -21,6 +21,7 @@ import { ThemeProvider } from "./auth/Theme";
 import ReportButton from "./report/ReportButton";
 import "./auth/portal.css";
 import RouteErrorBoundary from "./core/RouteErrorBoundary";
+import { onRouteChange } from "./core/versionCheck";
 
 function PortalFrame() { return <ThemeProvider><Outlet /><ReportButton /></ThemeProvider>; }
 
@@ -34,6 +35,8 @@ function RouteMetadata() {
     robots.content = "noindex, nofollow";
     document.title = "Workspace | UniqEnergy";
   }, [pathname]);
+  // After a new deploy, moving to another page loads that page fresh (src/core/versionCheck.ts).
+  useEffect(() => { void onRouteChange(pathname); }, [pathname]);
   return null;
 }
 
