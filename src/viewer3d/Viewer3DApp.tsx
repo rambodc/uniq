@@ -5,7 +5,7 @@ import { ThemeToggle } from "../auth/Theme";
 import { miniAppById } from "../auth/miniApps";
 import { BrandLoader } from "../core/loaders";
 import { MODELS, TAB_LABELS, modelById, type ModelTab, type ViewerModel } from "./models";
-import { QUALITY_LABELS, detectQuality, loadSettings, presetSettings, saveSettings, type Quality, type ViewerSettings } from "./settings";
+import { loadSettings, presetSettings, saveSettings, type Quality, type ViewerSettings } from "./settings";
 import { useModelScene } from "./useModelScene";
 import { PanelHeader } from "./panel/PanelHeader";
 import { TAB_REGISTRY } from "./panel/tabs";
@@ -63,8 +63,6 @@ function TopBar() {
 function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: string) => void }) {
   usePageClass();
   const [settings, setSettings] = useState<ViewerSettings>(loadSettings);
-  const [notice, setNotice] = useState<string | null>(null);
-  const onSlow = useCallback((lower: Quality) => { setSettings((s) => (s.autoQuality ? presetSettings(lower, s) : s)); setNotice("Quality lowered to " + QUALITY_LABELS[lower] + " to keep it smooth"); }, []);
   const [selectedWell, setSelectedWell] = useState<MapWell | null>(null);
   const [flyingWell, setFlyingWell] = useState<MapWell | null>(null);
   const [zoomOutFrom, setZoomOutFrom] = useState<MapWell | null>(null);
@@ -84,7 +82,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
     setTabState("map");
   }, [selectedWell]);
 
-  const { stage, canvas, labelHost, scene, webgl, ready, progress, error, status, info, teachingCard } = useModelScene(model, settings, { onSlow, onZoomOutToMap });
+  const { stage, canvas, labelHost, scene, webgl, ready, progress, error, status, info, teachingCard } = useModelScene(model, settings, { onZoomOutToMap });
   const [view, setView] = useState(model.views[0]?.camera ?? "");
   const [wholeOrbit, setWholeOrbit] = useState(false);
   const { open: sheetOpen, setOpen: setSheetOpen, isMobile } = useSheet();
@@ -102,11 +100,10 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const [usingFallback, setUsingFallback] = useState(false);
 
   useEffect(() => { saveSettings(settings); }, [settings]);
-  useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(null), 4500); return () => clearTimeout(t); }, [notice]);
 
   const set = useCallback(<K extends keyof ViewerSettings>(key: K, value: ViewerSettings[K]) => setSettings((s) => ({ ...s, [key]: value })), []);
   const flip = useCallback((key: FlipKey) => setSettings((s) => ({ ...s, [key]: !s[key] })), []);
-  const pickQuality = (q: "auto" | Quality) => setSettings((s) => (q === "auto" ? { ...presetSettings(detectQuality(), s), autoQuality: true } : { ...presetSettings(q, s), autoQuality: false }));
+  const pickQuality = (q: Quality) => setSettings((s) => presetSettings(q, s));
   const pickView = useCallback((camera: string) => { setView(camera); scene?.setView(camera); }, [scene]);
 
 
@@ -250,7 +247,6 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
           </div>
         </div>
       )}
-      {notice && <div className="v3d-badge is-note" role="status">{notice}</div>}
       {isMobile && !sheetOpen && (
         <button type="button" className="v3d-mmenu-btn" aria-label="Open viewer menu" onClick={() => setSheetOpen(true)}>
           <SlidersHorizontal size={15} aria-hidden="true" />
@@ -268,7 +264,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
           </button>
         </div>
       )}
-      <PanelHeader choices={CHOICES} current={model.id} onPick={onPick} quality={settings.quality} auto={settings.autoQuality} onQuality={pickQuality} />
+      <PanelHeader choices={CHOICES} current={model.id} onPick={onPick} quality={settings.quality} onQuality={pickQuality} />
       <div className="v3d-tabs" role="tablist" aria-label={model.name + " options"}>
         {tabs.map((t) => { const Icon = TAB_REGISTRY[t]!.Icon; return <button key={t} type="button" role="tab" id={"v3d-tab-" + t} aria-selected={tab === t} aria-controls="v3d-pane" className={tab === t ? "v3d-tab is-on" : "v3d-tab"} onClick={() => pickTab(t)}>
           <Icon size={14} aria-hidden="true" /><span>{TAB_LABELS[t]}</span>

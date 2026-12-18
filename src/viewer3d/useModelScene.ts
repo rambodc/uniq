@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ViewerModel } from "./models";
 import type { EngineStatus, FocusItem, MetaDownhole, ModelScene } from "./modelScene";
 import type { TeachingCardData } from "./TeachingCard";
-import { isPhone, type Quality, type ViewerSettings } from "./settings";
+import { isPhone, type ViewerSettings } from "./settings";
 
 export const NO_STATUS: EngineStatus = { fps: 0, trace: { state: "off", pct: 0 }, follow: { active: false, playing: false, md: 0, tvd: 0, length: 0 }, orbit: false, under: false, depth: 0, walk: false, walkY: 0, seq: { active: false, playing: false, speed: 1, halfPipe: true, progress: 0.08, stageIndex: 0, stageLabel: "1. Drill Surface Hole", action: "Drilling", depthM: 280, toolSizeLabel: '311 mm (12-1/4") bit', standNumber: 10, rackedStands: 0, focusY: -28 } };
 export interface SceneInfo { focus: FocusItem[]; downhole?: MetaDownhole; bit: boolean }
@@ -14,17 +14,17 @@ export function canRenderWebGL() { try { const c = document.createElement("canva
 export function useModelScene(
   model: ViewerModel,
   settings: ViewerSettings,
-  opts: { onSlow?: (lower: Quality) => void; onZoomOutToMap?: () => void } = {},
+  opts: { onZoomOutToMap?: () => void } = {},
 ) {
   const stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), labelHost = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<ModelScene | null>(null), settingsRef = useRef(settings), slowRef = useRef(opts.onSlow), zoomOutRef = useRef(opts.onZoomOutToMap);
+  const sceneRef = useRef<ModelScene | null>(null), settingsRef = useRef(settings), zoomOutRef = useRef(opts.onZoomOutToMap);
   const [webgl] = useState(() => typeof document === "undefined" || canRenderWebGL());
   const [ready, setReady] = useState(false), [progress, setProgress] = useState(0), [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<EngineStatus>(NO_STATUS);
   const [teachingCard, setTeachingCard] = useState<TeachingCardData | null>(null);
   const [info, setInfo] = useState<SceneInfo>({ focus: [], bit: false });
   const [scene, setScene] = useState<ModelScene | null>(null);
-  useEffect(() => { slowRef.current = opts.onSlow; zoomOutRef.current = opts.onZoomOutToMap; });
+  useEffect(() => { zoomOutRef.current = opts.onZoomOutToMap; });
 
   useEffect(() => { settingsRef.current = settings; sceneRef.current?.apply(settings); }, [settings]);
 
@@ -38,7 +38,6 @@ export function useModelScene(
       const scene = createModelScene(canvas.current, labelHost.current, model, {
         mobile: isPhone(), onProgress: setProgress, onError: setError, onStatus: setStatus,
         onReady: () => { setInfo(scene.info()); setReady(true); },
-        onSlow: (lower) => slowRef.current?.(lower),
         onTeachingCard: setTeachingCard,
         onZoomOutToMap: () => zoomOutRef.current?.(),
       });

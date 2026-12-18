@@ -11,7 +11,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { ModelView, Vec3, ViewerModel } from "./models";
-import { QUALITIES, QUALITY_PARAMS, type GroundStyle, type Quality, type TimeOfDay, type ViewerSettings } from "./settings";
+import { QUALITY_PARAMS, type GroundStyle, type Quality, type TimeOfDay, type ViewerSettings } from "./settings";
 import { ContactShadows } from "./contactShadows";
 import { atDepth, buildHolePath, type HolePath } from "./hole";
 import type { Effects } from "./effects";
@@ -105,8 +105,6 @@ export interface SceneOptions {
   onReady?: () => void;
   onError?: (message: string) => void;
   onStatus?: (status: EngineStatus) => void;
-  /** Auto quality: the frame rate stayed low, so the app should step down to this preset. */
-  onSlow?: (lower: Quality) => void;
   /** Floating 3D-anchored glass teaching card projected to stage pixels. */
   onTeachingCard?: (card: TeachingCardData | null) => void;
   /** Google Earth pull-out: user zoomed out past the overview cap on a Map-opened well. */
@@ -279,7 +277,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   modelRoot.add(seq.root);
   let seqFollowCam = false;
   let paused = false;
-  const fpsWin = { frames: 0, start: performance.now(), slow: 0, warmUntil: Infinity, fps: 60 };
+  const fpsWin = { frames: 0, start: performance.now(), fps: 60 };
 
   const camMeta = (name: string) => meta.cameras?.find((c) => c.name === name);
   const quality = () => QUALITY_PARAMS[settings?.quality ?? "medium"];
@@ -733,7 +731,6 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       setView(currentView?.camera ?? model.views[0]?.camera ?? "", false);
       renderer.compile(scene, camera);
       renderOnce(0);
-      fpsWin.warmUntil = performance.now() + 4000;
       opts.onReady?.();
     } catch (err) {
       if (!disposed) opts.onError?.(err instanceof Error ? err.message : String(err));
@@ -754,7 +751,6 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (changed("quality") && contact && model.ground) { scene.remove(contact.plane); contact.dispose(); contact = new ContactShadows(model.ground.contact, QUALITY_PARAMS[s.quality].contactRes); scene.add(contact.plane); applyGround(s.ground); }
     syncEffects(); syncTracer();
     if (changed("pathTrace") || changed("time") || changed("hdri") || changed("ground")) { traceDirty = true; markMoved(); }
-    fpsWin.slow = 0; fpsWin.warmUntil = performance.now() + 3000;
     if (loaded && !running) renderOnce(0);
   }
 
@@ -838,13 +834,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     updateLabelVisibility();
     syncTeachingCard();
     renderOnce(dt);
-    // Frame-rate watch for auto quality (not while path tracing, which is meant to be slow).
+    // Frame-rate reading for the status display.
     fpsWin.frames++;
     if (now - fpsWin.start >= 2000) {
       fpsWin.fps = (fpsWin.frames * 1000) / (now - fpsWin.start); fpsWin.frames = 0; fpsWin.start = now;
-      if (settings?.autoQuality && !settings.pathTrace && now > fpsWin.warmUntil && fpsWin.fps < 40) {
-        if (++fpsWin.slow >= 2) { const i = QUALITIES.indexOf(settings.quality); if (i > 0) opts.onSlow?.(QUALITIES[i - 1]); fpsWin.slow = 0; fpsWin.warmUntil = now + 4000; }
-      } else fpsWin.slow = 0;
     }
     if (now - statusAt > 200) { statusAt = now; emitStatus(); }
   }
@@ -1015,7 +1008,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     },
     setFollowPlaying(on) { if (!follow.active) { if (on) startFollow(); return; } if (on && hole && follow.md >= hole.length - 1) follow.md = 0; follow.playing = on; emitStatus(); },
     setFollowDepth(md) { if (!hole) return; if (!follow.active) startFollow(); follow.playing = false; follow.md = Math.max(0, Math.min(hole.length, md)); markMoved(); emitStatus(); },
-    start() { if (running || disposed || paused) return; running = true; clock.getDelta(); fpsWin.start = performance.now(); fpsWin.frames = 0; fpsWin.warmUntil = performance.now() + 3000; renderer.setAnimationLoop(frame); },
+    start() { if (running || disposed || paused) return; running = true; clock.getDelta(); fpsWin.start = performance.now(); fpsWin.frames = 0; renderer.setAnimationLoop(frame); },
     stop() { running = false; renderer.setAnimationLoop(null); },
     dispose() {
       disposed = true; running = false; renderer.setAnimationLoop(null); detachKeys(); walk.dispose(); seq.dispose(); satPad?.dispose(); director.dispose(); controls.dispose();
