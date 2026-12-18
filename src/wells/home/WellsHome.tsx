@@ -10,6 +10,7 @@ import type { GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, Crosshair, Layers, Minus, Navigation, Plus, Search, X } from "lucide-react";
 import { ThemeToggle, usePortalTheme } from "../../auth/Theme";
 import { useAuth } from "../../auth/AuthContext";
+import { useEmbed } from "../../embed/EmbedContext";
 import { cachedIndex, dayLabel, loadWellAer, inSegment, loadIndex, matches, type WellRow } from "../data";
 import { legColor } from "../overview/model";
 import { loadGeo, mapPosition, STATUS_COLORS, STATUS_LABELS, statusKey, toLngLat, type GeoIndex, type GeoLeg, type StatusKey } from "../geo";
@@ -103,6 +104,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const navigate = useNavigate();
   const search = params.toString();
   const { user } = useAuth();
+  const embed = useEmbed();
   const uid = user?.uid;
   const theme = usePortalTheme();
 
@@ -720,7 +722,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
 
   const mapBox = <section className={`wh-mapwrap${optsOpen ? " opts" : ""}`} aria-label="Wells map">
     <div className="wh-map" ref={box} />
-    <Link className="wh-fback" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={20} aria-hidden="true" /></Link>
+    {embed.active ? (embed.hideBack ? null : <button type="button" className="wh-fback" onClick={embed.close} aria-label="Back"><ArrowLeft size={20} aria-hidden="true" /></button>) : <Link className="wh-fback" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={20} aria-hidden="true" /></Link>}
     <h1 className="wh-mtitle">Uniq Wells</h1>
     <button type="button" className={`wh-opt${optsOpen ? " on" : ""}`} aria-label={optsOpen ? "Hide map options" : "Map options"} aria-expanded={optsOpen} onClick={() => setOptsOpen(!optsOpen)}>{optsOpen ? <X size={20} aria-hidden="true" /> : <Layers size={20} aria-hidden="true" />}</button>
     {failed && <p className="wh-fail">The map could not start in this browser.</p>}
@@ -744,8 +746,8 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       <button type="button" className="wh-handle" aria-label="Resize panel (drag, or double-click to reset)"
         title="Drag to widen the panel · double-click to reset" {...left.handle}><i /></button>
       <div className="wh-top">
-        <Link className="wh-back" to="/dashboard"><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></Link>
-        <Link className="wh-brand" to="/dashboard" aria-label="UniqEnergy home"><img src="/brand/uniqenergy-mark-64.png" alt="" width={22} height={22} /><span>UniqEnergy</span></Link>
+        {embed.active ? (embed.hideBack ? null : <button type="button" className="wh-back" onClick={embed.close}><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></button>) : <Link className="wh-back" to="/dashboard"><ArrowLeft size={18} aria-hidden="true" /><span>Back</span></Link>}
+        {embed.active ? <span className="wh-brand" aria-label="UniqEnergy"><img src="/brand/uniqenergy-mark-64.png" alt="" width={22} height={22} /><span>UniqEnergy</span></span> : <Link className="wh-brand" to="/dashboard" aria-label="UniqEnergy home"><img src="/brand/uniqenergy-mark-64.png" alt="" width={22} height={22} /><span>UniqEnergy</span></Link>}
         <ThemeToggle />
       </div>
       <h1 className="wh-ptitle">Uniq Wells</h1>

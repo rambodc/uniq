@@ -16,6 +16,8 @@ const session = vi.hoisted(() => ({
   profile: null,
   miniApps: [] as string[],
   refreshAccess: async () => {},
+  isExternal: false,
+  allowedPartnerApps: [] as string[],
 }));
 vi.mock("./auth/AuthContext", () => ({ AuthProvider: ({ children }: { children: ReactNode }) => children, useAuth: () => session }));
 vi.mock("./public/PublicSite", () => ({ default: () => <span>Public site</span> }));
@@ -37,6 +39,8 @@ beforeEach(() => {
   session.accessLoading = false;
   session.accessError = null;
   session.can = () => false;
+  session.isExternal = false;
+  session.allowedPartnerApps = [];
 });
 
 describe("workspace routes", () => {
@@ -68,6 +72,16 @@ describe("workspace routes", () => {
     expect(render("/inventory-bot")).toContain("Inventory Bot");
     expect(render("/inventory-bot/tickets/xpress_WBFS-DT-1")).toContain("Inventory Bot");
     expect(render("/users")).toContain("User access");
+  });
+  it("locks external partner sessions strictly to their allowed mini app", () => {
+    session.user = { emailVerified: false };
+    session.isExternal = true;
+    session.allowedPartnerApps = ["inventory"];
+    session.can = (id) => id === "inventoryBot";
+    expect(render("/inventory-bot")).toContain("Inventory Bot");
+    expect(render("/dashboard")).toContain("Access restricted");
+    expect(render("/users")).toContain("Access restricted");
+    expect(render("/contact-inbox")).toContain("Access restricted");
   });
   it("keeps the public site on marketing routes", () => {
     expect(render("/")).toContain("Public site");

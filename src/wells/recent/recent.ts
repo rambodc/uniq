@@ -46,6 +46,7 @@ function start(uid: string) {
   stop?.(); current = uid;
   try { items = cleanRecent(JSON.parse(localStorage.getItem(lsKey(uid)) || "[]")); } catch { items = []; }
   emit();
+  if (uid.startsWith("ext_")) return;
   stop = onSnapshot(ref(uid), (snap) => {
     if (writing || current !== uid) return;
     items = cleanRecent(snap.data()?.items);
@@ -55,6 +56,7 @@ function start(uid: string) {
 }
 function save(uid: string) {
   try { localStorage.setItem(lsKey(uid), JSON.stringify(items)); } catch { /* private mode */ }
+  if (uid.startsWith("ext_")) return;
   if (timer) clearTimeout(timer);
   writing = true;
   timer = setTimeout(() => {
