@@ -5,8 +5,10 @@ import App from "./App";
 import { isPrivatePage } from "./auth/privatePaths";
 import "./styles.css";
 import { installStaleBuildReload } from "./core/staleReload";
+import { installVersionCheck } from "./core/versionCheck";
 
 installStaleBuildReload();
+installVersionCheck();
 
 const root = document.getElementById("root")!;
 if (isPrivatePage(location.pathname)) {
