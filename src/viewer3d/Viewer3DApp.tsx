@@ -11,6 +11,7 @@ import { PanelHeader } from "./panel/PanelHeader";
 import { TAB_REGISTRY } from "./panel/tabs";
 import type { FlipKey, MapTabState, TabContext } from "./panel/types";
 import { MapStage } from "./MapStage";
+import { TeachingCard } from "./TeachingCard";
 import { WalkTouchPad } from "./WalkTouchPad";
 import { loadMapWells, type MapWell } from "./wellData";
 import "./viewer3d.css";
@@ -58,18 +59,41 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const [settings, setSettings] = useState<ViewerSettings>(loadSettings);
   const [notice, setNotice] = useState<string | null>(null);
   const onSlow = useCallback((lower: Quality) => { setSettings((s) => (s.autoQuality ? presetSettings(lower, s) : s)); setNotice("Quality lowered to " + QUALITY_LABELS[lower] + " to keep it smooth"); }, []);
-  const { stage, canvas, labelHost, scene, webgl, ready, progress, error, status, info } = useModelScene(model, settings, { onSlow });
+  const [selectedWell, setSelectedWell] = useState<MapWell | null>(null);
+  const [flyingWell, setFlyingWell] = useState<MapWell | null>(null);
+  const [zoomOutFrom, setZoomOutFrom] = useState<MapWell | null>(null);
+  const [satReady, setSatReady] = useState(false);
+  const [fadingOut, setFadingOut] = useState(false);
+  const [mapMode, setMapMode] = useState<"map" | "flying" | "landed">("map");
+
+
+  const [tab, setTabState] = useState<ModelTab>(model.tabs[0] ?? "explore");
+
+  const onZoomOutToMap = useCallback(() => {
+    if (!selectedWell) return;
+    setFlyingWell(null);
+    setFadingOut(false);
+    setZoomOutFrom(selectedWell);
+    setMapMode("map");
+    setTabState("map");
+  }, [selectedWell]);
+
+  const { stage, canvas, labelHost, scene, webgl, ready, progress, error, status, info, teachingCard } = useModelScene(model, settings, { onSlow, onZoomOutToMap });
   const [view, setView] = useState(model.views[0]?.camera ?? "");
   const [wholeOrbit, setWholeOrbit] = useState(false);
   const [sheetOpen, setSheetOpen] = useSheet();
+  // Esc closes the floating 3D teaching card when not walking
+  useEffect(() => {
+    if (!teachingCard || status.walk) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") scene?.clearTeachingCard(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [teachingCard, status.walk, scene]);
 
   // Satellite Map tab state (lazy-loaded on first open of Map tab)
   const [wells, setWells] = useState<MapWell[]>([]);
   const [wellsLoaded, setWellsLoaded] = useState(false);
   const [usingFallback, setUsingFallback] = useState(false);
-  const [selectedWell, setSelectedWell] = useState<MapWell | null>(null);
-  const [flyingWell, setFlyingWell] = useState<MapWell | null>(null);
-  const [mapMode, setMapMode] = useState<"map" | "flying" | "landed">("map");
 
   useEffect(() => { saveSettings(settings); }, [settings]);
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(null), 4500); return () => clearTimeout(t); }, [notice]);
@@ -79,7 +103,6 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const pickQuality = (q: "auto" | Quality) => setSettings((s) => (q === "auto" ? { ...presetSettings(detectQuality(), s), autoQuality: true } : { ...presetSettings(q, s), autoQuality: false }));
   const pickView = useCallback((camera: string) => { setView(camera); scene?.setView(camera); }, [scene]);
 
-  const [tab, setTabState] = useState<ModelTab>(model.tabs[0] ?? "explore");
 
   useEffect(() => {
     if (tab !== "map" || wellsLoaded) return;
@@ -94,29 +117,41 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   }, [tab, wellsLoaded]);
 
   const pickWell = useCallback((w: MapWell) => {
+    setZoomOutFrom(null);
+    setFadingOut(false);
+    setSatReady(false);
     setSelectedWell(w);
     setFlyingWell(w);
     setMapMode("flying");
     setWholeOrbit(false);
     if (status.walk) scene?.exitWalk();
-    void scene?.setSatellitePad(w.lat, w.lon);
+    void (scene ? scene.setSatellitePad(w.lat, w.lon) : Promise.resolve()).finally(() => setSatReady(true));
   }, [scene, status.walk]);
 
-  const onMapLanded = useCallback((w: MapWell) => {
-    setFlyingWell(null);
+  const onFlyArrived = useCallback((w: MapWell) => {
     setSelectedWell(w);
-    setMapMode("landed");
-  }, []);
+    setFadingOut(true);
+    scene?.landOnSatellitePad();
+    setTimeout(() => {
+      setFlyingWell(null);
+      setFadingOut(false);
+      setMapMode("landed");
+    }, 360);
+  }, [scene]);
 
   const showMap = useCallback(() => {
     setFlyingWell(null);
+    setFadingOut(false);
+    setZoomOutFrom(selectedWell);
     setMapMode("map");
     setTabState("map");
-  }, []);
+  }, [selectedWell]);
 
   const clearPad = useCallback(() => {
     setSelectedWell(null);
     setFlyingWell(null);
+    setZoomOutFrom(null);
+    setFadingOut(false);
     setMapMode("map");
     scene?.clearSatellitePad();
   }, [scene]);
@@ -134,13 +169,16 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   const trace = status.trace, f = status.follow;
 
   return <div className="v3d" style={{ "--accent": miniAppById("viewer3d").accent } as CSSProperties}>
-    <div className="v3d-stage" ref={stage}>
+    <div className="v3d-stage" ref={stage} data-walk-y={status.walk ? status.walkY : undefined}>
       {webgl ? <canvas ref={canvas} className={ready ? "v3d-canvas is-ready" : "v3d-canvas"} role="img" aria-label={model.name + " in 3D. Drag to turn the view; click a part to fly to it; arrow up and down move the camera up and down."} />
         : <p className="v3d-msg">This device cannot show 3D (WebGL is off or not supported).</p>}
       <div className="v3d-label-host" ref={labelHost} />
       {webgl && !ready && !error && !showMapStage && <div className="v3d-loading"><BrandLoader label={"Loading " + model.name + "…"} sub={progress ? progress + "%" : undefined} /></div>}
       {error && <p className="v3d-msg">The {model.name} model did not load. Reload the page to try again. ({error})</p>}
-      {showMapStage && <MapStage wells={wells} flyingWell={flyingWell} selectedId={selectedWell?.id ?? null} onPickWell={pickWell} onLanded={onMapLanded} />}
+      {showMapStage && <MapStage wells={wells} flyingWell={flyingWell} zoomOutFrom={zoomOutFrom} selectedId={selectedWell?.id ?? null} satReady={satReady} fadingOut={fadingOut} onPickWell={pickWell} onFlyArrived={onFlyArrived} onZoomOutDone={() => setZoomOutFrom(null)} />}
+      {ready && !showMapStage && teachingCard && !status.walk && !f.active && (
+        <TeachingCard card={teachingCard} onClose={() => scene?.clearTeachingCard()} />
+      )}
       {ready && !showMapStage && trace.state !== "off" && <div className="v3d-badge" role="status">
         <Sparkles size={13} aria-hidden="true" />
         {trace.state === "preparing" ? "Preparing ray tracing…" : trace.state === "failed" ? "Ray tracing is not available here" : trace.state === "waiting" ? "Ray-traced: hold still" : trace.state === "done" ? "Ray-traced" : "Ray tracing " + trace.pct + "%"}
@@ -167,7 +205,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
             </span>
           </span>
           <span className="v3d-north" title="Oriented to true north"><Compass size={13} aria-hidden="true" />N</span>
-          <button type="button" className="v3d-stripbtn" onClick={showMap}><MapIcon size={13} aria-hidden="true" /><span>Wells</span></button>
+          <button type="button" className="v3d-stripbtn" onClick={showMap}><MapIcon size={13} aria-hidden="true" /><span>Back to Map</span></button>
           <button type="button" className="v3d-stripbtn is-x" aria-label="Return to standard lease" onClick={clearPad}><X size={14} aria-hidden="true" /></button>
         </div>
       )}

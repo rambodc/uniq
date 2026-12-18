@@ -1,7 +1,7 @@
 import {
   AgXToneMapping, AdditiveBlending, AnimationMixer, BackSide, Box3, BufferAttribute, Clock, Color, CurvePath, DirectionalLight, DoubleSide,
   EquirectangularReflectionMapping, FogExp2, FrontSide, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
-  Object3D, PMREMGenerator, PerspectiveCamera, PointLight, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, SphereGeometry, SpotLight,
+  Object3D, PMREMGenerator, PerspectiveCamera, PointLight, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, Sphere, SphereGeometry, SpotLight,
   Texture, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3, VSMShadowMap, WebGLRenderer, Quaternion,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -19,6 +19,8 @@ import type { PathTracer } from "./pathTracer";
 import { createCameraDirector } from "./cameraDirector";
 import { createWalkController, type WalkSpawnId } from "./walkController";
 import { createSatellitePad, type SatellitePadMesh } from "./satelliteGround";
+import { resolveEquipmentInfo, type EquipmentInfo } from "./rigEducation";
+import type { TeachingCardData } from "./TeachingCard";
 
 interface MetaPath { name: string; flow_order: number; branch: string | null; line_kind: "supply" | "return" | string; points_yup: Vec3[] }
 interface MetaLabel { name: string; text: string; pos_yup: Vec3 }
@@ -51,6 +53,8 @@ export interface EngineStatus {
   /** Depth of the camera target below the surface (metres, 0 above ground). */
   depth: number;
   walk: boolean;
+  /** Worker elevation in metres while walking (0 on lease, ~9 on rig floor). */
+  walkY: number;
 }
 
 export interface ModelScene {
@@ -75,7 +79,9 @@ export interface ModelScene {
   walkHop(): void;
   setWalkSprint(on: boolean): void;
   setSatellitePad(lat: number, lon: number): Promise<void>;
+  landOnSatellitePad(): void;
   clearSatellitePad(): void;
+  clearTeachingCard(): void;
   resize(width: number, height: number): void;
   start(): void;
   stop(): void;
@@ -90,22 +96,26 @@ export interface SceneOptions {
   onStatus?: (status: EngineStatus) => void;
   /** Auto quality: the frame rate stayed low, so the app should step down to this preset. */
   onSlow?: (lower: Quality) => void;
+  /** Floating 3D-anchored glass teaching card projected to stage pixels. */
+  onTeachingCard?: (card: TeachingCardData | null) => void;
+  /** Google Earth pull-out: user zoomed out past the overview cap on a Map-opened well. */
+  onZoomOutToMap?: () => void;
 }
 
 const SUPPLY = new Color("#3aa8ff"), RETURN = new Color("#ff8a2a");
 
 interface TimeLook { sky: [string, string, string, string]; sun: string; sunI: number; sunPos: Vec3; hemi: [string, string, number]; env: number; exposure: number; fog: string; fogD: number; lamps: number; floods: number }
 const LOOKS: Record<TimeOfDay, TimeLook> = {
-  day: { sky: ["#2f6fc0", "#8fb8e6", "#dfe9f2", "#3a3428"], sun: "#fff3e0", sunI: 3.4, sunPos: [-70, 130, 60], hemi: ["#cfe0ff", "#6a5a44", 0.75], env: 0.7, exposure: 0.95, fog: "#c3d2e2", fogD: 0.0011, lamps: 0, floods: 0 },
-  golden: { sky: ["#35558a", "#c99a70", "#ffb36a", "#2a2018"], sun: "#ffb067", sunI: 2.9, sunPos: [-130, 34, 70], hemi: ["#a6b4e0", "#4a3526", 0.5], env: 0.45, exposure: 0.95, fog: "#d8a47c", fogD: 0.0013, lamps: 0.5, floods: 0 },
-  dusk: { sky: ["#0a1430", "#3b2f5c", "#f08a4b", "#140f18"], sun: "#ff9a5c", sunI: 1.7, sunPos: [-140, 15, 70], hemi: ["#8d9ae6", "#4a3a30", 0.7], env: 0.28, exposure: 0.95, fog: "#5a4660", fogD: 0.0014, lamps: 3, floods: 0.25 },
-  night: { sky: ["#02040c", "#070c1c", "#18203a", "#05060a"], sun: "#9db4ff", sunI: 0.4, sunPos: [80, 90, -60], hemi: ["#3a4a7a", "#1a1612", 0.3], env: 0.08, exposure: 1.1, fog: "#0b1020", fogD: 0.0016, lamps: 9, floods: 1 },
+  day: { sky: ["#2b67b8", "#88b3e0", "#c9dae8", "#4d5646"], sun: "#fff3e0", sunI: 3.4, sunPos: [-70, 130, 60], hemi: ["#cfe0ff", "#6a5a44", 0.75], env: 0.7, exposure: 0.95, fog: "#c9dae8", fogD: 0.0024, lamps: 0, floods: 0 },
+  golden: { sky: ["#315085", "#c8966b", "#e3ac7c", "#3a2e22"], sun: "#ffb067", sunI: 2.9, sunPos: [-130, 34, 70], hemi: ["#a6b4e0", "#4a3526", 0.5], env: 0.45, exposure: 0.95, fog: "#e3ac7c", fogD: 0.0026, lamps: 0.5, floods: 0 },
+  dusk: { sky: ["#0b1532", "#3a2f5b", "#9b6b6c", "#1a141c"], sun: "#ff9a5c", sunI: 1.7, sunPos: [-140, 15, 70], hemi: ["#8d9ae6", "#4a3a30", 0.7], env: 0.28, exposure: 0.95, fog: "#9b6b6c", fogD: 0.0025, lamps: 3, floods: 0.25 },
+  night: { sky: ["#02040c", "#080e20", "#161f38", "#07090f"], sun: "#9db4ff", sunI: 0.4, sunPos: [80, 90, -60], hemi: ["#3a4a7a", "#1a1612", 0.3], env: 0.08, exposure: 1.1, fog: "#161f38", fogD: 0.0027, lamps: 9, floods: 1 },
 };
 
 const flowVertex = "varying vec2 vUv; varying vec3 vN; varying vec3 vV;\nvoid main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }";
 const flowFragment = "uniform float uTime; uniform float uLen; uniform float uSpacing; uniform float uSpeed; uniform vec3 uColor; uniform float uOpacity;\nvarying vec2 vUv; varying vec3 vN; varying vec3 vV;\nvoid main(){\n  float s = fract((vUv.x * uLen - uTime * uSpeed) / uSpacing);\n  float dash = smoothstep(0.0, 0.18, s) * (1.0 - smoothstep(0.42, 0.62, s));\n  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);\n  vec3 col = uColor * (0.35 + 1.6 * dash + 0.5 * rim);\n  gl_FragColor = vec4(col, uOpacity * (0.55 + 0.45 * dash));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
 const dhFlowFragment = "uniform float uTime; uniform float uLen; uniform float uSpacing; uniform float uSpeed; uniform vec3 uColor; uniform float uOpacity; uniform float uBase; uniform float uStreaks; uniform float uPhase;\nvarying vec2 vUv; varying vec3 vN; varying vec3 vV;\nvoid main(){\n  float s = fract((vUv.x * uLen - uTime * uSpeed) / uSpacing + uPhase);\n  float dash = smoothstep(0.0, 0.12, s) * (1.0 - smoothstep(0.38, 0.6, s));\n  float a = fract(vUv.y * uStreaks + uPhase);\n  float streak = smoothstep(0.0, 0.1, a) * (1.0 - smoothstep(0.3, 0.45, a));\n  float k = dash * streak;\n  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);\n  vec3 col = uColor * (0.55 + 1.5 * k + 0.35 * rim);\n  gl_FragColor = vec4(col, uOpacity * (uBase + (1.0 - uBase) * k));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
-const skyFragment = "uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 under; varying vec3 vP;\nvoid main(){ float h = vP.y; vec3 c = h > 0.0 ? mix(mix(low, mid, smoothstep(0.0, 0.18, h)), top, smoothstep(0.18, 0.75, h)) : mix(low, under, smoothstep(0.0, 0.12, -h)); gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
+const skyFragment = "uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 under; varying vec3 vP;\nvoid main(){ float h = vP.y; vec3 skyC = mix(mix(low, mid, smoothstep(-0.02, 0.22, h)), top, smoothstep(0.16, 0.78, h)); vec3 c = h >= -0.02 ? skyC : mix(low, under, smoothstep(0.02, 0.22, -h)); gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
 
 /** Splits a polyline where it crosses ground level so the underground part can use the exaggerated (about 10x) radius. */
 function splitAtGround(points: Vec3[], ground = -1): { pts: Vector3[]; under: boolean }[] {
@@ -175,7 +185,55 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const camera = new PerspectiveCamera(50, 1, 0.05, 9000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.dampingFactor = 0.075; controls.rotateSpeed = 0.8; controls.zoomSpeed = 0.9;
-  controls.maxDistance = 2500; controls.minDistance = 1; controls.screenSpacePanning = true;
+  const SURFACE_MAX_DIST = 150;
+  controls.maxDistance = SURFACE_MAX_DIST; controls.minDistance = 1; controls.screenSpacePanning = true;
+  let activeCard: { info: EquipmentInfo; worldPos: Vector3 } | null = null;
+  let lastCardKey = "";
+  const cardNdc = new Vector3();
+  function setActiveCard(next: { info: EquipmentInfo; worldPos: Vector3 } | null) {
+    activeCard = next;
+    if (!next) {
+      if (lastCardKey !== "") { lastCardKey = ""; opts.onTeachingCard?.(null); }
+      return;
+    }
+    lastCardKey = "";
+    syncTeachingCard();
+  }
+  function syncTeachingCard() {
+    if (!activeCard || walk.active || follow.active) {
+      if (lastCardKey !== "") { lastCardKey = ""; opts.onTeachingCard?.(null); }
+      return;
+    }
+    cardNdc.copy(activeCard.worldPos).project(camera);
+    const visible = cardNdc.z >= -1 && cardNdc.z <= 1;
+    const x = Math.round(((cardNdc.x + 1) * width) / 2);
+    const y = Math.round(((1 - cardNdc.y) * height) / 2);
+    const key = activeCard.info.title + ":" + x + ":" + y + ":" + (visible ? 1 : 0);
+    if (key === lastCardKey) return;
+    lastCardKey = key;
+    opts.onTeachingCard?.({ info: activeCard.info, anchorX: x, anchorY: y, stageW: width, stageH: height, visible });
+  }
+  // Google Earth pull-out: when viewing a Map-opened well, zooming out past the overview cap returns smoothly to MapLibre.
+  let zoomOutAcc = 0, zoomOutReset = 0, zoomOutFiredAt = 0;
+  const onWheel = (e: WheelEvent) => {
+    if (!satPad || walk.active || follow.active || under || cutaway) return;
+    const now = performance.now();
+    if (now - zoomOutFiredAt < 1800) return;
+    if (e.deltaY <= 0) { zoomOutAcc = 0; return; }
+    const dist = camera.position.distanceTo(controls.target);
+    if (dist >= SURFACE_MAX_DIST - 22) {
+      if (now > zoomOutReset) zoomOutAcc = 0;
+      zoomOutAcc += Math.min(e.deltaY, 160);
+      zoomOutReset = now + 700;
+      if (zoomOutAcc >= 180) {
+        zoomOutAcc = 0;
+        zoomOutFiredAt = now;
+        setActiveCard(null);
+        opts.onZoomOutToMap?.();
+      }
+    }
+  };
+  renderer.domElement.addEventListener("wheel", onWheel, { passive: true });
 
   const clock = new Clock();
   let mixer: AnimationMixer | null = null, meta: ModelMeta = {}, width = 1, height = 1, running = false, disposed = false, loaded = false;
@@ -239,6 +297,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const view = model.views.find((v) => v.camera === name) ?? model.views[0];
     if (walk.active) walk.exit();
     if (follow.active) endFollow();
+    setActiveCard(null);
     currentView = view;
     if (!loaded) return;
     const { pos, target } = viewPose(view);
@@ -260,32 +319,46 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const el = 26 * Math.PI / 180;
     return target.clone().add(new Vector3(d.x * Math.cos(el), Math.sin(el), d.z * Math.cos(el)).multiplyScalar(dist));
   }
+  const nonEquipmentRe = /Prairie|Lease_Pad|Lease_Road|Earth_Section|Rock_Layer|Sky|Satellite_WellPad|Rig_Mats|Worker/i;
   function focusOn(name: string) {
     const item = meta.focus?.find((f) => f.name === name);
     if (!item || !loaded) return;
     if (walk.active) walk.exit();
     if (follow.active) endFollow();
     const target = new Vector3(...item.pos_yup), below = target.y < -2;
+    const dist = Math.min(110, Math.max(8, item.radius * (item.radius > 15 ? 1.85 : 2.35)));
     // Underground parts: look across the hole from the open side, a little above, so the bit and BHA read clearly.
-    const pos = below ? target.clone().add(new Vector3(-0.45, 0.42, 1).normalize().multiplyScalar(item.radius * 2.5)) : poseAround(target, item.radius * (item.radius > 15 ? 1.9 : 2.4), true);
+    const pos = below ? target.clone().add(new Vector3(-0.45, 0.42, 1).normalize().multiplyScalar(item.radius * 2.5)) : poseAround(target, dist, true);
     flyTo(pos, target, true, true);
+    setActiveCard({ info: resolveEquipmentInfo(item.label, item.name), worldPos: target.clone() });
   }
   function focusAt(clientX: number, clientY: number) {
     const rect = renderer.domElement.getBoundingClientRect();
     ndcV.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ndcV, camera);
-    const hit = ray.intersectObject(modelRoot, true).find((h) => h.object.visible && (h.object as Mesh).isMesh && isShown(h.object));
-    if (!hit) return;
-    // A part that belongs to a focus group flies to that group's framing.
+    const hits = ray.intersectObject(modelRoot, true);
+    const hit = hits.find((h) => {
+      if (!h.object.visible || !(h.object as Mesh).isMesh || !isShown(h.object)) return false;
+      if (nonEquipmentRe.test(h.object.name) || notPickable.test(h.object.name)) return false;
+      const rawMat = (h.object as Mesh).material; const mat = Array.isArray(rawMat) ? rawMat[0] : rawMat;
+      if (mat && "opacity" in mat && (mat as MeshStandardMaterial).transparent && (mat as MeshStandardMaterial).opacity < 0.15) return false;
+      return true;
+    });
+    if (!hit) { setActiveCard(null); return; }
+    // A part that belongs to a focus group flies to that group's ideal framing & opens its teaching card.
     for (let p: Object3D | null = hit.object; p && p !== modelRoot; p = p.parent) {
       const nm = p.name, item = meta.focus?.find((f) => f.objects.includes(nm));
       if (item) { focusOn(item.name); return; }
     }
-    if (notPickable.test(hit.object.name)) return;
-    const box = new Box3().setFromObject(hit.object), size = box.getSize(new Vector3()).length();
-    if (size > 120) return;
-    const target = box.getCenter(new Vector3()), dist = Math.min(90, Math.max(4, size * 1.25));
-    flyTo(poseAround(target, dist), target, true, true);
+    const box = new Box3().setFromObject(hit.object);
+    const sphere = box.getBoundingSphere(new Sphere());
+    if (sphere.radius > 75 || sphere.radius < 0.05) { setActiveCard(null); return; }
+    const target = sphere.center.clone();
+    const dist = Math.min(82, Math.max(7, sphere.radius * 2.5));
+    const below = target.y < -2;
+    const pos = below ? target.clone().add(new Vector3(-0.45, 0.42, 1).normalize().multiplyScalar(dist)) : poseAround(target, dist, true);
+    flyTo(pos, target, true, true);
+    setActiveCard({ info: resolveEquipmentInfo(hit.object.name), worldPos: target });
   }
   const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; };
   const onUp = (e: PointerEvent) => {
@@ -327,7 +400,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     let m = groundMats.get(key);
     if (m) return m;
     const load = (file: string, color: boolean) => { const t = texLoader.load("/viewer3d/ground/" + kind + "_" + file + ".jpg", () => { contactDirty = true; }); t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = 8; if (color) t.colorSpace = SRGBColorSpace; return t; };
-    m = new MeshStandardMaterial({ map: load("color", true), normalMap: load("normal", false), roughnessMap: load("rough", false), roughness: 1, metalness: 0, color: kind === "gravel" ? "#a39b90" : kind === "grass" ? "#d8d2b8" : "#ffffff" });
+    m = new MeshStandardMaterial({ map: load("color", true), normalMap: load("normal", false), roughnessMap: load("rough", false), roughness: 1, metalness: 0, color: kind === "gravel" ? "#a39b90" : kind === "grass" ? "#d8d2b8" : "#ffffff", polygonOffset: kind === "gravel", polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     m.userData.repeat = repeat;
     groundMats.set(key, m);
     return m;
@@ -341,7 +414,11 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function applyGround(style: GroundStyle) {
     const hidden = style === "off" || cutaway;
     const useSat = Boolean(satPad) && !cutaway;
-    for (const o of groundHide) o.visible = !hidden && !useSat;
+    for (const o of groundHide) {
+      // On Map-opened wells, hide ONLY the outer prairie & generic lease road; keep Lease_Pad_Gravel & Rig_Mats cleanly on top of the satellite ground!
+      const isOuterOrRoad = outer.includes(o as Mesh) || /Prairie|Lease_Road/i.test(o.name);
+      o.visible = !hidden && (!useSat || !isOuterOrRoad);
+    }
     if (satPad) satPad.mesh.visible = useSat;
     if (contact) contact.plane.visible = !hidden && Boolean(settings?.contact);
     const set = (list: Mesh[], m: Material | null) => { for (const mesh of list) mesh.material = m ?? originalMats.get(mesh)!; };
@@ -350,7 +427,12 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (style === "mats") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("gravel", 1)); set(mats, groundMaterial("mats", 1)); }
     contactDirty = true; traceDirty = true;
   }
-  function setCutaway(on: boolean) { cutaway = on; applyGround(settings?.ground ?? "gravel"); updateMarkers(); }
+  function setCutaway(on: boolean) {
+    cutaway = on;
+    controls.maxDistance = on || under ? 900 : SURFACE_MAX_DIST;
+    applyGround(settings?.ground ?? "gravel");
+    updateMarkers();
+  }
 
   // ---------- time of day ----------
   /** Below ground: dim sky reflections & switch to cool neutral fill so machined steel BHA collars keep their true colour without brown tint or milky washout. */
@@ -568,9 +650,12 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       const isGround = Boolean(g && [...g.outer, ...g.pad, ...g.mats].includes(o.name));
       const underground = /Earth_Section|Rock_Layer/.test(o.name);
       mesh.castShadow = !isGround && !underground; mesh.receiveShadow = !underground;
-      if (g?.outer.includes(o.name)) { outer.push(mesh); planarUV(mesh, 6); mesh.position.y -= 0.06; }
-      if (g?.pad.includes(o.name)) { pad.push(mesh); planarUV(mesh, 3); }
-      if (g?.mats.includes(o.name)) { mats.push(mesh); planarUV(mesh, 2.4); }
+      if (g?.outer.includes(o.name)) { outer.push(mesh); planarUV(mesh, 12); mesh.scale.set(3.0, 1, 3.0); mesh.position.y -= 0.06; mesh.frustumCulled = false; }
+      if (g?.pad.includes(o.name)) {
+        pad.push(mesh); planarUV(mesh, 3); mesh.renderOrder = 1; mesh.frustumCulled = false;
+        for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; }
+      }
+      if (g?.mats.includes(o.name)) { mats.push(mesh); planarUV(mesh, 2.4); mesh.renderOrder = 2; mesh.frustumCulled = false; }
       if (isGround) originalMats.set(mesh, mesh.material);
       if (/^(Wellbore_OpenHole|Hole_Surface|Hole_Intermediate|Casing_Surface|Casing_Intermediate)$/.test(o.name) && !Array.isArray(mesh.material) && (mesh.material as MeshStandardMaterial).isMeshStandardMaterial) {
         const own = (mesh.material as MeshStandardMaterial).clone();
@@ -725,6 +810,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     }
     updateNear();
     updateLabelVisibility();
+    syncTeachingCard();
     renderOnce(dt);
     // Frame-rate watch for auto quality (not while path tracing, which is meant to be slow).
     fpsWin.frames++;
@@ -739,7 +825,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function emitStatus() {
     const pct = tracer && traceState !== "off" ? Math.min(100, Math.round((tracer.samples / targetSamples) * 100)) : 0;
     const tvd = hole ? Math.max(0, hole.surfaceY - atDepth(hole, follow.md).point.y) : 0;
-    opts.onStatus?.({ fps: Math.round(fpsWin.fps), trace: { state: settings?.pathTrace ? traceState : "off", pct }, follow: { active: follow.active, playing: follow.playing, md: follow.md, tvd, length: hole?.length ?? 0 }, orbit: director.orbiting, under, depth: Math.max(0, -controls.target.y), walk: walk.active });
+    opts.onStatus?.({ fps: Math.round(fpsWin.fps), trace: { state: settings?.pathTrace ? traceState : "off", pct }, follow: { active: follow.active, playing: follow.playing, md: follow.md, tvd, length: hole?.length ?? 0 }, orbit: director.orbiting, under, depth: Math.max(0, -controls.target.y), walk: walk.active, walkY: walk.active ? Math.round(walk.root.position.y * 100) / 100 : 0 });
   }
 
   function resize(w: number, h: number) {
@@ -771,6 +857,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     enterWalk(spawn = "lease") {
       if (!loaded) return;
       if (follow.active) endFollow();
+      setActiveCard(null);
       director.yieldToUser();
       setCutaway(false);
       controls.enabled = false;
@@ -792,12 +879,19 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       modelRoot.add(satPad.mesh);
       setCutaway(false);
       applyGround(settings?.ground ?? "gravel");
-      // Frame the rig on the satellite pad from an elevated true-north-friendly overview
+      // Start slightly higher so MapStage -> 3D handoff feels like one continuous Google Earth descent
       const v = model.views.find((x) => !x.cutaway) ?? model.views[0];
       if (v) {
         currentView = v; applyFov();
-        flyTo(new Vector3(-78, 62, 92), new Vector3(0, 12, 0), true, false);
+        camera.position.set(-96, 86, 112);
+        controls.target.set(0, 10, 0);
+        controls.update();
       }
+    },
+    landOnSatellitePad() {
+      const v = model.views.find((x) => !x.cutaway) ?? model.views[0];
+      if (v) { currentView = v; applyFov(); }
+      flyTo(new Vector3(-74, 52, 86), new Vector3(0, 12, 0), true, false);
     },
     clearSatellitePad() {
       satPadReq++;
@@ -805,13 +899,14 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       modelRoot.remove(satPad.mesh); satPad.dispose(); satPad = null;
       applyGround(settings?.ground ?? "gravel");
     },
+    clearTeachingCard() { setActiveCard(null); },
     setFollowPlaying(on) { if (!follow.active) { if (on) startFollow(); return; } if (on && hole && follow.md >= hole.length - 1) follow.md = 0; follow.playing = on; emitStatus(); },
     setFollowDepth(md) { if (!hole) return; if (!follow.active) startFollow(); follow.playing = false; follow.md = Math.max(0, Math.min(hole.length, md)); markMoved(); emitStatus(); },
     start() { if (running || disposed) return; running = true; clock.getDelta(); fpsWin.start = performance.now(); fpsWin.frames = 0; fpsWin.warmUntil = performance.now() + 3000; renderer.setAnimationLoop(frame); },
     stop() { running = false; renderer.setAnimationLoop(null); },
     dispose() {
       disposed = true; running = false; renderer.setAnimationLoop(null); detachKeys(); walk.dispose(); satPad?.dispose(); director.dispose(); controls.dispose();
-      renderer.domElement.removeEventListener("pointerdown", onDown); renderer.domElement.removeEventListener("pointerup", onUp);
+      renderer.domElement.removeEventListener("pointerdown", onDown); renderer.domElement.removeEventListener("pointerup", onUp); renderer.domElement.removeEventListener("wheel", onWheel);
       effects?.dispose(); tracer?.dispose(); contact?.dispose();
       scene.traverse((o) => {
         const mesh = o as Mesh; if (!mesh.isMesh) return;

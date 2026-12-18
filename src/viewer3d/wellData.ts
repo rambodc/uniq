@@ -1,3 +1,4 @@
+import { previewActive } from "../auth/preview";
 // Loads Uniq Wells (wellsApp/main/index/*) that have GPS coordinates for the 3D Satellite Map tab.
 // Never mixes AER data. Includes a clean Alberta well-pad fallback for unauthenticated local preview.
 import { cachedIndex, loadIndex, type WellRow } from "../wells/data";
@@ -71,6 +72,7 @@ function sortWells(list: MapWell[]) {
 }
 
 export async function loadMapWells(): Promise<{ wells: MapWell[]; usingFallback: boolean }> {
+  if (previewActive()) return { wells: FALLBACK_WELLS, usingFallback: true };
   const cached = cachedIndex();
   if (cached?.rows?.length) {
     const mapped = sortWells(cached.rows.map(toMapWell).filter((w): w is MapWell => w !== null));
