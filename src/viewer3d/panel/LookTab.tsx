@@ -36,6 +36,22 @@ export default function LookTab({ model, settings: s, set, flip }: TabContext) {
       <Chip on={s.vignette} onClick={() => flip("vignette")}>Vignette</Chip>
       <Chip on={s.smaa} onClick={() => flip("smaa")}>SMAA</Chip>
       <Chip on={s.dof} onClick={() => flip("dof")} title="Softens only the far background; off by default">Depth of field</Chip>
+      {s.dof && (
+        <label className="v3d-dofrow">
+          <span>Depth of field strength</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={Math.round(s.dofStrength)}
+            aria-label="Depth of field strength"
+            aria-valuetext={Math.round(s.dofStrength) + "%"}
+            onChange={(e) => set("dofStrength", Number(e.target.value))}
+          />
+          <b>{Math.round(s.dofStrength)}%</b>
+        </label>
+      )}
       <Chip on={s.pathTrace} onClick={() => flip("pathTrace")}><Sparkles size={14} aria-hidden="true" />Ray-traced</Chip>
     </Group>
     {model.ground && <Group title="Ground">

@@ -235,7 +235,7 @@ export function createDownholeSequence(): DownholeSequenceController {
   const mudUpMat = new MeshStandardMaterial({ color: "#ff9b3d", emissive: "#d95b12", emissiveIntensity: 0.85, roughness: 0.3, transparent: true, opacity: 0.8 });
   const standMat = new MeshStandardMaterial({ color: "#8d99a8", roughness: 0.36, metalness: 0.78 });
 
-  let halfPipe = false; // default: full see-through glass tube
+  let halfPipe = true; // default ON: open half-pipe cutaway so the inside of the hole reads clearly
   // Drilled extents (path distance s) of each hole section, for carving the formation wall.
   let cutSurfS = 0, cutInterS = PATH.sSurfShoe, cutMainS = PATH.sInterShoe;
 
@@ -430,7 +430,7 @@ export function createDownholeSequence(): DownholeSequenceController {
     active: false,
     playing: false,
     speed: 1,
-    halfPipe: false,
+    halfPipe: true,
     progress: 0.08,
     stageIndex: 0,
     stageLabel: SEQUENCE_STAGES[0].label,

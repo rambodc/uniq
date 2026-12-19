@@ -4,30 +4,17 @@
 //    east wall sits cleanly inside MUD_Discharge_Header_To_Standpipe & MUD_Discharge_Supports,
 //    with notched bolted steel bulkhead pipe sleeves where MUD_Suction_PumpA & PumpB pass through.
 // 3. Close the open yellow safety railing gaps beside the elevated doghouse walkway.
-// 4. Replace the paper-thin Prairie_Ground sheet with a solid 3D rectangular stratified bedrock block
-//    with a real circular borehole pass-through at (0, 0) so there is zero z-fighting.
+// 4. Extend the 3 high-side posts of the chemical shelter so they meet the underside of its sloped roof.
 import {
   BoxGeometry,
-  CanvasTexture,
   CylinderGeometry,
-  DoubleSide,
-  ExtrudeGeometry,
   Group,
   Material,
   Mesh,
   MeshStandardMaterial,
   Object3D,
-  Path,
-  RepeatWrapping,
-  Shape,
-  SRGBColorSpace,
+  Vector3,
 } from "three";
-
-export interface BedrockGroundResult {
-  group: Group;
-  topMesh: Mesh;
-  sideMesh: Mesh;
-}
 
 function makePart(
   geo: BoxGeometry | CylinderGeometry,
@@ -42,162 +29,9 @@ function makePart(
   const m = new Mesh(geo, mat);
   m.position.set(x, y, z);
   m.rotation.set(rx, ry, rz);
-  m.castShadow = true;
+  m.castShadow = false;
   m.receiveShadow = true;
   return m;
-}
-
-/** Procedural stratified earth & bedrock canvas texture for the 4 vertical faces of the 3D ground block. */
-function makeBedrockSideTexture(maxAnisotropy: number): CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext("2d")!;
-
-  // Vertical strata from top (y=0, topsoil) to bottom (y=256, deep dark bedrock)
-  const bands: { y0: number; y1: number; col: string; noise: string }[] = [
-    { y0: 0, y1: 18, col: "#5a6345", noise: "#464f35" },     // turf / topsoil edge
-    { y0: 18, y1: 56, col: "#7a6348", noise: "#634e37" },    // silty clay / glacial till
-    { y0: 56, y1: 112, col: "#8d7b63", noise: "#75644e" },   // weathered sandstone
-    { y0: 112, y1: 178, col: "#5d5a55", noise: "#4a4742" },  // grey marine shale
-    { y0: 178, y1: 256, col: "#3c3d42", noise: "#2e2f34" },  // deep limestone / bedrock
-  ];
-  for (const b of bands) {
-    ctx.fillStyle = b.col;
-    ctx.fillRect(0, b.y0, c.width, b.y1 - b.y0);
-    // Subtle wavy horizontal bedding planes
-    ctx.fillStyle = b.noise;
-    for (let y = b.y0 + 3; y < b.y1; y += 6) {
-      ctx.globalAlpha = 0.25 + ((y * 17) % 10) * 0.02;
-      ctx.fillRect(0, y, c.width, 2);
-    }
-    ctx.globalAlpha = 1;
-  }
-  // Fine rock grain & pebbles
-  let seed = 1337;
-  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-  for (let i = 0; i < 1600; i++) {
-    const x = rand() * c.width;
-    const y = rand() * c.height;
-    const w = 1 + rand() * 5;
-    const h = 1 + rand() * 2.5;
-    ctx.fillStyle = rand() > 0.5 ? "rgba(255,245,230,0.08)" : "rgba(10,12,16,0.14)";
-    ctx.fillRect(x, y, w, h);
-  }
-  // Crisp thin bevel highlight right at the top rim
-  ctx.fillStyle = "rgba(255,255,255,0.12)";
-  ctx.fillRect(0, 0, c.width, 3);
-
-  const tex = new CanvasTexture(c);
-  tex.colorSpace = SRGBColorSpace;
-  tex.wrapS = RepeatWrapping;
-  tex.wrapT = RepeatWrapping;
-  tex.anisotropy = Math.min(8, maxAnisotropy);
-  return tex;
-}
-
-/**
- * Builds a solid 3D rectangular bedrock/ground block (320 m x 320 m x 16 m thick) with a real
- * circular borehole pass-through at (0, 0) so the wellbore exits cleanly with zero z-fighting.
- */
-export function buildBedrockGroundBox(maxAnisotropy: number): BedrockGroundResult {
-  const HALF = 160; // 320 m x 320 m rectangular ground block
-  const THICK = 16; // 16 m solid vertical bedrock thickness
-  const TOP_Y = -0.05;
-  const HOLE_R = 0.72; // cleanly clears the 80%-smaller surface hole (r ~ 0.62 m)
-
-  const outerShape = new Shape();
-  outerShape.moveTo(-HALF, -HALF);
-  outerShape.lineTo(HALF, -HALF);
-  outerShape.lineTo(HALF, HALF);
-  outerShape.lineTo(-HALF, HALF);
-  outerShape.closePath();
-
-  const hole = new Path();
-  hole.absarc(0, 0, HOLE_R, 0, Math.PI * 2, true);
-  outerShape.holes.push(hole);
-
-  // Extrude along +Z then rotate -PI/2 around X so extrusion runs vertically downward from TOP_Y to TOP_Y - THICK.
-  const sideGeo = new ExtrudeGeometry(outerShape, {
-    depth: THICK,
-    bevelEnabled: false,
-    curveSegments: 24,
-  });
-  // Rotate so shape XY becomes world XZ (x -> x, y -> -z, z -> y) -> flip to extrude downward from 0 to -THICK
-  sideGeo.rotateX(Math.PI / 2);
-
-  // Normalize UVs on the extruded geometry: top/bottom caps use planar world meters (tiled), side walls map 0..1 vertically
-  const pos = sideGeo.getAttribute("position");
-  const norm = sideGeo.getAttribute("normal");
-  const uv = sideGeo.getAttribute("uv");
-  for (let i = 0; i < pos.count; i++) {
-    const px = pos.getX(i);
-    const py = pos.getY(i);
-    const pz = pos.getZ(i);
-    const ny = Math.abs(norm.getY(i));
-    if (ny > 0.5) {
-      uv.setXY(i, px / 12, pz / 12);
-    } else {
-      // Side wall: horizontal U repeats every 48 m around perimeter, V goes 0 (top) -> 1 (bottom)
-      const u = (Math.abs(norm.getX(i)) > 0.5 ? pz : px) / 48;
-      const v = 1 - Math.max(0, Math.min(1, -py / THICK));
-      uv.setXY(i, u, v);
-    }
-  }
-  uv.needsUpdate = true;
-
-  const sideTex = makeBedrockSideTexture(maxAnisotropy);
-  const topMat = new MeshStandardMaterial({
-    color: "#6b7358",
-    roughness: 0.96,
-    metalness: 0,
-    side: DoubleSide,
-  });
-  const sideMat = new MeshStandardMaterial({
-    map: sideTex,
-    roughness: 0.92,
-    metalness: 0.04,
-    side: DoubleSide,
-  });
-
-  // ExtrudeGeometry creates 2 groups: group 0 = top & bottom caps, group 1 = side walls.
-  // We split top/side by using a dedicated topMesh (for ground style swapping) + solid side/bottom body.
-  const bodyMesh = new Mesh(sideGeo, [
-    new MeshStandardMaterial({ color: "#2b2c32", roughness: 0.96, metalness: 0, side: DoubleSide }),
-    sideMat,
-  ]);
-  bodyMesh.name = "Bedrock_Ground_Box";
-  bodyMesh.position.y = TOP_Y;
-  bodyMesh.receiveShadow = true;
-  bodyMesh.castShadow = false;
-  bodyMesh.frustumCulled = false;
-
-  // Separate top surface cap (1 mm above body top) so applyGround() can swap Grass/Gravel/Mats cleanly
-  // without altering the stratified bedrock side walls or dark bottom face.
-  const topGeo = new ExtrudeGeometry(outerShape, {
-    depth: 0.02,
-    bevelEnabled: false,
-    curveSegments: 24,
-  });
-  topGeo.rotateX(Math.PI / 2);
-  const tPos = topGeo.getAttribute("position");
-  const tUv = topGeo.getAttribute("uv");
-  for (let i = 0; i < tPos.count; i++) {
-    tUv.setXY(i, tPos.getX(i) / 12, tPos.getZ(i) / 12);
-  }
-  tUv.needsUpdate = true;
-
-  const topMesh = new Mesh(topGeo, topMat);
-  topMesh.name = "Bedrock_Ground_Top";
-  topMesh.position.y = TOP_Y + 0.01;
-  topMesh.receiveShadow = true;
-  topMesh.castShadow = false;
-  topMesh.frustumCulled = false;
-
-  const group = new Group();
-  group.name = "Bedrock_Ground_3D";
-  group.add(bodyMesh, topMesh);
-  return { group, topMesh, sideMesh: bodyMesh };
 }
 
 /**
@@ -285,7 +119,6 @@ export function applyRigGeometryFixes(root: Object3D) {
   const matConcreteFloor = new MeshStandardMaterial({ color: "#7f8791", roughness: 0.90, metalness: 0.04 });
   const matSleeveSteel = new MeshStandardMaterial({ color: "#364152", roughness: 0.42, metalness: 0.78 });
   const matGasketBlack = new MeshStandardMaterial({ color: "#1a1e24", roughness: 0.88, metalness: 0.1 });
-  const matBoltSteel = new MeshStandardMaterial({ color: "#cbd5e1", roughness: 0.3, metalness: 0.88 });
 
   const berm = new Group();
   berm.name = "Containment_Berm_HD";
@@ -327,7 +160,7 @@ export function applyRigGeometryFixes(root: Object3D) {
     berm.add(makePart(new BoxGeometry(WALL_T + 0.04, 0.05, segLen), matConcreteCap, E_X, WALL_H + 0.025, cz));
   }
 
-  // Bolted steel bulkhead pipe pass-through sleeves at z = -0.50 and z = +4.50 (pipe center y = 0.60, r = 0.17)
+  // Steel bulkhead pipe pass-through sleeves (plain flange rings, no bolt detail) at z = -0.50 and z = +4.50 (pipe center y = 0.60, r = 0.17)
   for (const pz of pipePassZs) {
     // Low concrete sill below the pipe (y = 0..0.34, cleanly below pipe bottom at y = 0.43)
     berm.add(makePart(new BoxGeometry(WALL_T, 0.34, notchHalf * 2), matConcrete, E_X, 0.17, pz));
@@ -340,18 +173,6 @@ export function applyRigGeometryFixes(root: Object3D) {
     for (const fx of [-WALL_T * 0.5 - 0.06, WALL_T * 0.5 + 0.06]) {
       berm.add(makePart(new CylinderGeometry(0.295, 0.295, 0.035, 20), matSleeveSteel, E_X + fx, 0.60, pz, 0, 0, Math.PI / 2));
       berm.add(makePart(new CylinderGeometry(0.195, 0.195, 0.05, 18), matGasketBlack, E_X + fx + Math.sign(fx) * 0.025, 0.60, pz, 0, 0, Math.PI / 2));
-      // 6 perimeter bolts per flange
-      for (let b = 0; b < 6; b++) {
-        const ang = (b / 6) * Math.PI * 2;
-        berm.add(makePart(
-          new CylinderGeometry(0.016, 0.016, 0.065, 8),
-          matBoltSteel,
-          E_X + fx,
-          0.60 + Math.sin(ang) * 0.255,
-          pz + Math.cos(ang) * 0.255,
-          0, 0, Math.PI / 2,
-        ));
-      }
     }
   }
 
@@ -387,4 +208,41 @@ export function applyRigGeometryFixes(root: Object3D) {
 
   fixGroup.add(dogRailings);
   root.add(fixGroup);
+}
+
+/**
+ * Chemical shelter (GLB Chem_Shelter_Frame_Silo_Legs / Chem_Shelter_Roof): the roof slopes up toward the back
+ * (z = -17.3, underside y = 4.51) from the front (z = -10.7, underside y = 4.04). All six posts stop at y = 4.2,
+ * so the 3 back (high-side) posts at z = -17 end in mid-air. Stretch only those 3 posts upward so their tops
+ * tuck just into the roof underside (no gap, nothing poking through the roof top).
+ */
+export function fixChemicalShelterPosts(root: Object3D) {
+  const frame = root.getObjectByName("Chem_Shelter_Frame_Silo_Legs") as Mesh | undefined;
+  const roof = root.getObjectByName("Chem_Shelter_Roof") as Mesh | undefined;
+  if (!frame?.isMesh || !roof?.isMesh) return;
+  root.updateMatrixWorld(true);
+  roof.geometry.computeBoundingBox();
+  const rb = roof.geometry.boundingBox!.clone().applyMatrix4(roof.matrixWorld);
+  // Roof underside plane: linear in z between the front low edge and the back high edge.
+  const zLow = rb.max.z, zHigh = rb.min.z;
+  const yLow = 4.04, yHigh = 4.51;
+  const underside = (z: number) => yLow + (yHigh - yLow) * ((z - zLow) / (zHigh - zLow));
+
+  const geo = frame.geometry;
+  const pos = geo.getAttribute("position");
+  frame.updateMatrixWorld(true);
+  const inv = frame.matrixWorld.clone().invert();
+  const v = new Vector3();
+  let moved = 0;
+  for (let i = 0; i < pos.count; i++) {
+    v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(frame.matrixWorld);
+    const backPost = v.z < -16.5 && v.z > -17.5 && v.x > 18.5 && v.x < 29.5;
+    if (!backPost || v.y < 4.0) continue;
+    // Target: 2 cm into the roof slab above the underside.
+    v.y = underside(v.z) + 0.02;
+    v.applyMatrix4(inv);
+    pos.setY(i, v.y);
+    moved++;
+  }
+  if (moved) { pos.needsUpdate = true; geo.computeBoundingBox(); geo.computeBoundingSphere(); }
 }

@@ -25,6 +25,8 @@ export interface ViewerSettings {
   bloom: boolean;
   fog: boolean;
   dof: boolean;
+  /** Depth of field strength, 0 (subtle) .. 100 (strong shallow focus). */
+  dofStrength: number;
   vignette: boolean;
   smaa: boolean;
   pathTrace: boolean;
@@ -76,6 +78,7 @@ export function defaultSettings(): ViewerSettings {
     bloom: quality !== "low",
     fog: true,
     dof: false,
+    dofStrength: 50,
     vignette: quality !== "low",
     smaa: quality !== "low",
     pathTrace: false,
@@ -112,6 +115,7 @@ export function loadSettings(): ViewerSettings {
       ground: normalizeGround(saved.ground),
       labels: false,
     };
+    merged.dofStrength = typeof saved.dofStrength === "number" && Number.isFinite(saved.dofStrength) ? Math.max(0, Math.min(100, saved.dofStrength)) : base.dofStrength;
     delete (merged as { autoQuality?: boolean }).autoQuality;
     return { ...presetSettings(DEFAULT_QUALITY, merged), quality: DEFAULT_QUALITY };
   } catch { return base; }

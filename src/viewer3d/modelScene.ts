@@ -1,7 +1,7 @@
 import {
   AgXToneMapping, AdditiveBlending, AnimationMixer, BackSide, Box3, BoxGeometry, BufferAttribute, Clock, Color, CurvePath, DirectionalLight, DoubleSide,
   EquirectangularReflectionMapping, FogExp2, FrontSide, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
-  Object3D, PMREMGenerator, PerspectiveCamera, PointLight, QuadraticBezierCurve3, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, Sphere, SphereGeometry, SpotLight,
+  Object3D, PMREMGenerator, PerspectiveCamera, Plane, PointLight, QuadraticBezierCurve3, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, Sphere, SphereGeometry, SpotLight,
   Texture, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3, VSMShadowMap, WebGLRenderer, WebGLRenderTarget, Quaternion,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -25,7 +25,7 @@ import { buildSolidsControl, type SolidsControlSystem } from "./solidsControl";
 import { buildPowerUtilityArea } from "./powerUtility";
 import type { TeachingCardData } from "./TeachingCard";
 import { createDownholeSequence, SEQUENCE_STAGES, type SequenceCameraPreset, type SequenceStatus } from "./downholeSequence";
-import { applyRigGeometryFixes, buildBedrockGroundBox, type BedrockGroundResult } from "./rigGeometryFixes";
+import { applyRigGeometryFixes, fixChemicalShelterPosts } from "./rigGeometryFixes";
 import { buildBopAndFlowline } from "./bopFlowline";
 import { createFormationWall, type FormationWall } from "./formationWall";
 
@@ -250,7 +250,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const { mobile } = opts;
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = AgXToneMapping; renderer.outputColorSpace = SRGBColorSpace;
-  renderer.shadowMap.type = VSMShadowMap;
+  renderer.shadowMap.type = VSMShadowMap; renderer.localClippingEnabled = true;
   const labels = new CSS2DRenderer();
   labels.domElement.className = "v3d-labels";
   labelHost.appendChild(labels.domElement);
@@ -327,18 +327,12 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 500 });
   scene.add(sun, sun.target);
   const rim = new DirectionalLight("#7088ff", 0.6); rim.position.set(70, 50, -90); scene.add(rim);
-  const floorGlow = new PointLight("#ffcf8a", 0, 48, 1.5); floorGlow.position.set(0, 12.2, 0); scene.add(floorGlow);
-  const crownGlow = new PointLight("#ffd9a8", 0, 64, 1.5); crownGlow.position.set(0, 44, 0); scene.add(crownGlow);
   // Mud-tank & solids-control walkway night work lights + red mast aviation beacon
-  const mudWorkLightA = new PointLight("#ffe3b8", 0, 34, 1.5); mudWorkLightA.position.set(11.8, 7.2, 8.0); scene.add(mudWorkLightA);
-  const mudWorkLightB = new PointLight("#ffe3b8", 0, 34, 1.5); mudWorkLightB.position.set(11.8, 7.2, -9.0); scene.add(mudWorkLightB);
   const beaconMat = new MeshStandardMaterial({ color: "#ff2a2a", emissive: "#ff1a1a", emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 });
   const beaconMesh = new Mesh(new SphereGeometry(0.28, 14, 10), beaconMat);
   beaconMesh.position.set(0, 54.35, 0);
   beaconMesh.name = "Mast_Aviation_Beacon";
-  const beaconLight = new PointLight("#ff2626", 0, 26, 1.6);
-  beaconLight.position.set(0, 54.5, 0);
-  scene.add(beaconMesh, beaconLight);
+  scene.add(beaconMesh);
   const floods: SpotLight[] = [];
   const lampMats: MeshStandardMaterial[] = [], glassMats: MeshStandardMaterial[] = [];
 
@@ -402,7 +396,6 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   let settings: ViewerSettings | null = null, applied: Partial<ViewerSettings> = {};
   const modelRoot = new Object3D(), flowRoot = new Object3D(), labelRoot = new Object3D(), markerRoot = new Object3D(), hotspotRoot = new Object3D();
   scene.add(modelRoot, flowRoot, labelRoot, markerRoot, hotspotRoot);
-  let bedrockGround: BedrockGroundResult | null = null;
   const hotspotItems: { obj: CSS2DObject; el: HTMLButtonElement; pos: Vector3 }[] = [];
   const followHide: Object3D[] = [];
   const flowMats: ShaderMaterial[] = [], groundHide: Object3D[] = [], outer: Mesh[] = [], pad: Mesh[] = [], mats: Mesh[] = [];
@@ -658,6 +651,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   }
 
   // ---------- ground ----------
+  const CUT_HALF_PLANE = new Plane(new Vector3(0, 0, -1), 0);
   const texLoader = new TextureLoader(), groundMats = new Map<string, MeshStandardMaterial>();
   function groundMaterial(kind: "gravel" | "grass" | "mats", repeat: number) {
     const key = kind + repeat;
@@ -679,18 +673,24 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     // Floor / ground pad NEVER disappears in any view, angle, or scenario (Overview, Downhole, Walk, Look, Orbit).
     const useSat = Boolean(satPad);
     for (const o of groundHide) {
-      // Flat GLB Prairie_Ground is replaced by our solid 3D Bedrock_Ground_3D box; keep pad & road always visible.
-      if (o.name === "Prairie_Ground") { o.visible = false; continue; }
+      // Flat, thin GLB prairie ground (as before), kept visible in every view so it never disappears.
       const isRoad = /Lease_Road/i.test(o.name);
       o.visible = !useSat || !isRoad;
     }
-    if (bedrockGround) bedrockGround.group.visible = !useSat;
     if (satPad) satPad.mesh.visible = useSat;
     if (contact) contact.plane.visible = Boolean(settings?.contact);
     const set = (list: Mesh[], m: Material | null) => { for (const mesh of list) mesh.material = m ?? originalMats.get(mesh)!; };
     if (style === "gravel") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("gravel", 1)); set(mats, null); }
     if (style === "grass") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("grass", 1)); set(mats, null); }
     if (style === "mats") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("gravel", 1)); set(mats, groundMaterial("mats", 1)); }
+    // Downhole / cutaway: keep the thin ground, but only on the back half (z <= 0, behind the wellbore cut plane),
+    // so the front / viewer side stays open and the 3D bedrock block's cutaway face is visible from above.
+    const clip = cutaway ? [CUT_HALF_PLANE] : null;
+    const clipMeshes = new Set<Mesh>([...outer, ...pad, ...mats]);
+    for (const o of groundHide) o.traverse((c) => { if ((c as Mesh).isMesh) clipMeshes.add(c as Mesh); });
+    for (const mesh of clipMeshes) for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
+      m.clippingPlanes = clip; m.clipShadows = false; m.needsUpdate = true;
+    }
     contactDirty = true; traceDirty = true;
   }
   /** Underground: the new vertical strata wall replaces the far Earth_Section bands and the flat horizontal rock slabs. */
@@ -736,12 +736,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     for (const m of lampMats) { m.emissive.set("#ffe4b8"); m.emissiveIntensity = L.lamps; }
     for (const m of glassMats) { m.emissive.set("#ffb864"); m.emissiveIntensity = L.lamps * 0.16; }
     for (const f of floods) { f.intensity = 1250 * L.floods; f.visible = L.floods > 0; }
-    floorGlow.intensity = 115 * Math.max(L.floods, L.workLights * 0.5);
-    crownGlow.intensity = 140 * L.floods;
-    mudWorkLightA.intensity = 75 * L.workLights;
-    mudWorkLightB.intensity = 75 * L.workLights;
     beaconMat.emissiveIntensity = 4.5 * L.beacon;
-    beaconLight.intensity = 18 * L.beacon;
     beaconMesh.visible = L.beacon > 0;
     if (settings?.hdri !== false) {
       scene.environment = buildPresetEnv(time);
@@ -790,7 +785,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     import("./effects").then(({ createEffects }) => {
       if (disposed || effectsLoading !== key) return;
       effects?.dispose();
-      effects = createEffects(renderer, scene, camera, { ao: s.ao, bloom: s.bloom, dof: s.dof, vignette: s.vignette, smaa: s.smaa, aoHalfRes: mobile || quality().aoHalfRes }, width, height);
+      effects = createEffects(renderer, scene, camera, { ao: s.ao, bloom: s.bloom, dof: s.dof, dofStrength: s.dofStrength, vignette: s.vignette, smaa: s.smaa, aoHalfRes: mobile || quality().aoHalfRes }, width, height);
       effectsKey = key; effectsLoading = "";
     }).catch(() => { effectsLoading = ""; });
   }
@@ -981,12 +976,6 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     });
     for (const o of followHide) slabBoxes.push(new Box3().setFromObject(o).expandByScalar(1));
     if (model.id === "rig" && oldFormations.length) { formationWall = createFormationWall(renderer.capabilities.getMaxAnisotropy()); modelRoot.add(formationWall.root); syncFormations(); }
-    if (model.id === "rig") {
-      bedrockGround = buildBedrockGroundBox(renderer.capabilities.getMaxAnisotropy());
-      modelRoot.add(bedrockGround.group);
-      outer.push(bedrockGround.topMesh);
-      originalMats.set(bedrockGround.topMesh, bedrockGround.topMesh.material);
-    }
     seq.bindRig(root);
     // Item 8: Scale down static GLB downhole wellbore, casing, drillstring, BHA & tricone bit radially by 80% (to 0.20x)
     // AFTER seq.bindRig(root) has cloned the unscaled BHA for the sequence (which applies its own VISUAL_SCALE = 4).
@@ -1067,6 +1056,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       modelRoot.add(gltf.scene); gltf.scene.updateMatrixWorld(true); prepareModel(gltf.scene);
       if (model.id === "rig") {
         applyRigGeometryFixes(gltf.scene);
+        fixChemicalShelterPosts(gltf.scene);
         buildBopAndFlowline(gltf.scene);
         buildChemicalYard(gltf.scene);
         solidsControl = buildSolidsControl(gltf.scene);
@@ -1108,6 +1098,9 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
             flowRoot.visible = on && !seq.active;
             renderOnce(0);
           },
+          dbgCam: () => ({ p: camera.position.toArray(), t: controls.target.toArray(), near: camera.near, fov: camera.fov }),
+          dbgRoot: () => modelRoot,
+          dbgInfo: () => renderer.info.render,
           listNames: () => {
             const names: string[] = [];
             modelRoot.traverse((o) => { if (o.userData?.pickGroup) names.push(o.name); });
@@ -1184,7 +1177,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function renderOnce(dt: number) {
     if (contact && contactDirty && contact.plane.visible) { contact.update(renderer, scene, [...groundHide, ...outer, ...pad, ...mats, flowRoot, markerRoot, sky, labelRoot]); contactDirty = false; }
     if (!traceFrame()) {
-      if (effects) { effects.setFocus(follow.active ? follow.look : controls.target); effects.render(dt); }
+      if (effects) { effects.setDofStrength(settings?.dofStrength ?? 50); effects.setFocus(follow.active ? follow.look : controls.target); effects.render(dt); }
       else renderer.render(scene, camera);
     }
     labels.render(scene, camera);
@@ -1228,7 +1221,6 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (curLook.beacon > 0) {
       const pulse = 0.55 + 0.45 * Math.sin(t * 3.4);
       beaconMat.emissiveIntensity = 4.5 * curLook.beacon * pulse;
-      beaconLight.intensity = 18 * curLook.beacon * pulse;
     }
     updateNear();
     updateLabelVisibility();
