@@ -1,6 +1,6 @@
 import {
   AgXToneMapping, AdditiveBlending, AnimationMixer, BackSide, Box3, BoxGeometry, BufferAttribute, Clock, Color, CurvePath, DirectionalLight, DoubleSide,
-  EquirectangularReflectionMapping, FogExp2, FrontSide, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
+  EquirectangularReflectionMapping, FogExp2, FrontSide, Group, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
   Object3D, PMREMGenerator, PerspectiveCamera, Plane, PointLight, QuadraticBezierCurve3, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, Sphere, SphereGeometry, SpotLight,
   Texture, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3, VSMShadowMap, WebGLRenderer, WebGLRenderTarget, Quaternion,
 } from "three";
@@ -28,6 +28,7 @@ import { createDownholeSequence, SEQUENCE_STAGES, type SequenceCameraPreset, typ
 import { applyRigGeometryFixes, fixChemicalShelterPosts } from "./rigGeometryFixes";
 import { buildBopAndFlowline } from "./bopFlowline";
 import { createFormationWall, type FormationWall } from "./formationWall";
+import { createSurfaceCullingController } from "./surfaceCulling";
 
 interface MetaPath { name: string; flow_order: number; branch: string | null; line_kind: "supply" | "return" | string; points_yup: Vec3[] }
 interface MetaLabel { name: string; text: string; pos_yup: Vec3 }
@@ -98,6 +99,7 @@ export interface ModelScene {
   setSeqProgress(p: number): void;
   jumpToSeqStage(stageIndex: number): void;
   setSeqCamera(preset: SequenceCameraPreset): void;
+  setHotspotsSuppressed(on: boolean): void;
   setPaused(paused: boolean): void;
   resize(width: number, height: number): void;
   start(): void;
@@ -423,6 +425,75 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const seq = createDownholeSequence();
   modelRoot.add(seq.root);
   let seqFollowCam = false;
+  let seqCamPreset: SequenceCameraPreset | null = null;
+  const surfaceCulling = createSurfaceCullingController();
+  let surfaceRigGroup: Group | null = null;
+  let surfaceRigVisible = true;
+  const UNDERGROUND_NODE_RE = /^(Earth_Section|Rock_Layer|Wellbore_OpenHole|Hole_Surface|Hole_Intermediate|Casing_Surface|Casing_Intermediate|DrillString_Wellpath|BHA_|TriconeBit)/;
+  const tmpCullBox = new Box3();
+  const sceneRenderInfo = { calls: 0, triangles: 0, points: 0, lines: 0, frame: 0 };
+  scene.onAfterRender = (r) => {
+    if (!scene.overrideMaterial) {
+      sceneRenderInfo.calls = r.info.render.calls;
+      sceneRenderInfo.triangles = r.info.render.triangles;
+      sceneRenderInfo.points = r.info.render.points;
+      sceneRenderInfo.lines = r.info.render.lines;
+      sceneRenderInfo.frame = r.info.render.frame;
+    }
+  };
+
+  function applySurfaceRigVisibility(vis: boolean) {
+    if (vis === surfaceRigVisible) return;
+    surfaceRigVisible = vis;
+    if (surfaceRigGroup) surfaceRigGroup.visible = vis;
+    beaconMesh.visible = vis;
+    for (const f of floods) f.visible = vis;
+    if (satPad) satPad.mesh.visible = vis;
+    if (!vis) hotspotRoot.visible = false;
+  }
+
+  function partitionSurfaceRig(root: Object3D) {
+    if (model.id !== "rig") return;
+    const grp = new Group();
+    grp.name = "Surface_Rig_CullGroup";
+    const children = [...root.children];
+    for (const child of children) {
+      if (UNDERGROUND_NODE_RE.test(child.name)) continue;
+      tmpCullBox.setFromObject(child);
+      if (!tmpCullBox.isEmpty() && tmpCullBox.max.y < -1.5) continue;
+      grp.add(child);
+    }
+    root.add(grp);
+    surfaceRigGroup = grp;
+    surfaceRigGroup.visible = surfaceRigVisible;
+  }
+
+  function wakeSurfaceRig(holdSec = 1.5) {
+    surfaceCulling.wakeNow(holdSec);
+    applySurfaceRigVisibility(true);
+  }
+
+  function syncSurfaceCulling(dt: number) {
+    if (model.id !== "rig" || !surfaceRigGroup) return;
+    const forceVisible =
+      walk.active ||
+      seqCamPreset === "full-wellbore" ||
+      seqCamPreset === "rig-floor" ||
+      (!seq.active && !follow.active && !under) ||
+      (currentView?.camera === "CamDownhole" && !seq.active && !follow.active);
+    const camDist = camera.position.distanceTo(follow.active ? follow.look : controls.target);
+    const vis = surfaceCulling.update({
+      dt,
+      camY: camera.position.y,
+      targetY: (follow.active ? follow.look : controls.target).y,
+      camDist,
+      fovDeg: camera.fov,
+      tweenTargetY: director.tweenTargetY,
+      tweenLookTargetY: director.tweenLookTargetY,
+      forceVisible,
+    });
+    applySurfaceRigVisibility(vis);
+  }
   // Vertical formation cross-section wall behind the wellbore; only shown in Downhole / cutaway views.
   let formationWall: FormationWall | null = null;
   let solidsControl: SolidsControlSystem | null = null;
@@ -460,7 +531,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function applyFov() { camera.fov = currentView?.fitWidth || follow.active ? 40 : fovFor(currentView); camera.aspect = width / height; camera.updateProjectionMatrix(); }
 
   /** Eased, gently arcing camera move (see cameraDirector). */
-  function flyTo(pos: Vector3, target: Vector3, animate = true, orbit = false) { director.flyTo(pos, target, { animate: animate && running, orbit }); }
+  function flyTo(pos: Vector3, target: Vector3, animate = true, orbit = false) {
+    if (pos.y >= -8 || target.y >= -8) wakeSurfaceRig(1.5);
+    director.flyTo(pos, target, { animate: animate && running, orbit });
+  }
 
   function setView(name: string, animate = true) {
     const view = model.views.find((v) => v.camera === name) ?? model.views[0];
@@ -468,6 +542,9 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (follow.active) endFollow();
     setActiveCard(null);
     currentView = view;
+    seqFollowCam = false;
+    seqCamPreset = null;
+    if (!view.cutaway || view.camera === "CamDownhole") wakeSurfaceRig(1.5);
     if (!loaded) return;
     const { pos, target } = viewPose(view);
     applyFov();
@@ -502,6 +579,8 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const mudTankBodyRe = /^(MudTank_[123]|MudTank_Grating|MudTank_Drilling_Fluid|MUD_Baffle)/i;
 
   function focusOnPoint(target: Vector3, radius: number, info: EquipmentInfo) {
+    seqFollowCam = false;
+    seqCamPreset = null;
     if (!loaded) return;
     if (walk.active) walk.exit();
     if (follow.active) endFollow();
@@ -605,16 +684,34 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     }
   }
 
+  let hotspotsSuppressed = false;
+  const MAX_VISIBLE_HOTSPOTS = 3;
   function updateHotspots() {
-    const showAll = loaded && !walk.active && !follow.active && !under && !seq.active;
+    const showAll = loaded && !hotspotsSuppressed && surfaceRigVisible && !walk.active && !follow.active && !under && !seq.active;
     hotspotRoot.visible = showAll;
-    if (!showAll) return;
+    if (!showAll) {
+      for (let i = 0; i < hotspotItems.length; i++) hotspotItems[i].obj.visible = false;
+      return;
+    }
     const camDist = camera.position.distanceTo(controls.target);
-    const farFade = camDist > 260;
-    for (const h of hotspotItems) {
-      if (farFade) { h.obj.visible = false; continue; }
+    if (camDist > 260) {
+      for (let i = 0; i < hotspotItems.length; i++) hotspotItems[i].obj.visible = false;
+      return;
+    }
+    // Zero-allocation top-3 closest in-frustum selection
+    let b0 = -1, b1 = -1, b2 = -1;
+    let d0 = Infinity, d1 = Infinity, d2 = Infinity;
+    for (let i = 0; i < hotspotItems.length; i++) {
+      const h = hotspotItems[i];
       ndc.copy(h.pos).project(camera);
-      h.obj.visible = ndc.z >= -1 && ndc.z <= 1;
+      if (ndc.z < -1 || ndc.z > 1 || ndc.x < -1 || ndc.x > 1 || ndc.y < -1 || ndc.y > 1) continue;
+      const dSq = camera.position.distanceToSquared(h.pos);
+      if (dSq < d0) { b2 = b1; d2 = d1; b1 = b0; d1 = d0; b0 = i; d0 = dSq; }
+      else if (dSq < d1) { b2 = b1; d2 = d1; b1 = i; d1 = dSq; }
+      else if (dSq < d2) { b2 = i; d2 = dSq; }
+    }
+    for (let i = 0; i < hotspotItems.length; i++) {
+      hotspotItems[i].obj.visible = (i === b0 || i === b1 || i === b2) && MAX_VISIBLE_HOTSPOTS > 0;
     }
   }
   const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; };
@@ -626,7 +723,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   renderer.domElement.addEventListener("pointerdown", onDown);
   renderer.domElement.addEventListener("pointerup", onUp);
   const markMoved = () => { lastMove = performance.now(); if (traceState === "tracing" || traceState === "done") traceState = "waiting"; };
-  controls.addEventListener("start", () => { seqFollowCam = false; markMoved(); });
+  controls.addEventListener("start", () => { seqFollowCam = false; seqCamPreset = null; markMoved(); });
   controls.addEventListener("change", markMoved);
 
   // ---------- labels ----------
@@ -1061,6 +1158,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         buildChemicalYard(gltf.scene);
         solidsControl = buildSolidsControl(gltf.scene);
         buildPowerUtilityArea(gltf.scene);
+        partitionSurfaceRig(gltf.scene);
         buildHotspots();
       }
       if (gltf.animations.length) { mixer = new AnimationMixer(gltf.scene); for (const clip of gltf.animations) mixer.clipAction(clip).play(); }
@@ -1071,6 +1169,22 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       if (model.ground) { contact = new ContactShadows(model.ground.contact, quality().contactRes); scene.add(contact.plane); }
       if (!meta.cameras?.length) { const box = new Box3().setFromObject(gltf.scene); controls.target.copy(box.getCenter(new Vector3())); }
       loaded = true;
+      (globalThis as Record<string, unknown>).__viewer3dDebug = {
+        get surfaceRigVisible() { return surfaceRigVisible; },
+        get cullingState() { return surfaceCulling.state; },
+        get renderInfo() {
+          return { ...sceneRenderInfo };
+        },
+        get tweenBusy() { return director.busy; },
+        get visibleHotspotCount() {
+          if (!hotspotRoot.visible) return 0;
+          let n = 0;
+          for (let i = 0; i < hotspotItems.length; i++) if (hotspotItems[i].obj.visible) n++;
+          return n;
+        },
+        get cameraY() { return camera.position.y; },
+        get cameraPosition() { return camera.position.toArray(); },
+      };
       if ((globalThis as Record<string, unknown>).__UNIQ_PREVIEW__) {
         (globalThis as Record<string, unknown>).__V3D_DEBUG__ = {
           setCamera: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) => {
@@ -1101,6 +1215,17 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
           dbgCam: () => ({ p: camera.position.toArray(), t: controls.target.toArray(), near: camera.near, fov: camera.fov }),
           dbgRoot: () => modelRoot,
           dbgInfo: () => renderer.info.render,
+          surfaceRigVisible: () => surfaceRigVisible,
+          cullingState: () => surfaceCulling.state,
+          measureRender: () => {
+            const prevAuto = renderer.info.autoReset;
+            renderer.info.autoReset = false;
+            renderer.info.reset();
+            renderer.render(scene, camera);
+            const snap = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+            renderer.info.autoReset = prevAuto;
+            return snap;
+          },
           listNames: () => {
             const names: string[] = [];
             modelRoot.traverse((o) => { if (o.userData?.pickGroup) names.push(o.name); });
@@ -1199,12 +1324,14 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       } else if (!director.busy) controls.update();
     }
     syncUnder();
+    syncSurfaceCulling(dt);
     const tracing = settings?.pathTrace && (traceState === "tracing" || traceState === "done");
     if (!tracing) {
-      mixer?.update(dt); for (const m of flowMats) m.uniforms.uTime.value = t;
+      if (surfaceRigVisible) mixer?.update(dt);
+      if (flowRoot.visible) for (const m of flowMats) m.uniforms.uTime.value = t;
       if (settings?.spin) for (const b of bitSpin) b.node.rotateOnAxis(b.axis, b.rate * dt);
-      solidsControl?.update(dt, t, true);
-      seq.update(dt, Boolean(settings?.spin), Boolean(settings?.flow));
+      if (surfaceRigVisible) solidsControl?.update(dt, t, true);
+      seq.update(dt, Boolean(settings?.spin), Boolean(settings?.flow), surfaceRigVisible);
       if (formationWall) { const [cs, ci, cm] = seq.drilledExtents(); formationWall.setDrilled(cs, ci, cm, seq.active); }
       if (seq.active && markerRoot.visible) markerRoot.visible = false;
       const isCasingStage = SEQUENCE_STAGES[seq.status.stageIndex]?.kind === "casing";
@@ -1218,13 +1345,13 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       }
     }
     const curLook = LOOKS[settings?.time ?? "day"];
-    if (curLook.beacon > 0) {
+    if (surfaceRigVisible && curLook.beacon > 0) {
       const pulse = 0.55 + 0.45 * Math.sin(t * 3.4);
       beaconMat.emissiveIntensity = 4.5 * curLook.beacon * pulse;
     }
     updateNear();
     updateLabelVisibility();
-    updateHotspots();
+    if (surfaceRigVisible) updateHotspots();
     syncTeachingCard();
     renderOnce(dt);
     // Frame-rate reading for the status display.
@@ -1274,6 +1401,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       setCutaway(false);
       controls.enabled = false;
       camera.fov = 58; camera.aspect = width / height; camera.updateProjectionMatrix();
+      wakeSurfaceRig(1.5);
       walk.enter(spawn);
       emitStatus();
     },
@@ -1320,6 +1448,8 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         setActiveCard(null);
       } else {
         seqFollowCam = false;
+        seqCamPreset = null;
+        wakeSurfaceRig(1.5);
       }
       seq.setActive(on);
       flowRoot.visible = Boolean(settings?.flow) && !on;
@@ -1377,7 +1507,9 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         flowRoot.visible = false;
         setCutaway(true);
       }
+      seqCamPreset = preset;
       seqFollowCam = preset === "follow-bit";
+      if (preset === "rig-floor" || preset === "full-wellbore") wakeSurfaceRig(1.5);
       if (preset === "follow-bit") {
         const f = new Vector3(...seq.status.focus);
         flyTo(seqFollowPose(f, new Vector3(...seq.status.tangent)), f, true, false);
@@ -1388,9 +1520,15 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         setCutaway(true);
         flyTo(new Vector3(-13, 1.5, 19), new Vector3(0, 3, 0), true, false);
       } else {
-        flyTo(new Vector3(30, -110, 250), new Vector3(95, -170, 0), true, false);
+        flyTo(new Vector3(55, -75, 330), new Vector3(95, -115, 0), true, false);
       }
       emitStatus();
+    },
+    setHotspotsSuppressed(on) {
+      if (hotspotsSuppressed === on) return;
+      hotspotsSuppressed = on;
+      updateHotspots();
+      if (loaded) labels.render(scene, camera);
     },
     setPaused(on) {
       paused = on;
@@ -1419,6 +1557,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       for (const m of groundMats.values()) { m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.dispose(); }
       hdrTex?.dispose(); presetEnvRT?.dispose(); roomEnvRT.dispose(); pmrem.dispose(); renderer.dispose();
       labels.domElement.remove();
+      delete (globalThis as Record<string, unknown>).__viewer3dDebug;
     },
   };
 }

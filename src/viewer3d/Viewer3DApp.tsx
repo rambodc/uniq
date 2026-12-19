@@ -221,6 +221,11 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
   // A well picked from the Map is on screen (flying in, or landed on its pad): top-left Back becomes "Back to map".
   const mapBackActive = Boolean(selectedWell) && mapMode !== "map";
   const showMapStage = tab === "map" && mapMode !== "landed";
+  const hideHotspots = tab === "map" || showMapStage;
+  useEffect(() => {
+    scene?.setHotspotsSuppressed(hideHotspots);
+    return () => { scene?.setHotspotsSuppressed(false); };
+  }, [scene, hideHotspots]);
   useEffect(() => {
     scene?.setPaused(showMapStage && !fadingOut);
     return () => { scene?.setPaused(false); };
@@ -244,7 +249,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
     <div className="v3d-stage" ref={stage} data-walk-y={status.walk ? status.walkY : undefined}>
       {webgl ? <canvas ref={canvas} className={ready ? "v3d-canvas is-ready" : "v3d-canvas"} role="img" aria-label={model.name + " in 3D. Drag to turn the view; click a part to fly to it; arrow up and down move the camera up and down."} />
         : <p className="v3d-msg">This device cannot show 3D (WebGL is off or not supported).</p>}
-      <div className="v3d-label-host" ref={labelHost} />
+      <div className="v3d-label-host" ref={labelHost} style={showMapStage ? { display: "none" } : undefined} />
       {webgl && !ready && !error && !showMapStage && <div className="v3d-loading"><BrandLoader label={"Loading " + model.name + "…"} sub={progress ? progress + "%" : undefined} /></div>}
       {error && <p className="v3d-msg">The {model.name} model did not load. Reload the page to try again. ({error})</p>}
       {showMapStage && <MapStage wells={wells} flyingWell={flyingWell} zoomOutFrom={zoomOutFrom} selectedId={selectedWell?.id ?? null} fadingOut={fadingOut} onPickWell={pickWell} onFlyArrived={onFlyArrived} onZoomOutDone={() => setZoomOutFrom(null)} />}
