@@ -49,7 +49,7 @@ const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const css = (c: RGB, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
-interface Unit {
+export interface FormationUnit {
   top: number; // depth (scene units) of the unit top
   bottom: number;
   base: string;
@@ -60,7 +60,7 @@ interface Unit {
 }
 
 // Depths follow the model's existing formation bands (0-30, 30-95, 95-170, 170-255, 255-285, 285-330 scene units).
-const UNITS: Unit[] = [
+export const FORMATION_UNITS: FormationUnit[] = [
   { top: 0, bottom: 6, base: "#6b5238", dark: "#4a3726", light: "#8a6c4a", style: "soil" }, // topsoil / glacial overburden
   { top: 6, bottom: 30, base: "#9a7d59", dark: "#76603f", light: "#b89a72", style: "sand" }, // clay & sand
   { top: 30, bottom: 95, base: "#6d6b68", dark: "#52504e", light: "#8a8783", style: "shale" }, // grey shale
@@ -69,6 +69,17 @@ const UNITS: Unit[] = [
   { top: 255, bottom: 285, base: "#c2a76a", dark: "#9c844c", light: "#dcc68c", style: "reservoir" }, // target reservoir (limy sandstone)
   { top: 285, bottom: 340, base: "#9b9c98", dark: "#7c7d7a", light: "#b8b9b4", style: "limestone" }, // carbonate / limestone
 ];
+
+const UNITS = FORMATION_UNITS;
+
+/** Return the geological formation unit at a given vertical depth in scene units (10 m per unit). */
+export function getFormationUnitAtDepth(depthSceneUnits: number): FormationUnit {
+  const d = Math.max(0, depthSceneUnits);
+  for (let i = 0; i < FORMATION_UNITS.length; i++) {
+    if (d < FORMATION_UNITS[i].bottom) return FORMATION_UNITS[i];
+  }
+  return FORMATION_UNITS[FORMATION_UNITS.length - 1];
+}
 
 /** Gentle geological undulation of a contact, in scene units, as a function of x. */
 function makeWave(rand: () => number, amp: number) {

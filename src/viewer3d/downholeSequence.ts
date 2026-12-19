@@ -19,6 +19,7 @@ import {
   Quaternion,
   Vector3,
 } from "three";
+import { createDownholeFluidJets, type PathFrame } from "./downholeFluidJets";
 
 export type SequenceAction = "Drilling" | "Tripping Out" | "Tripping In" | "Running Casing" | "Cementing" | "Standby";
 
@@ -121,6 +122,18 @@ function buildPath(): { st: Station[]; sSurfShoe: number; sInterShoe: number; sK
 const PATH = buildPath();
 const ST = PATH.st;
 
+function samplePathInto(s: number, out: PathFrame): void {
+  const sc = Math.max(0, Math.min(ST[ST.length - 1].s, s));
+  let lo = 0, hi = ST.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ST[mid].s <= sc) lo = mid; else hi = mid; }
+  const a = ST[lo], c = ST[hi];
+  const f = c.s > a.s ? (sc - a.s) / (c.s - a.s) : 0;
+  out.p.copy(a.p).lerp(c.p, f);
+  out.t.copy(a.t).lerp(c.t, f).normalize();
+  out.n.copy(a.n).lerp(c.n, f).normalize();
+  out.b.copy(a.b);
+}
+
 function samplePath(s: number): { p: Vector3; t: Vector3; n: Vector3; b: Vector3 } {
   const sc = Math.max(0, Math.min(ST[ST.length - 1].s, s));
   let lo = 0, hi = ST.length - 1;
@@ -189,7 +202,7 @@ export interface DownholeSequenceController {
   setHalfPipe(on: boolean): void;
   setProgress(p: number): void;
   jumpToStage(stageIndex: number): void;
-  update(dt: number, spinEnabled: boolean, flowEnabled: boolean): void;
+  update(dt: number, spinEnabled: boolean, flowEnabled: boolean, surfaceVisible?: boolean): void;
   /** Drilled extents along the well path (scene units) of the surface, intermediate and main holes. */
   drilledExtents(): [number, number, number];
   dispose(): void;
@@ -347,6 +360,8 @@ export function createDownholeSequence(): DownholeSequenceController {
   // ---------- Mud circulation beads (inside the drill pipe / in the annulus; nothing jets out of the bit) ----------
   const flowGroup = new Group();
   wellboreGroup.add(flowGroup);
+  const fluidJets = createDownholeFluidJets(samplePathInto);
+  wellboreGroup.add(fluidJets.root);
   const downBeads: Mesh[] = [];
   const upBeads: Mesh[] = [];
   for (let i = 0; i < 18; i++) {
@@ -478,7 +493,7 @@ export function createDownholeSequence(): DownholeSequenceController {
 
   const qTmp = new Quaternion();
 
-  function applyPose(dt: number, spinEnabled: boolean, flowEnabled: boolean) {
+  function applyPose(dt: number, spinEnabled: boolean, flowEnabled: boolean, surfaceVisible = true) {
     const clamped = Math.max(0, Math.min(0.9999, progress));
     const stageFloat = clamped * SEQUENCE_STAGES.length;
     const stageIndex = Math.min(SEQUENCE_STAGES.length - 1, Math.floor(stageFloat));
@@ -678,8 +693,20 @@ export function createDownholeSequence(): DownholeSequenceController {
     drillPipe.t.mesh.visible = showDrillString && pipeEnd > 1.5;
     if (drillPipe.t.mesh.visible) showSpanReach(drillPipe, sTop, pipeEnd); else drillPipe.t.mesh.geometry.setDrawRange(0, 0);
 
-    // Mud circulation beads: down inside the drill pipe, back up in the annulus. None beyond the bit (no jet spray).
+    // Real-time bit-nozzle fluid jets & formation-matched rock cuttings + mud circulation beads.
     const showFlow = flowEnabled && showDrillString && (action === "Drilling");
+    fluidJets.update({
+      dt,
+      active: showFlow,
+      playing,
+      speed,
+      spinEnabled,
+      spinPhase,
+      bitS,
+      sTop,
+      holeR: bitHoleR,
+      pipeR: R_DRILL_PIPE,
+    });
     flowGroup.visible = showFlow;
     if (showFlow) {
       flowPhase += dt * (1.4 * Math.max(0.5, speed));
@@ -703,11 +730,13 @@ export function createDownholeSequence(): DownholeSequenceController {
       }
     }
 
-    for (let i = 0; i < stands.length; i++) stands[i].visible = i < rackedCount;
-
-    // Top drive / traveling block: gentle travel. Drawworks: locked on the rig floor (never moved or rotated).
-    const dy = topDriveCycle * TD_AMPLITUDE;
-    for (const t of topDriveObjs) t.obj.position.y = t.baseY + dy;
+    rackedGroup.visible = surfaceVisible;
+    if (surfaceVisible) {
+      for (let i = 0; i < stands.length; i++) stands[i].visible = i < rackedCount;
+      // Top drive / traveling block: gentle travel. Drawworks: locked on the rig floor (never moved or rotated).
+      const dy = topDriveCycle * TD_AMPLITUDE;
+      for (const t of topDriveObjs) t.obj.position.y = t.baseY + dy;
+    }
     for (const d of drawworksObjs) {
       const base = dwBase.get(d);
       if (!base) dwBase.set(d, { p: d.position.clone(), r: [d.rotation.x, d.rotation.y, d.rotation.z] });
@@ -788,7 +817,7 @@ export function createDownholeSequence(): DownholeSequenceController {
       applyPose(0, true, true);
     },
     drilledExtents() { return [cutSurfS, cutInterS, cutMainS]; },
-    update(dt: number, spinEnabled: boolean, flowEnabled: boolean) {
+    update(dt: number, spinEnabled: boolean, flowEnabled: boolean, surfaceVisible = true) {
       if (!active) {
         if (spinEnabled) for (const ex of extraSpinObjs) ex.obj.rotation.x += dt * 1.6;
         return;
@@ -799,13 +828,14 @@ export function createDownholeSequence(): DownholeSequenceController {
         progress += (dt * speed) / (SEQUENCE_STAGES.length * stageSec);
         if (progress >= 0.9999) { progress = 0.9999; playing = false; }
       }
-      applyPose(dt, spinEnabled, flowEnabled);
+      applyPose(dt, spinEnabled, flowEnabled, surfaceVisible);
     },
     dispose() {
       restoreRig();
       for (const rec of tubes) rec.t.mesh.geometry.dispose();
       for (const m of [holeSurfMat, holeInterMat, holeMainMat, cemMat, casSurfMat, casInterMat, linerMat, drillPipeMat, mudDownMat, mudUpMat, standMat]) m.dispose();
       standGeo.dispose();
+      fluidJets.dispose();
       for (const b of [...downBeads, ...upBeads]) b.geometry.dispose();
     },
   };

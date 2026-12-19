@@ -28,6 +28,8 @@ export interface DirectorOptions {
 export interface CameraDirector {
   readonly busy: boolean;
   readonly orbiting: boolean;
+  readonly tweenTargetY: number | null;
+  readonly tweenLookTargetY: number | null;
   flyTo(pos: Vector3, target: Vector3, opts?: FlyOptions): void;
   setOrbit(on: boolean): void;
   yieldToUser(): void;
@@ -222,6 +224,8 @@ export function createCameraDirector(camera: PerspectiveCamera, controls: OrbitC
   return {
     get busy() { return tween !== null; },
     get orbiting() { return orbiting; },
+    get tweenTargetY() { return tween ? tween.to.y : null; },
+    get tweenLookTargetY() { return tween ? tween.tTo.y : null; },
     flyTo, update, attachKeys,
     setOrbit(on) { if (on && tween) tween.orbit = true; else setOrbiting(on); },
     yieldToUser() { tween = null; setOrbiting(false); keys.clear(); syncKeys(); },
