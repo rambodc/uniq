@@ -1,7 +1,7 @@
 import {
   AgXToneMapping, AdditiveBlending, AnimationMixer, BackSide, Box3, BoxGeometry, BufferAttribute, Clock, Color, CurvePath, DirectionalLight, DoubleSide,
-  EquirectangularReflectionMapping, FogExp2, FrontSide, Group, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
-  Object3D, PMREMGenerator, PerspectiveCamera, Plane, PointLight, QuadraticBezierCurve3, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, Sphere, SphereGeometry, SpotLight,
+  EquirectangularReflectionMapping, FogExp2, FrontSide, Group, CatmullRomCurve3, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
+  Object3D, PMREMGenerator, PerspectiveCamera, PointLight, QuadraticBezierCurve3, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, Sphere, SphereGeometry, SpotLight,
   Texture, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3, VSMShadowMap, WebGLRenderer, WebGLRenderTarget, Quaternion,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -748,7 +748,6 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   }
 
   // ---------- ground ----------
-  const CUT_HALF_PLANE = new Plane(new Vector3(0, 0, -1), 0);
   const texLoader = new TextureLoader(), groundMats = new Map<string, MeshStandardMaterial>();
   function groundMaterial(kind: "gravel" | "grass" | "mats", repeat: number) {
     const key = kind + repeat;
@@ -759,6 +758,34 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     m.userData.repeat = repeat;
     groundMats.set(key, m);
     return m;
+  }
+  /**
+   * Surface floor = real thin SOLID slabs (top, bottom and side faces), never paper-thin single planes.
+   * Vertical layout (world y): gravel/lease pad top +0.02 .. bottom -0.18; prairie top -0.06 .. bottom -0.32;
+   * the 3D bedrock block top is at -0.55. No two upward faces are coplanar, so nothing z-fights at grazing angles.
+   */
+  const SLAB_WORLD: Record<string, { top: number; bottom: number }> = {
+    Lease_Pad_Gravel: { top: 0.02, bottom: -0.18 },
+    Prairie_Ground: { top: -0.06, bottom: -0.32 },
+  };
+  function makeSolidSlab(mesh: Mesh, kind: "outer" | "pad") {
+    const geo = mesh.geometry;
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox!;
+    mesh.updateWorldMatrix(true, false);
+    const wy0 = bb.min.y + mesh.position.y, wy1 = bb.max.y + mesh.position.y;
+    const name = kind === "pad" ? "Lease_Pad_Gravel" : "Prairie_Ground";
+    const want = SLAB_WORLD[name];
+    const mid = (wy0 + wy1) / 2;
+    const pos = geo.getAttribute("position");
+    for (let i = 0; i < pos.count; i++) {
+      const wy = pos.getY(i) + mesh.position.y;
+      const target = wy >= mid ? want.top : want.bottom;
+      pos.setY(i, target - mesh.position.y);
+    }
+    pos.needsUpdate = true;
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
+    // Side faces of the GLB box keep their side UVs; fine for a thin edge.
   }
   /** Ground meshes have no UVs; give them planar ones (metres) so tiled textures sit flat. */
   function planarUV(mesh: Mesh, tile: number) {
@@ -780,13 +807,11 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (style === "gravel") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("gravel", 1)); set(mats, null); }
     if (style === "grass") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("grass", 1)); set(mats, null); }
     if (style === "mats") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("gravel", 1)); set(mats, groundMaterial("mats", 1)); }
-    // Downhole / cutaway: keep the thin ground, but only on the back half (z <= 0, behind the wellbore cut plane),
-    // so the front / viewer side stays open and the 3D bedrock block's cutaway face is visible from above.
-    const clip = cutaway ? [CUT_HALF_PLANE] : null;
+    // The surface floor stays whole in every view (Downhole / cutaway included): never clipped away.
     const clipMeshes = new Set<Mesh>([...outer, ...pad, ...mats]);
     for (const o of groundHide) o.traverse((c) => { if ((c as Mesh).isMesh) clipMeshes.add(c as Mesh); });
     for (const mesh of clipMeshes) for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
-      m.clippingPlanes = clip; m.clipShadows = false; m.needsUpdate = true;
+      if (m.clippingPlanes) { m.clippingPlanes = null; m.needsUpdate = true; }
     }
     contactDirty = true; traceDirty = true;
   }
@@ -1005,12 +1030,17 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         const underPts = rawPts.filter((p) => p[1] < -1.5);
         rawPts = [...underPts, [0, -1.5, 0], [0, 7.45, 0], [0.56, 7.45, 0.58]];
       } else if (path.name === "MUD_PATH_07_flowline") {
-        rawPts = [[0.56, 7.45, 0.58], [9.85, 3.85, 10.18]];
+        // Follow the curved flexible mud-return hose (same control points as bopFlowline.ts)
+        const hose = new CatmullRomCurve3([
+          new Vector3(0.56, 7.45, 0.58), new Vector3(1.0, 7.2, 2.4), new Vector3(1.0, 6.6, 4.5), new Vector3(1.4, 5.8, 6.9),
+          new Vector3(3.5, 5.0, 8.4), new Vector3(6.5, 4.3, 9.2), new Vector3(9.85, 3.85, 10.18),
+        ], false, "centripetal");
+        rawPts = hose.getSpacedPoints(48).map((v) => [v.x, v.y, v.z] as Vec3);
       }
       for (const seg of splitAtGround(rawPts)) {
         if (seg.under && hasConcentric && concentric.has(path.name)) continue;
         const curve = polylineCurve(seg.pts, seg.under ? 0.8 : 0.45); if (!curve.curves.length) continue;
-        const len = curve.getLength(), radius = seg.under ? (back ? 0.38 : 0.17) : (path.name === "MUD_PATH_06_annulus_up" ? 0.16 : path.name === "MUD_PATH_07_flowline" ? 0.215 : back ? 0.22 : 0.20);
+        const len = curve.getLength(), radius = seg.under ? (back ? 0.38 : 0.17) : (path.name === "MUD_PATH_06_annulus_up" ? 0.16 : path.name === "MUD_PATH_07_flowline" ? 0.14 : back ? 0.22 : 0.20);
         const geo = new TubeGeometry(curve, Math.min(600, Math.max(8, Math.round(len / (seg.under ? 4 : 0.35)))), radius, mobile ? 8 : 12, false);
         const mat = new ShaderMaterial({
           vertexShader: flowVertex, fragmentShader: flowFragment, transparent: true, depthWrite: false, blending: seg.under && !back ? AdditiveBlending : NormalBlending, side: DoubleSide,
@@ -1041,9 +1071,9 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       const isGround = Boolean(g && [...g.outer, ...g.pad, ...g.mats].includes(o.name));
       const underground = /Earth_Section|Rock_Layer/.test(o.name);
       mesh.castShadow = !isGround && !underground; mesh.receiveShadow = !underground;
-      if (g?.outer.includes(o.name)) { outer.push(mesh); planarUV(mesh, 12); mesh.scale.set(3.0, 1, 3.0); mesh.position.y -= 0.06; mesh.frustumCulled = false; }
+      if (g?.outer.includes(o.name)) { outer.push(mesh); planarUV(mesh, 12); mesh.scale.set(3.0, 1, 3.0); mesh.position.y -= 0.06; mesh.frustumCulled = false; makeSolidSlab(mesh, "outer"); }
       if (g?.pad.includes(o.name)) {
-        pad.push(mesh); planarUV(mesh, 3); mesh.renderOrder = 1; mesh.frustumCulled = false;
+        pad.push(mesh); planarUV(mesh, 3); mesh.renderOrder = 1; mesh.frustumCulled = false; makeSolidSlab(mesh, "pad");
         for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; }
       }
       if (g?.mats.includes(o.name)) { mats.push(mesh); planarUV(mesh, 2.4); mesh.renderOrder = 2; mesh.frustumCulled = false; }
@@ -1277,6 +1307,8 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const hideSlabs = seq.active || (under && (inSlab(camera.position) || (inSlab(controls.target) && camera.position.distanceTo(controls.target) < 240)));
     for (const o of followHide) o.visible = !hideSlabs;
     if (cutaway && formationWall) for (const o of oldFormations) o.visible = false;
+    // The thin static GLB drill string must never show through the sequence's drill pipe / BHA (it reads as a thin needle).
+    if (seq.active) { const ds = modelRoot.getObjectByName("DrillString_Wellpath"); if (ds && ds.visible) ds.visible = false; }
     if (under) {
       const d = camera.position.distanceTo(controls.target);
       travelLight.intensity = Math.min(900, 160 + d * 6); travelLight.position.copy(controls.target).addScaledVector(lightOff, Math.max(1, d / 14));

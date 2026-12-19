@@ -211,6 +211,8 @@ export interface DownholeSequenceController {
 // Original rig.glb BHA geometry (model units, x20): bit tip and top of the drill collars along +X at y=-270.072.
 const BIT_TIP_X = 423.15;
 const BHA_TOP_X = 383.6;
+// Bottom of the thin drill-collar rod = top of the wider BHA top collar (model units).
+const WIDE_BHA_TOP_X = 403.2;
 const BHA_AXIS_Y = -270.072;
 const GLB_TO_VIS = VISUAL_SCALE / 20;
 
@@ -284,6 +286,44 @@ export function createDownholeSequence(): DownholeSequenceController {
     let i1 = stationBefore(s1);
     if (ST[i1].s < s1 - 1e-4 && i1 < ST.length - 1) i1++;
     g.setDrawRange(i0 * rec.t.idxPerRing, Math.max(0, i1 - i0) * rec.t.idxPerRing);
+  }
+
+  // Solid connector sleeve: always bridges from the drill pipe into the top of the BHA (drill collars), anchored to
+  // bhaTopS = bitS - bhaLen every frame, so the pipe joins the BHA with zero gap / lag at any depth, on the curve too.
+  const connectorMat = drillPipeMat;
+  const connector = new Mesh(new BufferGeometry(), connectorMat);
+  connector.name = "Seq_DrillPipe_BHA_Connector";
+  connector.frustumCulled = false;
+  connector.renderOrder = 0;
+  wellboreGroup.add(connector);
+  function updateConnector(sA: number, sB: number) {
+    const geo = new BufferGeometry();
+    const cols = halfPipe ? RADIAL / 2 + 1 : RADIAL;
+    const quads = halfPipe ? RADIAL / 2 : RADIAL;
+    const start = halfPipe ? Math.PI : 0;
+    const arc = halfPipe ? Math.PI : Math.PI * 2;
+    const N = 10, r = R_DRILL_PIPE * 1.005;
+    const pos: number[] = [], nor: number[] = [], idx: number[] = [];
+    for (let i = 0; i <= N; i++) {
+      const fr = samplePath(sA + (sB - sA) * (i / N));
+      for (let j = 0; j < cols; j++) {
+        const a = start + arc * (j / quads);
+        const c = Math.cos(a), sn = Math.sin(a);
+        const nx = fr.n.x * c + fr.b.x * sn, ny = fr.n.y * c + fr.b.y * sn, nz = fr.n.z * c + fr.b.z * sn;
+        pos.push(fr.p.x + nx * r, fr.p.y + ny * r, fr.p.z + nz * r);
+        nor.push(nx, ny, nz);
+      }
+    }
+    for (let i = 0; i < N; i++) for (let j = 0; j < quads; j++) {
+      const j2 = (j + 1) % cols;
+      const a = i * cols + j, b = i * cols + j2, c = (i + 1) * cols + j, d = (i + 1) * cols + j2;
+      idx.push(a, c, b, b, c, d);
+    }
+    geo.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+    geo.setAttribute("normal", new BufferAttribute(new Float32Array(nor), 3));
+    geo.setIndex(idx);
+    connector.geometry.dispose();
+    connector.geometry = geo;
   }
 
   function showSpan(rec: { t: Tube }, s0: number, s1: number) {
@@ -692,6 +732,15 @@ export function createDownholeSequence(): DownholeSequenceController {
     const pipeEnd = bitS - bhaLen + 0.6;
     drillPipe.t.mesh.visible = showDrillString && pipeEnd > 1.5;
     if (drillPipe.t.mesh.visible) showSpanReach(drillPipe, sTop, pipeEnd); else drillPipe.t.mesh.geometry.setDrawRange(0, 0);
+    {
+      const bhaTopS = bitS - bhaLen;
+      // The rig.glb "drill collars" above the BHA top sub are a thin rod (radius ~0.09 vs drill pipe 0.20); the sleeve
+      // covers them at full drill-pipe radius and overlaps into the wider BHA top collar.
+      const wideTopS = bitS - (BIT_TIP_X - WIDE_BHA_TOP_X) * bitScale;
+      const cA = Math.max(sTop, bhaTopS - 2.0), cB = Math.min(bitS, wideTopS + 0.6);
+      connector.visible = showDrillString && bhaPose.visible && cB - cA > 0.5 && pipeEnd > 1.5;
+      if (connector.visible) updateConnector(cA, cB);
+    }
 
     // Real-time bit-nozzle fluid jets & formation-matched rock cuttings + mud circulation beads.
     const showFlow = flowEnabled && showDrillString && (action === "Drilling");

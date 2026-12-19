@@ -3,14 +3,15 @@
 // All components align strictly on the wellbore centerline (x = 0, z = 0) with zero collisions.
 import {
   BoxGeometry,
+  CatmullRomCurve3,
   CylinderGeometry,
   Group,
   Material,
   Mesh,
   MeshStandardMaterial,
   Object3D,
-  Quaternion,
   SphereGeometry,
+  TubeGeometry,
   Vector3,
 } from "three";
 
@@ -187,29 +188,44 @@ export function buildBopAndFlowline(root: Object3D): Group {
   flangeMesh.castShadow = false;
   flowline.add(flangeMesh);
 
-  // Main sloped 10" steel mud return flowline from Bell Nipple outlet straight to Shaker Possum Belly Header
-  flowline.add(makePipeBetween(outletFlange, shakerInlet, 0.195, matFlowPipe, 16));
-  // Bolted coupling flanges along the sloped flowline + inlet flange into shaker header
-  const flowDir = shakerInlet.clone().sub(outletFlange).normalize();
-  const flowQuat = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), flowDir);
-  for (const frac of [0.32, 0.66, 0.98]) {
-    const fp = outletFlange.clone().lerp(shakerInlet, frac);
-    const fl = new Mesh(new CylinderGeometry(0.265, 0.265, 0.08, 18), matStainless);
-    fl.position.copy(fp);
-    fl.quaternion.copy(flowQuat);
-    fl.castShadow = false;
-    flowline.add(fl);
-  }
+  // Flexible mud-return hose from the Bell Nipple outlet flange down into the Shaker Possum Belly.
+  // Routed around the +Z open side of the substructure: it leaves the bell nipple toward +Z, passes outside the
+  // substructure legs and diagonal bracing (z > 6.2) and then turns into the shaker header, never crossing steel.
+  const hoseCurve = new CatmullRomCurve3([
+    outletFlange.clone(),
+    new Vector3(1.0, 7.2, 2.4),
+    new Vector3(1.0, 6.6, 4.5),
+    new Vector3(1.4, 5.8, 6.9),
+    new Vector3(3.5, 5.0, 8.4),
+    new Vector3(6.5, 4.3, 9.2),
+    shakerInlet.clone(),
+  ], false, "centripetal");
+  const matHose = new MeshStandardMaterial({ color: "#1f242b", roughness: 0.82, metalness: 0.08 });
+  const matCollar = new MeshStandardMaterial({ color: "#8b95a3", roughness: 0.42, metalness: 0.7 });
+  const hose = new Mesh(new TubeGeometry(hoseCurve, 96, 0.21, 16, false), matHose);
+  hose.name = "MudReturn_FlexibleHose";
+  hose.castShadow = false;
+  hose.receiveShadow = true;
+  flowline.add(hose);
+  // Subtle coupling collars at both ends (bell nipple flange and shaker header inlet)
+  const addCollar = (t: number) => {
+    const p = hoseCurve.getPointAt(t), tan = hoseCurve.getTangentAt(t).normalize();
+    const c = new Mesh(new CylinderGeometry(0.27, 0.27, 0.16, 16), matCollar);
+    c.position.copy(p);
+    c.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), tan);
+    c.castShadow = false;
+    flowline.add(c);
+  };
+  addCollar(0.012);
+  addCollar(0.975);
 
-  // Two structural steel T-post pipe support stanchions resting squarely on the lease pad under the sloped flowline
-  // (placed cleanly outside substructure x=6.17 and outside west berm wall x=9.10)
-  for (const frac of [0.68, 0.86]) {
-    const sp = outletFlange.clone().lerp(shakerInlet, frac);
-    const postH = sp.y - 0.18;
-    // Concrete footing pad + vertical steel post + saddle cradle under the flowline
+  // One steel saddle support under the hose where it runs outside the substructure toward the shakers
+  {
+    const sp = hoseCurve.getPointAt(0.8);
+    const postH = sp.y - 0.21 - 0.12;
     flowline.add(makePart(new BoxGeometry(0.58, 0.12, 0.58), matConcrete, sp.x, 0.06, sp.z));
     flowline.add(makePart(new CylinderGeometry(0.08, 0.09, postH, 12), matSteelDark, sp.x, 0.12 + postH * 0.5, sp.z));
-    flowline.add(makePart(new BoxGeometry(0.52, 0.12, 0.52), matYellow, sp.x, sp.y - 0.22, sp.z));
+    flowline.add(makePart(new BoxGeometry(0.52, 0.12, 0.52), matYellow, sp.x, sp.y - 0.21 - 0.06, sp.z));
   }
 
   container.add(flowline);

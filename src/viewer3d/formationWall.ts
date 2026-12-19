@@ -29,7 +29,7 @@ const BACKING_Z = -0.78;
 // Drawn hole radii at x4 (scene units): 311.2 mm, 222.3 mm, 158.75 mm diameters.
 const R4_SURF = 0.6224, R4_INTER = 0.4446, R4_MAIN = 0.3175;
 const X_MIN = -150, X_MAX = 560;
-const Y_TOP = -0.03; // just under the prairie/pad surface, never pokes above ground
+const Y_TOP = -0.55; // dropped well below the bottom of the solid surface floor slabs so the bedrock top never z-fights the ground
 const Y_BOTTOM = -330;
 
 // ---------- procedural strata ----------
