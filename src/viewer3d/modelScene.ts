@@ -21,6 +21,8 @@ import { createWalkController, type WalkSpawnId } from "./walkController";
 import { createSatellitePad, type SatellitePadMesh } from "./satelliteGround";
 import { resolveEquipmentInfo, type EquipmentInfo } from "./rigEducation";
 import { buildChemicalYard } from "./chemicalYard";
+import { buildSolidsControl, type SolidsControlSystem } from "./solidsControl";
+import { buildPowerUtilityArea } from "./powerUtility";
 import type { TeachingCardData } from "./TeachingCard";
 import { createDownholeSequence, type SequenceCameraPreset, type SequenceStatus } from "./downholeSequence";
 import { createFormationWall, type FormationWall } from "./formationWall";
@@ -198,11 +200,12 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   controls.enableDamping = true; controls.dampingFactor = 0.075; controls.rotateSpeed = 0.8; controls.zoomSpeed = 0.9;
   const SURFACE_MAX_DIST = 150;
   controls.maxDistance = SURFACE_MAX_DIST; controls.minDistance = 1; controls.screenSpacePanning = true;
-  let activeCard: { info: EquipmentInfo; worldPos: Vector3 } | null = null;
+  let activeCard: { info: EquipmentInfo; worldPos: Vector3; selectionSeq: number } | null = null;
+  let cardSelectionSeq = 0;
   let lastCardKey = "";
   const cardNdc = new Vector3();
   function setActiveCard(next: { info: EquipmentInfo; worldPos: Vector3 } | null) {
-    activeCard = next;
+    activeCard = next ? { ...next, selectionSeq: ++cardSelectionSeq } : null;
     if (!next) {
       if (lastCardKey !== "") { lastCardKey = ""; opts.onTeachingCard?.(null); }
       return;
@@ -219,10 +222,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const visible = cardNdc.z >= -1 && cardNdc.z <= 1;
     const x = Math.round(((cardNdc.x + 1) * width) / 2);
     const y = Math.round(((1 - cardNdc.y) * height) / 2);
-    const key = activeCard.info.title + ":" + x + ":" + y + ":" + (visible ? 1 : 0);
+    const key = activeCard.selectionSeq + ":" + activeCard.info.title + ":" + x + ":" + y + ":" + (visible ? 1 : 0);
     if (key === lastCardKey) return;
     lastCardKey = key;
-    opts.onTeachingCard?.({ info: activeCard.info, anchorX: x, anchorY: y, stageW: width, stageH: height, visible });
+    opts.onTeachingCard?.({ info: activeCard.info, selectionSeq: activeCard.selectionSeq, anchorX: x, anchorY: y, stageW: width, stageH: height, visible });
   }
   // Google Earth pull-out: when viewing a Map-opened well, zooming out past the overview cap returns smoothly to MapLibre.
   let zoomOutAcc = 0, zoomOutReset = 0, zoomOutFiredAt = 0;
@@ -280,6 +283,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   let seqFollowCam = false;
   // Vertical formation cross-section wall behind the wellbore; only shown in Downhole / cutaway views.
   let formationWall: FormationWall | null = null;
+  let solidsControl: SolidsControlSystem | null = null;
   const oldFormations: Object3D[] = [];
   /** Close follow-the-bit framing: sits off to the +Z side, a little behind the bit, so the slim BHA and bit read clearly. */
   function seqFollowPose(focus: Vector3, tangent: Vector3) {
@@ -369,20 +373,28 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       return true;
     });
     if (!hit) { setActiveCard(null); return; }
-    // A part that belongs to a focus group flies to that group's ideal framing & opens its teaching card.
+    // Prefer an explicit HD equipment assembly group (userData.pickGroup) so individual solids-control & power items frame cleanly.
+    let pickTarget: Object3D | null = null;
     for (let p: Object3D | null = hit.object; p && p !== modelRoot; p = p.parent) {
-      const nm = p.name, item = meta.focus?.find((f) => f.objects.includes(nm));
-      if (item) { focusOn(item.name); return; }
+      if (p.userData?.pickGroup) { pickTarget = p; break; }
     }
-    const box = new Box3().setFromObject(hit.object);
+    if (!pickTarget) {
+      // Otherwise check if the hit belongs to a meta focus group.
+      for (let p: Object3D | null = hit.object; p && p !== modelRoot; p = p.parent) {
+        const nm = p.name, item = meta.focus?.find((f) => f.objects.includes(nm));
+        if (item) { focusOn(item.name); return; }
+      }
+      pickTarget = hit.object;
+    }
+    const box = new Box3().setFromObject(pickTarget);
     const sphere = box.getBoundingSphere(new Sphere());
     if (sphere.radius > 75 || sphere.radius < 0.05) { setActiveCard(null); return; }
     const target = sphere.center.clone();
-    const dist = Math.min(82, Math.max(7, sphere.radius * 2.5));
+    const dist = Math.min(82, Math.max(4.8, sphere.radius * 2.45));
     const below = target.y < -2;
     const pos = below ? target.clone().add(new Vector3(-0.45, 0.42, 1).normalize().multiplyScalar(dist)) : poseAround(target, dist, true);
     flyTo(pos, target, true, true);
-    setActiveCard({ info: resolveEquipmentInfo(hit.object.name), worldPos: target });
+    setActiveCard({ info: resolveEquipmentInfo(pickTarget.name), worldPos: target });
   }
   const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; };
   const onUp = (e: PointerEvent) => {
@@ -739,7 +751,11 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       draco.dispose();
       if (disposed) return;
       modelRoot.add(gltf.scene); gltf.scene.updateMatrixWorld(true); prepareModel(gltf.scene);
-      if (model.id === "rig") buildChemicalYard(gltf.scene);
+      if (model.id === "rig") {
+        buildChemicalYard(gltf.scene);
+        solidsControl = buildSolidsControl(gltf.scene);
+        buildPowerUtilityArea(gltf.scene);
+      }
       if (gltf.animations.length) { mixer = new AnimationMixer(gltf.scene); for (const clip of gltf.animations) mixer.clipAction(clip).play(); }
       if (meta.paths) buildFlow(meta.paths);
       if (meta.labels) buildLabels(meta.labels);
@@ -748,6 +764,34 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       if (model.ground) { contact = new ContactShadows(model.ground.contact, quality().contactRes); scene.add(contact.plane); }
       if (!meta.cameras?.length) { const box = new Box3().setFromObject(gltf.scene); controls.target.copy(box.getCenter(new Vector3())); }
       loaded = true;
+      if ((globalThis as Record<string, unknown>).__UNIQ_PREVIEW__) {
+        (globalThis as Record<string, unknown>).__V3D_DEBUG__ = {
+          setCamera: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) => {
+            director.yieldToUser();
+            camera.position.set(px, py, pz);
+            controls.target.set(tx, ty, tz);
+            controls.update();
+            renderOnce(0);
+          },
+          clickObject: (name: string) => {
+            const obj = modelRoot.getObjectByName(name);
+            if (!obj) return false;
+            const box = new Box3().setFromObject(obj);
+            const sphere = box.getBoundingSphere(new Sphere());
+            const target = sphere.center.clone();
+            const dist = Math.min(82, Math.max(4.8, sphere.radius * 2.45));
+            const pos = poseAround(target, dist, true);
+            flyTo(pos, target, true, true);
+            setActiveCard({ info: resolveEquipmentInfo(obj.name), worldPos: target });
+            return true;
+          },
+          listNames: () => {
+            const names: string[] = [];
+            modelRoot.traverse((o) => { if (o.userData?.pickGroup) names.push(o.name); });
+            return names;
+          },
+        };
+      }
       if (settings) { const s = settings; applied = {}; apply(s); }
       setView(currentView?.camera ?? model.views[0]?.camera ?? "", false);
       renderer.compile(scene, camera);
@@ -841,6 +885,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (!tracing) {
       mixer?.update(dt); for (const m of flowMats) m.uniforms.uTime.value = t;
       if (settings?.spin) for (const b of bitSpin) b.node.rotateOnAxis(b.axis, b.rate * dt);
+      solidsControl?.update(dt, t, true);
       seq.update(dt, Boolean(settings?.spin), Boolean(settings?.flow));
       if (formationWall) { const [cs, ci, cm] = seq.drilledExtents(); formationWall.setDrilled(cs, ci, cm, seq.active); }
       if (seq.active && markerRoot.visible) markerRoot.visible = false;

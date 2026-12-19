@@ -19,33 +19,83 @@ const CATALOG: { match: RegExp; info: EquipmentInfo }[] = [
     },
   },
   {
-    match: /FOCUS_MudTanks|MudTank|TripTank|MUD_Baffle|MUD_Tank_Equalizer|Mixing_Hopper/i,
-    info: {
-      id: "mud-tanks",
-      title: "Mud Tanks & Active Pits",
-      category: "Mud Circulation",
-      summary: "Compartmentalized steel pits that store, mix, and condition drilling fluid before it is pumped back downhole. Internal baffles and agitators keep weighting agents suspended evenly.",
-      role: "Shale Shakers → Settling & Active Pits → Pump Suction",
-    },
-  },
-  {
-    match: /FOCUS_Shakers|Shale_Shakers|MUD_Shaker_Header|MUD_Return_Shaker|Cuttings_Bin/i,
+    match: /FOCUS_Shakers|Shale_Shakers_HD|Shale_Shakers|MUD_Shaker_Header|MUD_Return_Shaker/i,
     info: {
       id: "shale-shakers",
-      title: "Shale Shakers & Cuttings Bin",
+      title: "Shale Shakers (Primary Solids Control)",
       category: "Solids Control",
-      summary: "High-frequency vibrating screen decks that separate drilled rock cuttings from returning mud as soon as it reaches surface. Clean mud drops into the tanks while cuttings discharge into the bin.",
-      role: "Flowline → Shale Shakers → Clean Mud to Tanks / Cuttings to Bin",
+      summary: "First-stage linear-motion vibrating screens mounted over a possum-belly header box. Returning mud flows across fine wire-mesh decks so clean fluid drops into the tank while drilled rock cuttings and sand vibrate off the discharge lip into the chute.",
+      role: "Flowline → Possum Belly → Vibrating Screen Decks (>74 µm cut) → Clean Mud / Cuttings Chute",
     },
   },
   {
-    match: /Degasser|Desander|Desilter|Centrifuge/i,
+    match: /Cuttings_Bin_HD|Cuttings_Bin/i,
     info: {
-      id: "solids-control",
-      title: "Solids Control & Degasser",
+      id: "cuttings-bin",
+      title: "Drill Cuttings Bin & Discharge Chute",
       category: "Solids Control",
-      summary: "Secondary mud-cleaning equipment that removes entrained formation gas and fine silt-sized solids missed by the shakers. Keeping fine solids low protects pumps and prevents stuck pipe.",
-      role: "Removes gas & ultra-fine solids before mud returns to the active suction pit",
+      summary: "Heavy-duty steel skip positioned beneath the shale shaker discharge chute to collect separated rock cuttings and sand. Full bins are hauled off lease or routed to cuttings treatment for environmental compliance.",
+      role: "Shaker Discharge Lip → Cuttings Chute → Cuttings Skip / Waste Hauling",
+    },
+  },
+  {
+    match: /Vacuum_Degasser_HD|Degasser/i,
+    info: {
+      id: "vacuum-degasser",
+      title: "Vacuum Degasser",
+      category: "Solids Control",
+      summary: "Draws gas-cut drilling mud into a sealed vacuum vessel over internal thin-film baffles, pulling entrained formation gas bubbles out of the fluid before it reaches the hydrocyclones and mud pumps.",
+      role: "Sand Trap → Vacuum Vessel → Gas Vented Safely / Degassed Mud to Next Pit",
+    },
+  },
+  {
+    match: /Desander_HD|Desander/i,
+    info: {
+      id: "desander",
+      title: "Desander (10″–12″ Hydrocyclones)",
+      category: "Solids Control",
+      summary: "Bank of large conical hydrocyclones that spin mud at high centrifugal force to strip abrasive sand-sized solids (45–75 microns) missed by the shakers. Clean overflow returns to the pit while sand exits the bottom apex nozzles.",
+      role: "Centrifugal Pump → 10″–12″ Cones (45–75 µm) → Protects Mud Pumps & Bit Nozzles",
+    },
+  },
+  {
+    match: /Desilter_MudCleaner_HD|Desilter/i,
+    info: {
+      id: "desilter-mud-cleaner",
+      title: "Desilter & Mud Cleaner (4″ Hydrocyclones)",
+      category: "Solids Control",
+      summary: "A 10-cone bank of 4″ hydrocyclones mounted directly over a fine-mesh vibrating shaker screen. Removes fine silt (15–45 microns) while the bottom screen recovers valuable drilling fluid and barite weighting material.",
+      role: "Desander Pit → 4″ Hydrocyclone Bank (15–45 µm) → Fine Screen Underflow Recovery",
+    },
+  },
+  {
+    match: /Decanter_Centrifuge_HD|Centrifuge/i,
+    info: {
+      id: "decanter-centrifuge",
+      title: "Decanter Centrifuge",
+      category: "Solids Control",
+      summary: "High-G horizontal cylindrical-conical bowl with an internal differential-speed scroll conveyor. Separates ultra-fine colloidal solids (2–5 microns) to control mud rheology and viscosity, or recovers barite in weighted muds.",
+      role: "2–5 µm Ultra-Fine Solids Removal → Clean Centrate to Active Pit / Dry Solids Out",
+    },
+  },
+  {
+    match: /Mud_Agitator/i,
+    info: {
+      id: "mud-agitators",
+      title: "Mud Tank Agitators",
+      category: "Mud Conditioning",
+      summary: "Top-mounted electric motor and right-angle gearbox driving a vertical shaft and canted-blade impeller submerged inside the drilling fluid. Continuous agitation prevents barite and bentonite from settling and keeps mud density uniform.",
+      role: "Motor & Gearbox → Submerged Impeller → Keeps Weighting Agents Suspended",
+    },
+  },
+  {
+    match: /FOCUS_MudTanks|MudTank|MudTank_Grating|MudTank_Drilling_Fluid|TripTank|MUD_Baffle|MUD_Tank_Equalizer|Mixing_Hopper/i,
+    info: {
+      id: "mud-tanks",
+      title: "Mud Tanks, Mesh Grating & Active Pits",
+      category: "Mud Circulation",
+      summary: "Compartmentalized steel pits topped with see-through steel bar grating walkways so crews can inspect drilling fluid level, flow across over/under baffles, and spinning agitators while conditioning mud before pump suction.",
+      role: "Shakers → Degasser → Desander → Desilter → Centrifuge → Active Suction Pit",
     },
   },
   {
@@ -160,13 +210,63 @@ const CATALOG: { match: RegExp; info: EquipmentInfo }[] = [
     },
   },
   {
-    match: /Generator|Fuel_Tank|Water_Tank|Silo|Barite|Chemical/i,
+    match: /Generators_HD|Generator_Engines|Generator/i,
     info: {
-      id: "power-storage",
-      title: "Power Generation & Bulk Storage",
-      category: "Site Support",
-      summary: "Diesel-electric generators supply megawatts of power for the top drive, drawworks, and mud pumps, while bulk silos store barite and mud chemicals for rapid weighting.",
-      role: "Powers all rig drives and supplies weighting agents to the mud system",
+      id: "generators",
+      title: "Diesel-Electric Generator Sets",
+      category: "Rig Power",
+      summary: "Three heavy-duty skid-mounted diesel-electric generator sets producing multi-megawatt AC power for the drawworks, top drive, triplex mud pumps, and solids-control motors. Redundant units let crews service one engine without interrupting drilling.",
+      role: "Diesel Fuel → 3× Gen-Sets → AC Bus to SCR/VFD Power House",
+    },
+  },
+  {
+    match: /SCR_VFD_House_HD|SCR_VFD_House|SCR_Door/i,
+    info: {
+      id: "scr-vfd-house",
+      title: "SCR / VFD Power Control House",
+      category: "Rig Power",
+      summary: "Climate-controlled switchgear building housing step-down transformers, silicon-controlled rectifiers, and variable-frequency drives. Regulates electrical power, speed, and torque to every major rig motor and pump.",
+      role: "Generators → Transformers & VFD Drives → Controlled Power to Rig Drives",
+    },
+  },
+  {
+    match: /Fuel_Tank_HD|Fuel_Tank|Power_Roof_Units_Berm/i,
+    info: {
+      id: "fuel-tank",
+      title: "Diesel Fuel Tank & Containment Berm",
+      category: "Rig Power",
+      summary: "Double-walled horizontal steel diesel storage tank mounted inside a secondary containment berm with transfer pumps, duplex filtration, and level sight-gauge to feed the generator sets continuously.",
+      role: "Bulk Diesel Storage → Filtration & Transfer Pumps → Generator Supply",
+    },
+  },
+  {
+    match: /Power_CableTray_HD|Exhaust_CableTray/i,
+    info: {
+      id: "power-cable-tray",
+      title: "Power Cable Tray & Utility Bus",
+      category: "Rig Power",
+      summary: "Elevated galvanized steel ladder rack routing armored high-voltage power feeders and control cables safely off the lease pad from the generators and SCR/VFD house to the rig floor, mud pumps, and mud tanks.",
+      role: "SCR/VFD House → Overhead Armored Cable Bus → Substructure & Mud System",
+    },
+  },
+  {
+    match: /Accumulator_Koomey_HD|Accumulator_Koomey/i,
+    info: {
+      id: "koomey-accumulator",
+      title: "Koomey BOP Accumulator Unit",
+      category: "Safety & Well Control",
+      summary: "High-pressure hydraulic closing unit with banks of nitrogen-precharged accumulator bottles and redundant electric/air pumps. Stores enough hydraulic energy to close the Blowout Preventer rams in seconds even if rig power fails.",
+      role: "3,000 psi Hydraulic Reserve → Emergency BOP Closing Lines",
+    },
+  },
+  {
+    match: /Water_Tank|Silo|Barite/i,
+    info: {
+      id: "bulk-silos",
+      title: "Bulk Barite & Bentonite Silos",
+      category: "Drilling Fluids",
+      summary: "Pneumatic vertical storage silos holding bulk barite and bentonite weighting agents for rapid transfer into the mixing hopper whenever mud weight must be increased.",
+      role: "Pneumatic Bulk Storage → Mixing Hopper → Active Mud Pits",
     },
   },
   {
