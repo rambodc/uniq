@@ -35,7 +35,7 @@ export interface SequenceStageDef {
 
 /** Drawn diameter scale relative to real life (was x20 in Drop 4). */
 // Same drawn size as the original rig.glb wellbore in the regular Explore / Downhole view (real diameters x20).
-export const VISUAL_SCALE = 20;
+export const VISUAL_SCALE = 4;
 const K = VISUAL_SCALE / 1000 / 2; // mm diameter -> scene radius
 
 export const R_SURF_HOLE = 311.2 * K;
@@ -75,7 +75,8 @@ export interface SequenceStatus {
   tangent: [number, number, number]; // drilling direction at the bit
 }
 
-const TOTAL_BASE_SECONDS = 48; // 8 s per stage at 1x speed
+const DRILL_STAGE_SECONDS = 8.0;
+const CASING_STAGE_SECONDS = 2.5; // fast casing set (2–3 s max)
 const MAX_RACKED_STANDS = 24;
 
 // ---------- Well path (scene units; vertical depths use 10 m per unit, as in rig.glb) ----------
@@ -793,7 +794,9 @@ export function createDownholeSequence(): DownholeSequenceController {
         return;
       }
       if (playing) {
-        progress += (dt * speed) / TOTAL_BASE_SECONDS;
+        const curStage = SEQUENCE_STAGES[Math.min(SEQUENCE_STAGES.length - 1, Math.floor(progress * SEQUENCE_STAGES.length))];
+        const stageSec = curStage.kind === "casing" ? CASING_STAGE_SECONDS : DRILL_STAGE_SECONDS;
+        progress += (dt * speed) / (SEQUENCE_STAGES.length * stageSec);
         if (progress >= 0.9999) { progress = 0.9999; playing = false; }
       }
       applyPose(dt, spinEnabled, flowEnabled);

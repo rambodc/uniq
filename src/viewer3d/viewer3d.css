@@ -304,3 +304,11 @@ html.v3d-on,html.v3d-on body{overflow:hidden}
 @media(prefers-reduced-motion:reduce){.v3d-exit-backdrop,.v3d-exit-card{animation:none}}
 .v3d-exit-outside{position:absolute;inset:0;border:0;padding:0;background:transparent;cursor:default}
 .v3d-exit-card{position:relative;z-index:1}
+
+/* Subtle clickable equipment indicator dots */
+.v3d-hotspot{position:relative;width:12px;height:12px;padding:0;border-radius:999px;border:1.5px solid rgba(255,255,255,.92);background:rgba(242,98,46,.82);box-shadow:0 0 0 2px rgba(8,14,26,.42),0 2px 6px rgba(0,0,0,.38);cursor:pointer;pointer-events:auto;transition:transform .16s ease,background .16s ease,box-shadow .16s ease;outline:none}
+.v3d-hotspot::after{content:"";position:absolute;inset:-4px;border-radius:999px;border:1px solid rgba(255,255,255,.45);opacity:.65;animation:v3d-hotspot-pulse 2.8s ease-out infinite;pointer-events:none}
+.v3d-hotspot:hover,.v3d-hotspot:focus-visible{transform:scale(1.38);background:#ff743d;box-shadow:0 0 0 3px rgba(242,98,46,.38),0 2px 10px rgba(0,0,0,.5)}
+.v3d-hotspot-tip{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%) translateY(2px);padding:3px 7px;border-radius:6px;background:rgba(8,14,26,.86);border:1px solid rgba(255,255,255,.16);color:#f5f8ff;font-size:10.5px;font-weight:600;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.v3d-hotspot:hover .v3d-hotspot-tip,.v3d-hotspot:focus-visible .v3d-hotspot-tip{opacity:1;transform:translateX(-50%) translateY(0)}
+@keyframes v3d-hotspot-pulse{0%{transform:scale(.95);opacity:.65}70%{transform:scale(1.75);opacity:0}100%{transform:scale(1.75);opacity:0}}

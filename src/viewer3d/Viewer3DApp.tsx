@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, LogOut, ChevronUp, Compass, MapPin, SlidersHorizontal, Sparkles, X } from "lucide-react";
-import { ThemeToggle } from "../auth/Theme";
+import { ArrowLeft, ChevronDown, LogOut, ChevronUp, Compass, MapPin, Moon, SlidersHorizontal, Sparkles, Sun, X } from "lucide-react";
+import { ThemeToggle, useThemeChoice } from "../auth/Theme";
 import { miniAppById } from "../auth/miniApps";
 import { BrandLoader } from "../core/loaders";
 import { MODELS, TAB_LABELS, modelById, type ModelTab, type ViewerModel } from "./models";
@@ -54,7 +54,7 @@ function useSheet() {
  * While a well opened from the Map is on screen (flying in or landed), it becomes "Back to map" and returns to the map instead.
  * The UniqEnergy pill that used to sit beside Back was removed (the Back button already leads to the dashboard).
  */
-function TopBar({ backToMap = false, onBackToMap }: { backToMap?: boolean; onBackToMap?: () => void } = {}) {
+function TopBar({ backToMap = false, onBackToMap, isNight, onToggleDayNight }: { backToMap?: boolean; onBackToMap?: () => void; isNight?: boolean; onToggleDayNight?: () => void } = {}) {
   const navigate = useNavigate();
   const [confirmExit, setConfirmExit] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -82,7 +82,11 @@ function TopBar({ backToMap = false, onBackToMap }: { backToMap?: boolean; onBac
         ? <button type="button" className="v3d-back" onClick={onBackToMap}><ArrowLeft size={17} aria-hidden="true" /><span>Back to map</span></button>
         : <button ref={backRef} type="button" className="v3d-back" onClick={() => setConfirmExit(true)}><ArrowLeft size={17} aria-hidden="true" /><span>Back</span></button>}
     </div>
-    <div className="v3d-topright"><span className="v3d-theme"><ThemeToggle /></span></div>
+    <div className="v3d-topright"><span className="v3d-theme">{onToggleDayNight ? (
+      <button type="button" className="portal-theme" onClick={onToggleDayNight} aria-label={isNight ? "Switch to Day lighting" : "Switch to Night lighting"} title={isNight ? "Day lighting" : "Night lighting"}>
+        {isNight ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+      </button>
+    ) : <ThemeToggle />}</span></div>
     {confirmExit && (
       <div className="v3d-exit-backdrop">
         <button type="button" className="v3d-exit-outside" tabIndex={-1} aria-label="Close" onClick={closeConfirm} />
@@ -103,6 +107,7 @@ function TopBar({ backToMap = false, onBackToMap }: { backToMap?: boolean; onBac
 function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: string) => void }) {
   usePageClass();
   const [settings, setSettings] = useState<ViewerSettings>(loadSettings);
+  const { choose: chooseTheme } = useThemeChoice();
   const [selectedWell, setSelectedWell] = useState<MapWell | null>(null);
   const [flyingWell, setFlyingWell] = useState<MapWell | null>(null);
   const [zoomOutFrom, setZoomOutFrom] = useState<MapWell | null>(null);
@@ -297,7 +302,7 @@ function ModelViewer({ model, onPick }: { model: ViewerModel; onPick: (id: strin
           <span>Menu</span>
         </button>
       )}
-      <TopBar backToMap={mapBackActive} onBackToMap={showMap} />
+      <TopBar backToMap={mapBackActive} onBackToMap={showMap} isNight={settings.time === "night"} onToggleDayNight={() => { const next = settings.time === "night" ? "day" : "night"; set("time", next); chooseTheme(next === "night" ? "dark" : "light"); }} />
     </div>
     <aside id="v3d-panel" className={sheetOpen ? (isMobile ? "v3d-panel is-mobile-open" : "v3d-panel") : "v3d-panel is-folded"} aria-label="3D viewer controls">
       {isMobile && sheetOpen && (

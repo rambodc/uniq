@@ -1,8 +1,8 @@
 import {
-  AgXToneMapping, AdditiveBlending, AnimationMixer, BackSide, Box3, BufferAttribute, Clock, Color, CurvePath, DirectionalLight, DoubleSide,
+  AgXToneMapping, AdditiveBlending, AnimationMixer, BackSide, Box3, BoxGeometry, BufferAttribute, Clock, Color, CurvePath, DirectionalLight, DoubleSide,
   EquirectangularReflectionMapping, FogExp2, FrontSide, HemisphereLight, LineCurve3, Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
-  Object3D, PMREMGenerator, PerspectiveCamera, PointLight, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, Sphere, SphereGeometry, SpotLight,
-  Texture, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3, VSMShadowMap, WebGLRenderer, Quaternion,
+  Object3D, PMREMGenerator, PerspectiveCamera, PointLight, QuadraticBezierCurve3, Raycaster, RepeatWrapping, SRGBColorSpace, Scene, ShaderMaterial, Sphere, SphereGeometry, SpotLight,
+  Texture, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3, VSMShadowMap, WebGLRenderer, WebGLRenderTarget, Quaternion,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
@@ -24,7 +24,9 @@ import { buildChemicalYard } from "./chemicalYard";
 import { buildSolidsControl, type SolidsControlSystem } from "./solidsControl";
 import { buildPowerUtilityArea } from "./powerUtility";
 import type { TeachingCardData } from "./TeachingCard";
-import { createDownholeSequence, type SequenceCameraPreset, type SequenceStatus } from "./downholeSequence";
+import { createDownholeSequence, SEQUENCE_STAGES, type SequenceCameraPreset, type SequenceStatus } from "./downholeSequence";
+import { applyRigGeometryFixes, buildBedrockGroundBox, type BedrockGroundResult } from "./rigGeometryFixes";
+import { buildBopAndFlowline } from "./bopFlowline";
 import { createFormationWall, type FormationWall } from "./formationWall";
 
 interface MetaPath { name: string; flow_order: number; branch: string | null; line_kind: "supply" | "return" | string; points_yup: Vec3[] }
@@ -117,18 +119,67 @@ export interface SceneOptions {
 
 const SUPPLY = new Color("#3aa8ff"), RETURN = new Color("#ff8a2a");
 
-interface TimeLook { sky: [string, string, string, string]; sun: string; sunI: number; sunPos: Vec3; hemi: [string, string, number]; env: number; exposure: number; fog: string; fogD: number; lamps: number; floods: number }
+interface TimeLook {
+  sky: [string, string, string, string];
+  sun: string; sunI: number; sunPos: Vec3; sunGlow: number;
+  hemi: [string, string, number];
+  rim: string; rimI: number; rimPos: Vec3;
+  env: number; exposure: number;
+  fog: string; fogD: number;
+  lamps: number; floods: number; workLights: number; beacon: number; stars: number;
+}
 const LOOKS: Record<TimeOfDay, TimeLook> = {
-  day: { sky: ["#2b67b8", "#88b3e0", "#c9dae8", "#4d5646"], sun: "#fff3e0", sunI: 3.4, sunPos: [-70, 130, 60], hemi: ["#cfe0ff", "#6a5a44", 0.75], env: 0.7, exposure: 0.95, fog: "#c9dae8", fogD: 0.0024, lamps: 0, floods: 0 },
-  golden: { sky: ["#315085", "#c8966b", "#e3ac7c", "#3a2e22"], sun: "#ffb067", sunI: 2.9, sunPos: [-130, 34, 70], hemi: ["#a6b4e0", "#4a3526", 0.5], env: 0.45, exposure: 0.95, fog: "#e3ac7c", fogD: 0.0026, lamps: 0.5, floods: 0 },
-  dusk: { sky: ["#0b1532", "#3a2f5b", "#9b6b6c", "#1a141c"], sun: "#ff9a5c", sunI: 1.7, sunPos: [-140, 15, 70], hemi: ["#8d9ae6", "#4a3a30", 0.7], env: 0.28, exposure: 0.95, fog: "#9b6b6c", fogD: 0.0025, lamps: 3, floods: 0.25 },
-  night: { sky: ["#02040c", "#080e20", "#161f38", "#07090f"], sun: "#9db4ff", sunI: 0.4, sunPos: [80, 90, -60], hemi: ["#3a4a7a", "#1a1612", 0.3], env: 0.08, exposure: 1.1, fog: "#161f38", fogD: 0.0027, lamps: 9, floods: 1 },
+  dawn: {
+    sky: ["#223a6d", "#747eab", "#f3a87b", "#2a2328"],
+    sun: "#ffbe8c", sunI: 2.5, sunPos: [135, 24, 58], sunGlow: 0.85,
+    hemi: ["#c4b8e8", "#5b4238", 0.68],
+    rim: "#8cb0ff", rimI: 0.55, rimPos: [-80, 45, -70],
+    env: 0.62, exposure: 1.0,
+    fog: "#dca892", fogD: 0.0020,
+    lamps: 1.8, floods: 0.16, workLights: 0.25, beacon: 0.7, stars: 0.15,
+  },
+  day: {
+    sky: ["#1b5ec2", "#6faae8", "#d8e9f6", "#4f5848"],
+    sun: "#fff7ea", sunI: 3.6, sunPos: [-65, 135, 65], sunGlow: 0.45,
+    hemi: ["#d8e8ff", "#766650", 0.82],
+    rim: "#9ec5ff", rimI: 0.55, rimPos: [75, 55, -85],
+    env: 0.82, exposure: 1.0,
+    fog: "#d5e5f2", fogD: 0.0017,
+    lamps: 0, floods: 0, workLights: 0, beacon: 0, stars: 0,
+  },
+  sunset: {
+    sky: ["#141e44", "#7c476b", "#f27f3d", "#24191b"],
+    sun: "#ff8c42", sunI: 3.1, sunPos: [-145, 18, 62], sunGlow: 1.0,
+    hemi: ["#b58ec4", "#593524", 0.62],
+    rim: "#ffb066", rimI: 0.78, rimPos: [90, 32, -75],
+    env: 0.56, exposure: 1.02,
+    fog: "#d17e58", fogD: 0.0021,
+    lamps: 3.8, floods: 0.35, workLights: 0.45, beacon: 1.0, stars: 0.2,
+  },
+  night: {
+    sky: ["#020510", "#081228", "#162442", "#070a12"],
+    sun: "#8eb2ff", sunI: 0.48, sunPos: [80, 95, -60], sunGlow: 0.15,
+    hemi: ["#3e5288", "#1a1714", 0.36],
+    rim: "#6e92e8", rimI: 0.42, rimPos: [-75, 55, 70],
+    env: 0.18, exposure: 1.16,
+    fog: "#121d36", fogD: 0.0022,
+    lamps: 11, floods: 1.35, workLights: 1.25, beacon: 1.4, stars: 1.0,
+  },
+  studio: {
+    sky: ["#c5ced8", "#dde3ea", "#eff2f6", "#cfd5dd"],
+    sun: "#ffffff", sunI: 3.0, sunPos: [-60, 105, 80], sunGlow: 0.0,
+    hemi: ["#f6f9ff", "#98a2ae", 0.95],
+    rim: "#fff3e2", rimI: 0.95, rimPos: [85, 65, -80],
+    env: 1.05, exposure: 1.04,
+    fog: "#e8edf3", fogD: 0.0008,
+    lamps: 0, floods: 0, workLights: 0, beacon: 0, stars: 0,
+  },
 };
 
 const flowVertex = "varying vec2 vUv; varying vec3 vN; varying vec3 vV;\nvoid main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }";
 const flowFragment = "uniform float uTime; uniform float uLen; uniform float uSpacing; uniform float uSpeed; uniform vec3 uColor; uniform float uOpacity;\nvarying vec2 vUv; varying vec3 vN; varying vec3 vV;\nvoid main(){\n  float s = fract((vUv.x * uLen - uTime * uSpeed) / uSpacing);\n  float dash = smoothstep(0.0, 0.18, s) * (1.0 - smoothstep(0.42, 0.62, s));\n  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);\n  vec3 col = uColor * (0.35 + 1.6 * dash + 0.5 * rim);\n  gl_FragColor = vec4(col, uOpacity * (0.55 + 0.45 * dash));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
 const dhFlowFragment = "uniform float uTime; uniform float uLen; uniform float uSpacing; uniform float uSpeed; uniform vec3 uColor; uniform float uOpacity; uniform float uBase; uniform float uStreaks; uniform float uPhase;\nvarying vec2 vUv; varying vec3 vN; varying vec3 vV;\nvoid main(){\n  float s = fract((vUv.x * uLen - uTime * uSpeed) / uSpacing + uPhase);\n  float dash = smoothstep(0.0, 0.12, s) * (1.0 - smoothstep(0.38, 0.6, s));\n  float a = fract(vUv.y * uStreaks + uPhase);\n  float streak = smoothstep(0.0, 0.1, a) * (1.0 - smoothstep(0.3, 0.45, a));\n  float k = dash * streak;\n  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);\n  vec3 col = uColor * (0.55 + 1.5 * k + 0.35 * rim);\n  gl_FragColor = vec4(col, uOpacity * (uBase + (1.0 - uBase) * k));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
-const skyFragment = "uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 under; varying vec3 vP;\nvoid main(){ float h = vP.y; vec3 skyC = mix(mix(low, mid, smoothstep(-0.02, 0.22, h)), top, smoothstep(0.16, 0.78, h)); vec3 c = h >= -0.02 ? skyC : mix(low, under, smoothstep(0.02, 0.22, -h)); gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
+const skyFragment = "uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 under; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunGlow; uniform float stars; varying vec3 vP;\nfloat hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\nvoid main(){ vec3 d = normalize(vP); float h = d.y; vec3 skyC = mix(mix(low, mid, smoothstep(-0.02, 0.22, h)), top, smoothstep(0.16, 0.78, h)); if (sunGlow > 0.01 && h > -0.08) { float sd = max(0.0, dot(d, normalize(sunDir))); skyC += sunCol * (pow(sd, 6.0) * 0.28 + pow(sd, 64.0) * 0.75 + smoothstep(0.9985, 0.9996, sd) * 1.4) * sunGlow; } if (stars > 0.01 && h > 0.08) { vec2 cell = floor(d.xz / (h + 0.35) * 140.0); float st = step(0.992, hash21(cell)) * smoothstep(0.08, 0.35, h); skyC += vec3(0.82, 0.89, 1.0) * st * stars * 0.85; } vec3 c = h >= -0.02 ? skyC : mix(low, under, smoothstep(0.02, 0.22, -h)); gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
 
 /** Splits a polyline where it crosses ground level so the underground part can use the exaggerated (about 10x) radius. */
 function splitAtGround(points: Vec3[], ground = -1): { pts: Vector3[]; under: boolean }[] {
@@ -159,9 +210,37 @@ function splitAtY(pts: Vector3[], y: number): { pts: Vector3[]; below: boolean }
   return out.filter((q) => q.pts.length > 1);
 }
 
-function polylineCurve(pts: Vector3[]) {
+/** Builds a smooth filleted CurvePath so TubeGeometry never pinches or twists on 90° downward pipe bends. */
+function polylineCurve(pts: Vector3[], cornerR = 0.42) {
+  const clean: Vector3[] = [];
+  for (const p of pts) if (!clean.length || p.distanceToSquared(clean[clean.length - 1]) > 1e-5) clean.push(p.clone());
   const path = new CurvePath<Vector3>();
-  for (let i = 1; i < pts.length; i++) if (pts[i].distanceToSquared(pts[i - 1]) > 1e-6) path.add(new LineCurve3(pts[i - 1], pts[i]));
+  if (clean.length < 2) return path;
+  if (clean.length === 2 || cornerR <= 0) {
+    for (let i = 1; i < clean.length; i++) path.add(new LineCurve3(clean[i - 1], clean[i]));
+    return path;
+  }
+  let prev = clean[0];
+  for (let i = 1; i < clean.length - 1; i++) {
+    const cur = clean[i], next = clean[i + 1];
+    const vIn = cur.clone().sub(prev), vOut = next.clone().sub(cur);
+    const lIn = vIn.length(), lOut = vOut.length();
+    if (lIn < 1e-4 || lOut < 1e-4) continue;
+    const dot = vIn.clone().normalize().dot(vOut.clone().normalize());
+    if (dot > 0.96) {
+      path.add(new LineCurve3(prev, cur));
+      prev = cur;
+      continue;
+    }
+    const r = Math.min(cornerR, lIn * 0.42, lOut * 0.42);
+    const pA = cur.clone().addScaledVector(vIn.normalize(), -r);
+    const pB = cur.clone().addScaledVector(vOut.normalize(), r);
+    if (prev.distanceToSquared(pA) > 1e-5) path.add(new LineCurve3(prev, pA));
+    path.add(new QuadraticBezierCurve3(pA, cur, pB));
+    prev = pB;
+  }
+  const last = clean[clean.length - 1];
+  if (prev.distanceToSquared(last) > 1e-5) path.add(new LineCurve3(prev, last));
   return path;
 }
 
@@ -177,12 +256,70 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   labelHost.appendChild(labels.domElement);
 
   const scene = new Scene();
-  const skyMat = new ShaderMaterial({ side: BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new Color() }, mid: { value: new Color() }, low: { value: new Color() }, under: { value: new Color() } }, vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }", fragmentShader: skyFragment });
+  const skyMat = new ShaderMaterial({
+    side: BackSide, depthWrite: false, fog: false,
+    uniforms: {
+      top: { value: new Color() }, mid: { value: new Color() }, low: { value: new Color() }, under: { value: new Color() },
+      sunDir: { value: new Vector3(-0.4, 0.8, 0.4) }, sunCol: { value: new Color("#fff5e0") }, sunGlow: { value: 0.45 }, stars: { value: 0 },
+    },
+    vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+    fragmentShader: skyFragment,
+  });
   const sky = new Mesh(new SphereGeometry(4000, 32, 16), skyMat); sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
   const pmrem = new PMREMGenerator(renderer);
-  const roomEnv: Texture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const roomEnvRT: WebGLRenderTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  const roomEnv: Texture = roomEnvRT.texture;
+  let presetEnvRT: WebGLRenderTarget | null = null;
   let hdrTex: Texture | null = null, hdrLoading = false;
   scene.environment = roomEnv;
+
+  /** Builds a tailored procedural PMREM environment for the active lighting preset (disposing the previous target cleanly). */
+  function buildPresetEnv(time: TimeOfDay): Texture {
+    const L = LOOKS[time];
+    const envScene = new Scene();
+    const domeGeo = new SphereGeometry(50, 24, 14);
+    const domeMat = new ShaderMaterial({
+      side: BackSide,
+      uniforms: {
+        top: { value: new Color(L.sky[0]) }, mid: { value: new Color(L.sky[1]) },
+        low: { value: new Color(L.sky[2]) }, under: { value: new Color(L.sky[3]) },
+        sunDir: { value: new Vector3(...L.sunPos).normalize() }, sunCol: { value: new Color(L.sun) },
+        sunGlow: { value: L.sunGlow }, stars: { value: 0 },
+      },
+      vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+      fragmentShader: skyFragment,
+    });
+    envScene.add(new Mesh(domeGeo, domeMat));
+    const disposables: { dispose(): void }[] = [domeGeo, domeMat];
+    if (time === "studio") {
+      // Three-point showroom softbox panels so PBR steel, paint, and hydrocyclones pop with crisp studio speculars
+      const addSoftbox = (w: number, h: number, pos: Vec3, look: Vec3, col: string) => {
+        const g = new BoxGeometry(w, h, 0.2);
+        const m = new MeshBasicMaterial({ color: col });
+        const panel = new Mesh(g, m);
+        panel.position.set(...pos);
+        panel.lookAt(...look);
+        envScene.add(panel);
+        disposables.push(g, m);
+      };
+      addSoftbox(28, 18, [0, 26, 0], [0, 0, 0], "#ffffff");
+      addSoftbox(20, 12, [-24, 12, 18], [0, 2, 0], "#f8fbff");
+      addSoftbox(18, 10, [24, 10, -16], [0, 2, 0], "#fff4e6");
+    } else if (time !== "night") {
+      // Bright sun reflection disc for crisp metallic highlights
+      const sg = new SphereGeometry(3.5, 12, 10);
+      const sm = new MeshBasicMaterial({ color: L.sun });
+      const sMesh = new Mesh(sg, sm);
+      sMesh.position.set(...L.sunPos).normalize().multiplyScalar(32);
+      envScene.add(sMesh);
+      disposables.push(sg, sm);
+    }
+    const nextRT = pmrem.fromScene(envScene, 0.04);
+    for (const d of disposables) d.dispose();
+    presetEnvRT?.dispose();
+    presetEnvRT = nextRT;
+    return nextRT.texture;
+  }
 
   const hemi = new HemisphereLight(); scene.add(hemi);
   const sun = new DirectionalLight(); sun.target.position.set(4, 0, 2);
@@ -190,8 +327,18 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 500 });
   scene.add(sun, sun.target);
   const rim = new DirectionalLight("#7088ff", 0.6); rim.position.set(70, 50, -90); scene.add(rim);
-  const floorGlow = new PointLight("#ffcf8a", 0, 45, 1.6); floorGlow.position.set(0, 12, 0); scene.add(floorGlow);
-  const crownGlow = new PointLight("#ffd9a8", 0, 60, 1.6); crownGlow.position.set(0, 44, 0); scene.add(crownGlow);
+  const floorGlow = new PointLight("#ffcf8a", 0, 48, 1.5); floorGlow.position.set(0, 12.2, 0); scene.add(floorGlow);
+  const crownGlow = new PointLight("#ffd9a8", 0, 64, 1.5); crownGlow.position.set(0, 44, 0); scene.add(crownGlow);
+  // Mud-tank & solids-control walkway night work lights + red mast aviation beacon
+  const mudWorkLightA = new PointLight("#ffe3b8", 0, 34, 1.5); mudWorkLightA.position.set(11.8, 7.2, 8.0); scene.add(mudWorkLightA);
+  const mudWorkLightB = new PointLight("#ffe3b8", 0, 34, 1.5); mudWorkLightB.position.set(11.8, 7.2, -9.0); scene.add(mudWorkLightB);
+  const beaconMat = new MeshStandardMaterial({ color: "#ff2a2a", emissive: "#ff1a1a", emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 });
+  const beaconMesh = new Mesh(new SphereGeometry(0.28, 14, 10), beaconMat);
+  beaconMesh.position.set(0, 54.35, 0);
+  beaconMesh.name = "Mast_Aviation_Beacon";
+  const beaconLight = new PointLight("#ff2626", 0, 26, 1.6);
+  beaconLight.position.set(0, 54.5, 0);
+  scene.add(beaconMesh, beaconLight);
   const floods: SpotLight[] = [];
   const lampMats: MeshStandardMaterial[] = [], glassMats: MeshStandardMaterial[] = [];
 
@@ -253,8 +400,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   let mixer: AnimationMixer | null = null, meta: ModelMeta = {}, width = 1, height = 1, running = false, disposed = false, loaded = false;
   let currentView: ModelView | undefined, cutaway = false;
   let settings: ViewerSettings | null = null, applied: Partial<ViewerSettings> = {};
-  const modelRoot = new Object3D(), flowRoot = new Object3D(), labelRoot = new Object3D(), markerRoot = new Object3D();
-  scene.add(modelRoot, flowRoot, labelRoot, markerRoot);
+  const modelRoot = new Object3D(), flowRoot = new Object3D(), labelRoot = new Object3D(), markerRoot = new Object3D(), hotspotRoot = new Object3D();
+  scene.add(modelRoot, flowRoot, labelRoot, markerRoot, hotspotRoot);
+  let bedrockGround: BedrockGroundResult | null = null;
+  const hotspotItems: { obj: CSS2DObject; el: HTMLButtonElement; pos: Vector3 }[] = [];
   const followHide: Object3D[] = [];
   const flowMats: ShaderMaterial[] = [], groundHide: Object3D[] = [], outer: Mesh[] = [], pad: Mesh[] = [], mats: Mesh[] = [];
   const originalMats = new Map<Mesh, Material | Material[]>();
@@ -287,8 +436,8 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   const oldFormations: Object3D[] = [];
   /** Close follow-the-bit framing: sits off to the +Z side, a little behind the bit, so the slim BHA and bit read clearly. */
   function seqFollowPose(focus: Vector3, tangent: Vector3) {
-    // Framed for the Explore-sized (x20) hole/BHA: far enough back to show the bit, BHA and the drill-pipe joint.
-    return focus.clone().addScaledVector(tangent, -16).add(new Vector3(0, 5, 48));
+    // Framed for the 80%-smaller (x4) hole/BHA so the bit, BHA, and drill pipe read crisply.
+    return focus.clone().addScaledVector(tangent, -5).add(new Vector3(0, 2.2, 15));
   }
   let paused = false;
   const fpsWin = { frames: 0, start: performance.now(), fps: 60 };
@@ -338,63 +487,142 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   let down: { x: number; y: number; t: number } | null = null;
   const isShown = (o: Object3D | null): boolean => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
   const notPickable = /Prairie|Lease_Pad|Rig_Mats|Earth_Section|Rock_Layer|Wellbore|Hole_|Casing_/;
-  /** Camera pose that looks at the target from a distance, keeping the current heading and a pleasant downward angle. */
-  function poseAround(target: Vector3, dist: number, fromCentre = false) {
-    const d = fromCentre && Math.hypot(target.x, target.z) > 6 ? new Vector3(target.x, 0, target.z) : camera.position.clone().sub(target); d.y = 0;
-    if (d.lengthSq() < 1e-4) d.set(1, 0, 1);
-    d.normalize();
-    const el = 26 * Math.PI / 180;
-    return target.clone().add(new Vector3(d.x * Math.cos(el), Math.sin(el), d.z * Math.cos(el)).multiplyScalar(dist));
+  /**
+   * Direction-preserving camera pose: keeps the user's current viewing azimuth from the target toward the camera
+   * (never snapping around to a hardcoded opposite angle), gently clamping elevation above the ground pad.
+   */
+  function poseAround(target: Vector3, dist: number) {
+    const toCam = camera.position.clone().sub(target);
+    const horiz = new Vector3(toCam.x, 0, toCam.z);
+    const hLen = horiz.length();
+    if (hLen < 1e-3) horiz.set(1, 0, 1).normalize();
+    else horiz.divideScalar(hLen);
+    const curEl = Math.atan2(toCam.y, Math.max(hLen, 0.1));
+    const el = Math.max(16 * Math.PI / 180, Math.min(40 * Math.PI / 180, isFinite(curEl) ? curEl : 25 * Math.PI / 180));
+    const pos = target.clone().add(new Vector3(horiz.x * Math.cos(el), Math.sin(el), horiz.z * Math.cos(el)).multiplyScalar(dist));
+    if (target.y >= -1 && pos.y < 2.2) pos.y = 2.2;
+    return pos;
   }
-  const nonEquipmentRe = /Prairie|Lease_Pad|Lease_Road|Earth_Section|Rock_Layer|Sky|Satellite_WellPad|Rig_Mats|Worker/i;
+  const nonEquipmentRe = /Prairie|Bedrock_Ground|Lease_Pad|Lease_Road|Earth_Section|Rock_Layer|Sky|Satellite_WellPad|Rig_Mats|Worker|Containment_Berm|Doghouse_Walkway_Safety_Railings|Cellar_HD/i;
+  // Prevent accidental clicks on the giant mud tank main body from hijacking clicks meant for solids-control equipment;
+  // Mud Tanks remain cleanly selectable via their subtle indicator dot at the tank end or the Explore Fly-to list.
+  const mudTankBodyRe = /^(MudTank_[123]|MudTank_Grating|MudTank_Drilling_Fluid|MUD_Baffle)/i;
+
+  function focusOnPoint(target: Vector3, radius: number, info: EquipmentInfo) {
+    if (!loaded) return;
+    if (walk.active) walk.exit();
+    if (follow.active) endFollow();
+    const below = target.y < -2;
+    const dist = Math.min(92, Math.max(5.5, radius * (radius > 15 ? 1.85 : 2.35)));
+    const pos = below
+      ? target.clone().add(new Vector3(-0.35, 0.35, 1).normalize().multiplyScalar(Math.max(4.5, radius * 2.4)))
+      : poseAround(target, dist);
+    flyTo(pos, target, true, true);
+    setActiveCard({ info, worldPos: target.clone() });
+  }
+
   function focusOn(name: string) {
     const item = meta.focus?.find((f) => f.name === name);
     if (!item || !loaded) return;
-    if (walk.active) walk.exit();
-    if (follow.active) endFollow();
-    const target = new Vector3(...item.pos_yup), below = target.y < -2;
-    const dist = Math.min(110, Math.max(8, item.radius * (item.radius > 15 ? 1.85 : 2.35)));
-    // Underground parts: look across the hole from the open side, a little above, so the bit and BHA read clearly.
-    const pos = below ? target.clone().add(new Vector3(-0.45, 0.42, 1).normalize().multiplyScalar(item.radius * 2.5))
-      : item.view_dir_yup ? target.clone().add(new Vector3(...item.view_dir_yup).normalize().multiplyScalar(dist)) : poseAround(target, dist, true);
-    flyTo(pos, target, true, true);
-    setActiveCard({ info: resolveEquipmentInfo(item.label, item.name), worldPos: target.clone() });
+    const target = new Vector3(...item.pos_yup);
+    const radius = /TriconeBit/i.test(item.name) ? Math.max(1.8, item.radius * 0.45) : item.radius;
+    focusOnPoint(target, radius, resolveEquipmentInfo(item.label, item.name));
   }
+
+  function findPickGroup(obj: Object3D | null): Object3D | null {
+    for (let p: Object3D | null = obj; p && p !== modelRoot; p = p.parent) {
+      if (p.userData?.pickGroup) return p;
+    }
+    return null;
+  }
+
   function focusAt(clientX: number, clientY: number) {
     const rect = renderer.domElement.getBoundingClientRect();
     ndcV.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ndcV, camera);
     const hits = ray.intersectObject(modelRoot, true);
-    const hit = hits.find((h) => {
+    const validHits = hits.filter((h) => {
       if (!h.object.visible || !(h.object as Mesh).isMesh || !isShown(h.object)) return false;
       if (nonEquipmentRe.test(h.object.name) || notPickable.test(h.object.name)) return false;
       const rawMat = (h.object as Mesh).material; const mat = Array.isArray(rawMat) ? rawMat[0] : rawMat;
       if (mat && "opacity" in mat && (mat as MeshStandardMaterial).transparent && (mat as MeshStandardMaterial).opacity < 0.15) return false;
       return true;
     });
-    if (!hit) { setActiveCard(null); return; }
-    // Prefer an explicit HD equipment assembly group (userData.pickGroup) so individual solids-control & power items frame cleanly.
-    let pickTarget: Object3D | null = null;
-    for (let p: Object3D | null = hit.object; p && p !== modelRoot; p = p.parent) {
-      if (p.userData?.pickGroup) { pickTarget = p; break; }
-    }
+    if (!validHits.length) { setActiveCard(null); return; }
+    // Strict priority for explicit HD equipment assemblies (solids control, BOP, bell nipple/flowline, power/utility)
+    // so top-mounted equipment never gets hijacked by background structures or mud tank bodies.
+    const pgHit = validHits.find((h) => Boolean(findPickGroup(h.object)));
+    const chosenHit = pgHit ?? validHits.find((h) => !mudTankBodyRe.test(h.object.name));
+    if (!chosenHit) { setActiveCard(null); return; }
+    let pickTarget: Object3D | null = findPickGroup(chosenHit.object);
     if (!pickTarget) {
-      // Otherwise check if the hit belongs to a meta focus group.
-      for (let p: Object3D | null = hit.object; p && p !== modelRoot; p = p.parent) {
+      for (let p: Object3D | null = chosenHit.object; p && p !== modelRoot; p = p.parent) {
         const nm = p.name, item = meta.focus?.find((f) => f.objects.includes(nm));
         if (item) { focusOn(item.name); return; }
       }
-      pickTarget = hit.object;
+      pickTarget = chosenHit.object;
     }
     const box = new Box3().setFromObject(pickTarget);
     const sphere = box.getBoundingSphere(new Sphere());
     if (sphere.radius > 75 || sphere.radius < 0.05) { setActiveCard(null); return; }
-    const target = sphere.center.clone();
-    const dist = Math.min(82, Math.max(4.8, sphere.radius * 2.45));
-    const below = target.y < -2;
-    const pos = below ? target.clone().add(new Vector3(-0.45, 0.42, 1).normalize().multiplyScalar(dist)) : poseAround(target, dist, true);
-    flyTo(pos, target, true, true);
-    setActiveCard({ info: resolveEquipmentInfo(pickTarget.name), worldPos: target });
+    focusOnPoint(sphere.center.clone(), sphere.radius, resolveEquipmentInfo(pickTarget.name));
+  }
+
+  /** Subtle clickable indicator dots on major rig equipment so users immediately see what is clickable. */
+  function buildHotspots() {
+    const defs: { label: string; key: string; pos: Vec3; radius: number }[] = [
+      { label: "Shale Shakers", key: "Shale_Shakers_HD", pos: [11.6, 4.7, 10.2], radius: 4.5 },
+      { label: "Vacuum Degasser", key: "Degasser_HD", pos: [11.6, 6.0, 15.2], radius: 3.4 },
+      { label: "Desander", key: "Desander_HD", pos: [11.6, 5.1, 3.3], radius: 3.2 },
+      { label: "Desilter / Mud Cleaner", key: "Desilter_HD", pos: [11.5, 4.8, -2.2], radius: 3.2 },
+      { label: "Decanter Centrifuge", key: "Centrifuge_HD", pos: [11.5, 4.7, -10.4], radius: 3.2 },
+      { label: "Mud Agitators", key: "MudTank_Agitators_HD", pos: [11.6, 4.1, 6.2], radius: 4.0 },
+      { label: "Cuttings Bin", key: "Cuttings_Bin_HD", pos: [14.7, 2.0, 10.2], radius: 3.4 },
+      { label: "Mud Tanks", key: "FOCUS_MudTanks", pos: [11.7, 4.2, 19.3], radius: 16.0 },
+      { label: "Mud Pumps (Triplex)", key: "FOCUS_MudPumps", pos: [21.2, 3.2, 2.0], radius: 7.5 },
+      { label: "Drilling Fluid Chemicals", key: "FOCUS_DrillingFluidChemicals", pos: [24.0, 2.8, -13.5], radius: 6.5 },
+      { label: "Bulk Barite Silos", key: "Bulk_Silos_Barite_Bentonite", pos: [29.0, 14.1, 3.8], radius: 7.0 },
+      { label: "Trip Tank", key: "TripTank", pos: [7.8, 5.5, 4.0], radius: 3.6 },
+      { label: "Rig Floor & Doghouse", key: "FOCUS_RigFloor", pos: [-4.5, 11.4, -0.5], radius: 9.0 },
+      { label: "BOP Stack", key: "BOP_Stack_HD", pos: [0.0, 3.8, 1.1], radius: 4.2 },
+      { label: "Bell Nipple & Flowline", key: "BellNipple_Flowline_HD", pos: [4.2, 6.2, 4.4], radius: 6.0 },
+      { label: "Diesel Generators", key: "Generators_HD", pos: [-20.0, 4.8, -16.5], radius: 8.0 },
+      { label: "SCR / VFD Power House", key: "SCR_VFD_House_HD", pos: [-31.0, 5.1, -16.0], radius: 7.5 },
+      { label: "Diesel Fuel Tank", key: "Fuel_Tank_HD", pos: [-38.0, 4.6, -16.0], radius: 7.0 },
+      { label: "Koomey BOP Accumulator", key: "Accumulator_Koomey_HD", pos: [-14.0, 2.4, 3.0], radius: 3.5 },
+    ];
+    for (const d of defs) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "v3d-hotspot";
+      btn.setAttribute("aria-label", d.label);
+      const tip = document.createElement("span");
+      tip.className = "v3d-hotspot-tip";
+      tip.textContent = d.label;
+      btn.appendChild(tip);
+      btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        focusOnPoint(new Vector3(...d.pos), d.radius, resolveEquipmentInfo(d.label, d.key));
+      });
+      const obj = new CSS2DObject(btn);
+      obj.position.set(...d.pos);
+      hotspotRoot.add(obj);
+      hotspotItems.push({ obj, el: btn, pos: new Vector3(...d.pos) });
+    }
+  }
+
+  function updateHotspots() {
+    const showAll = loaded && !walk.active && !follow.active && !under && !seq.active;
+    hotspotRoot.visible = showAll;
+    if (!showAll) return;
+    const camDist = camera.position.distanceTo(controls.target);
+    const farFade = camDist > 260;
+    for (const h of hotspotItems) {
+      if (farFade) { h.obj.visible = false; continue; }
+      ndc.copy(h.pos).project(camera);
+      h.obj.visible = ndc.z >= -1 && ndc.z <= 1;
+    }
   }
   const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; };
   const onUp = (e: PointerEvent) => {
@@ -414,7 +642,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const on = Boolean(settings?.labels) && !follow.active;
     labelRoot.visible = on;
     if (!on) return;
-    const far = camera.position.distanceTo(controls.target) > 260, groundOff = cutaway || settings?.ground === "off";
+    const far = camera.position.distanceTo(controls.target) > 260, groundOff = cutaway;
     placed.length = 0;
     const order = labelItems.map((item) => ({ item, d: camera.position.distanceToSquared(item.obj.position) })).sort((a, b) => a.d - b.d);
     for (const { item } of order) {
@@ -436,7 +664,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     let m = groundMats.get(key);
     if (m) return m;
     const load = (file: string, color: boolean) => { const t = texLoader.load("/viewer3d/ground/" + kind + "_" + file + ".jpg", () => { contactDirty = true; }); t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = 8; if (color) t.colorSpace = SRGBColorSpace; return t; };
-    m = new MeshStandardMaterial({ map: load("color", true), normalMap: load("normal", false), roughnessMap: load("rough", false), roughness: 1, metalness: 0, color: kind === "gravel" ? "#a39b90" : kind === "grass" ? "#d8d2b8" : "#ffffff", polygonOffset: kind === "gravel", polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    m = new MeshStandardMaterial({ map: load("color", true), normalMap: load("normal", false), roughnessMap: load("rough", false), roughness: 1, metalness: 0, side: DoubleSide, color: kind === "gravel" ? "#a39b90" : kind === "grass" ? "#d8d2b8" : "#ffffff", polygonOffset: kind === "gravel", polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     m.userData.repeat = repeat;
     groundMats.set(key, m);
     return m;
@@ -448,15 +676,17 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     mesh.geometry.setAttribute("uv", new BufferAttribute(uv, 2));
   }
   function applyGround(style: GroundStyle) {
-    const hidden = style === "off" || cutaway;
-    const useSat = Boolean(satPad) && !cutaway;
+    // Floor / ground pad NEVER disappears in any view, angle, or scenario (Overview, Downhole, Walk, Look, Orbit).
+    const useSat = Boolean(satPad);
     for (const o of groundHide) {
-      // On Map-opened wells, hide ONLY the outer prairie & generic lease road; keep Lease_Pad_Gravel & Rig_Mats cleanly on top of the satellite ground!
-      const isOuterOrRoad = outer.includes(o as Mesh) || /Prairie|Lease_Road/i.test(o.name);
-      o.visible = !hidden && (!useSat || !isOuterOrRoad);
+      // Flat GLB Prairie_Ground is replaced by our solid 3D Bedrock_Ground_3D box; keep pad & road always visible.
+      if (o.name === "Prairie_Ground") { o.visible = false; continue; }
+      const isRoad = /Lease_Road/i.test(o.name);
+      o.visible = !useSat || !isRoad;
     }
+    if (bedrockGround) bedrockGround.group.visible = !useSat;
     if (satPad) satPad.mesh.visible = useSat;
-    if (contact) contact.plane.visible = !hidden && Boolean(settings?.contact);
+    if (contact) contact.plane.visible = Boolean(settings?.contact);
     const set = (list: Mesh[], m: Material | null) => { for (const mesh of list) mesh.material = m ?? originalMats.get(mesh)!; };
     if (style === "gravel") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("gravel", 1)); set(mats, null); }
     if (style === "grass") { set(outer, groundMaterial("grass", 1)); set(pad, groundMaterial("grass", 1)); set(mats, null); }
@@ -481,7 +711,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   /** Below ground: dim sky reflections & switch to cool neutral fill so machined steel BHA collars keep their true colour without brown tint or milky washout. */
   const envFor = (env: number) => (under || follow.active ? Math.min(env, 0.14) : env);
   function syncUnderLight() {
-    const L = LOOKS[settings?.time ?? "dusk"];
+    const L = LOOKS[settings?.time ?? "day"];
     const subGround = under || follow.active;
     scene.environmentIntensity = envFor(L.env);
     sun.intensity = subGround ? Math.min(L.sunI, 0.55) : L.sunI;
@@ -493,35 +723,50 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   }
   function applyTime(time: TimeOfDay) {
     const L = LOOKS[time];
-    skyMat.uniforms.top.value.set(L.sky[0]); skyMat.uniforms.mid.value.set(L.sky[1]); skyMat.uniforms.low.value.set(L.sky[2]); skyMat.uniforms.under.value.set(L.sky[3]);
+    skyMat.uniforms.top.value.set(L.sky[0]); skyMat.uniforms.mid.value.set(L.sky[1]);
+    skyMat.uniforms.low.value.set(L.sky[2]); skyMat.uniforms.under.value.set(L.sky[3]);
+    skyMat.uniforms.sunDir.value.set(...L.sunPos).normalize();
+    skyMat.uniforms.sunCol.value.set(L.sun);
+    skyMat.uniforms.sunGlow.value = L.sunGlow;
+    skyMat.uniforms.stars.value = L.stars;
     sun.color.set(L.sun); sun.position.set(...L.sunPos);
+    rim.color.set(L.rim); rim.intensity = L.rimI; rim.position.set(...L.rimPos);
     renderer.toneMappingExposure = L.exposure;
     syncUnderLight();
-    rim.intensity = time === "night" ? 0.15 : 0.6;
-    for (const m of lampMats) { m.emissive.set("#ffe2b0"); m.emissiveIntensity = L.lamps; }
-    for (const m of glassMats) { m.emissive.set("#ffb766"); m.emissiveIntensity = L.lamps * 0.12; }
-    for (const f of floods) { f.intensity = 1100 * L.floods; f.visible = L.floods > 0; }
-    floorGlow.intensity = 90 * Math.max(L.floods, 0.3 * (time === "day" ? 0 : 1)); crownGlow.intensity = 120 * L.floods;
+    for (const m of lampMats) { m.emissive.set("#ffe4b8"); m.emissiveIntensity = L.lamps; }
+    for (const m of glassMats) { m.emissive.set("#ffb864"); m.emissiveIntensity = L.lamps * 0.16; }
+    for (const f of floods) { f.intensity = 1250 * L.floods; f.visible = L.floods > 0; }
+    floorGlow.intensity = 115 * Math.max(L.floods, L.workLights * 0.5);
+    crownGlow.intensity = 140 * L.floods;
+    mudWorkLightA.intensity = 75 * L.workLights;
+    mudWorkLightB.intensity = 75 * L.workLights;
+    beaconMat.emissiveIntensity = 4.5 * L.beacon;
+    beaconLight.intensity = 18 * L.beacon;
+    beaconMesh.visible = L.beacon > 0;
+    if (settings?.hdri !== false) {
+      scene.environment = buildPresetEnv(time);
+    }
     applyFog();
     traceDirty = true;
   }
   function applyFog() {
     if (follow.active) { scene.fog = new FogExp2("#161920", 0.0032); return; }
-    const L = LOOKS[settings?.time ?? "dusk"];
+    const L = LOOKS[settings?.time ?? "day"];
     scene.fog = settings?.fog ? new FogExp2(L.fog, L.fogD * (currentView?.fitWidth ? 0.35 : 1)) : null;
   }
 
   // ---------- environment ----------
   function applyEnv(hdri: boolean) {
     if (!hdri) { scene.environment = roomEnv; traceDirty = true; return; }
-    if (hdrTex) { scene.environment = hdrTex; traceDirty = true; return; }
-    if (hdrLoading) return;
-    hdrLoading = true;
-    new HDRLoader().load("/viewer3d/env/spruit_sunrise_1k.hdr", (tex) => {
-      hdrLoading = false; if (disposed) { tex.dispose(); return; }
-      tex.mapping = EquirectangularReflectionMapping; hdrTex = tex;
-      if (settings?.hdri) { scene.environment = tex; traceDirty = true; }
-    }, undefined, () => { hdrLoading = false; });
+    scene.environment = buildPresetEnv(settings?.time ?? "day");
+    traceDirty = true;
+    if (!hdrTex && !hdrLoading) {
+      hdrLoading = true;
+      new HDRLoader().load("/viewer3d/env/spruit_sunrise_1k.hdr", (tex) => {
+        hdrLoading = false; if (disposed) { tex.dispose(); return; }
+        tex.mapping = EquirectangularReflectionMapping; hdrTex = tex;
+      }, undefined, () => { hdrLoading = false; });
+    }
   }
 
   // ---------- shadows ----------
@@ -566,7 +811,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (!tracer) return;
     traceState = "preparing"; traceDirty = false;
     const hidden = ptHidden(), vis = hidden.map((o) => o.visible); hidden.forEach((o) => { o.visible = false; });
-    const L = LOOKS[settings?.time ?? "dusk"], prevBg = scene.background;
+    const L = LOOKS[settings?.time ?? "day"], prevBg = scene.background;
     scene.background = tracer.background;
     try { await tracer.prepare(scene, camera, [L.sky[0], L.sky[2]]); traceState = "waiting"; }
     catch (err) { traceState = "failed"; console.warn("3D: path tracer could not start", err); }
@@ -613,7 +858,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function stopFollow() { endFollow(); const dh = model.views.find((v) => v.cutaway); if (dh) setView(dh.camera); }
   function buildMarkers() {
     if (!hole || !model.downhole) return;
-    const every = model.downhole.markerEvery, ringGeo = new TorusGeometry(3.2, 0.28, 8, 32), ringMat = new MeshBasicMaterial({ color: "#7ef0ff", transparent: true, opacity: 0.85, fog: false });
+    const every = model.downhole.markerEvery, ringGeo = new TorusGeometry(0.85, 0.09, 8, 32), ringMat = new MeshBasicMaterial({ color: "#7ef0ff", transparent: true, opacity: 0.85, fog: false });
     const q = new Quaternion(), zAxis = new Vector3(0, 0, 1);
     for (let md = every; md < hole.length; md += every) {
       const { point, tangent } = atDepth(hole, md);
@@ -643,13 +888,14 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     for (const seg of splitAtGround(down.points_yup)) {
       if (!seg.under) continue;
       const curve = polylineCurve(seg.pts); if (!curve.curves.length) continue;
-      flowTube(curve, f.down_max_r * 0.7, SUPPLY, { speed: 18, spacing: 9, base: 0.22, opacity: 0.95, streaks: 3, phase: 0, order: 6, name: "Flow_Down_Bore" });
+      const DH_SCALE = 0.20; // 80% smaller downhole wellbore radial scale
+      flowTube(curve, f.down_max_r * 0.7 * DH_SCALE, SUPPLY, { speed: 18, spacing: 9, base: 0.22, opacity: 0.95, streaks: 3, phase: 0, order: 6, name: "Flow_Down_Bore" });
       for (const piece of splitAtY(seg.pts, dh.intermediate.shoe_y)) {
         const zone = piece.below ? f.annulus_outer_r.main_hole : f.annulus_outer_r.inside_intermediate_casing;
         for (const part of piece.below ? [piece] : splitAtY(piece.pts, dh.surface.shoe_y)) {
           const outerR = piece.below ? zone : (part.below ? f.annulus_outer_r.inside_intermediate_casing : f.annulus_outer_r.inside_surface_casing);
           const inner = f.annulus_inner_r, gap = outerR - inner, c = polylineCurve(part.pts); if (!c.curves.length || gap <= 0) continue;
-          flowTube(c, inner + gap * 0.5, RETURN, { speed: -10, spacing: 8, base: 0.0, opacity: 0.88, streaks: 6, phase: 0.25, order: 7, name: "Flow_Up_Annulus" });
+          flowTube(c, (inner + gap * 0.5) * DH_SCALE, RETURN, { speed: -10, spacing: 8, base: 0.0, opacity: 0.88, streaks: 6, phase: 0.25, order: 7, name: "Flow_Up_Annulus" });
         }
       }
     }
@@ -660,10 +906,19 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     const hasConcentric = buildConcentricFlow(paths);
     for (const path of [...paths].sort((a, b) => a.flow_order - b.flow_order)) {
       const back = path.line_kind === "return";
-      for (const seg of splitAtGround(path.points_yup)) {
+      // Fix Item 12: route surface mud return strictly up the wellbore centerline (0, y, 0) through wellhead/BOP/bell nipple
+      // and straight down the sloped mud return flowline into the shale shakers' possum belly (zero offset tube in front of BOP!).
+      let rawPts = path.points_yup;
+      if (path.name === "MUD_PATH_06_annulus_up") {
+        const underPts = rawPts.filter((p) => p[1] < -1.5);
+        rawPts = [...underPts, [0, -1.5, 0], [0, 7.45, 0], [0.56, 7.45, 0.58]];
+      } else if (path.name === "MUD_PATH_07_flowline") {
+        rawPts = [[0.56, 7.45, 0.58], [9.85, 3.85, 10.18]];
+      }
+      for (const seg of splitAtGround(rawPts)) {
         if (seg.under && hasConcentric && concentric.has(path.name)) continue;
-        const curve = polylineCurve(seg.pts); if (!curve.curves.length) continue;
-        const len = curve.getLength(), radius = seg.under ? (back ? 1.9 : 0.85) : (back ? 0.24 : 0.22);
+        const curve = polylineCurve(seg.pts, seg.under ? 0.8 : 0.45); if (!curve.curves.length) continue;
+        const len = curve.getLength(), radius = seg.under ? (back ? 0.38 : 0.17) : (path.name === "MUD_PATH_06_annulus_up" ? 0.16 : path.name === "MUD_PATH_07_flowline" ? 0.215 : back ? 0.22 : 0.20);
         const geo = new TubeGeometry(curve, Math.min(600, Math.max(8, Math.round(len / (seg.under ? 4 : 0.35)))), radius, mobile ? 8 : 12, false);
         const mat = new ShaderMaterial({
           vertexShader: flowVertex, fragmentShader: flowFragment, transparent: true, depthWrite: false, blending: seg.under && !back ? AdditiveBlending : NormalBlending, side: DoubleSide,
@@ -700,7 +955,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; }
       }
       if (g?.mats.includes(o.name)) { mats.push(mesh); planarUV(mesh, 2.4); mesh.renderOrder = 2; mesh.frustumCulled = false; }
-      if (isGround) originalMats.set(mesh, mesh.material);
+      if (isGround) {
+        for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) m.side = DoubleSide;
+        originalMats.set(mesh, mesh.material);
+      }
       if (/^(Wellbore_OpenHole|Hole_Surface|Hole_Intermediate|Casing_Surface|Casing_Intermediate)$/.test(o.name) && !Array.isArray(mesh.material) && (mesh.material as MeshStandardMaterial).isMeshStandardMaterial) {
         const own = (mesh.material as MeshStandardMaterial).clone();
         own.depthWrite = false; own.side = FrontSide;
@@ -723,7 +981,63 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     });
     for (const o of followHide) slabBoxes.push(new Box3().setFromObject(o).expandByScalar(1));
     if (model.id === "rig" && oldFormations.length) { formationWall = createFormationWall(renderer.capabilities.getMaxAnisotropy()); modelRoot.add(formationWall.root); syncFormations(); }
+    if (model.id === "rig") {
+      bedrockGround = buildBedrockGroundBox(renderer.capabilities.getMaxAnisotropy());
+      modelRoot.add(bedrockGround.group);
+      outer.push(bedrockGround.topMesh);
+      originalMats.set(bedrockGround.topMesh, bedrockGround.topMesh.material);
+    }
     seq.bindRig(root);
+    // Item 8: Scale down static GLB downhole wellbore, casing, drillstring, BHA & tricone bit radially by 80% (to 0.20x)
+    // AFTER seq.bindRig(root) has cloned the unscaled BHA for the sequence (which applies its own VISUAL_SCALE = 4).
+    if (model.id === "rig") {
+      const DH_SCALE = 0.20;
+      for (const nm of ["Hole_Surface", "Casing_Surface", "Hole_Intermediate", "Casing_Intermediate"]) {
+        const o = root.getObjectByName(nm);
+        if (o) o.scale.set(DH_SCALE, 1, DH_SCALE);
+      }
+      const tricone = root.getObjectByName("TriconeBit");
+      if (tricone) tricone.scale.setScalar(DH_SCALE);
+      // Radially shrink horizontal BHA_Drill_Collars & BHA_Assembly around centerline (y = -270.072, z = 0)
+      for (const nm of ["BHA_Drill_Collars", "BHA_Assembly"]) {
+        const o = root.getObjectByName(nm) as Mesh | undefined;
+        if (o?.isMesh) {
+          const pos = o.geometry.getAttribute("position");
+          for (let i = 0; i < pos.count; i++) {
+            pos.setY(i, -270.072 + (pos.getY(i) - (-270.072)) * DH_SCALE);
+            pos.setZ(i, pos.getZ(i) * DH_SCALE);
+          }
+          pos.needsUpdate = true;
+          o.geometry.computeVertexNormals();
+        }
+      }
+      // Radially shrink curved Wellbore_OpenHole & DrillString_Wellpath in O(N) using the exact analytical wellpath:
+      // vertical (0, y, 0) for y >= -150; quarter-circle center (120, -150, 0) R=120 for x<120 & y<-150; horizontal (x, -270, 0) for x>=120.
+      const shrinkAlongWellpath = (meshName: string) => {
+        const o = root.getObjectByName(meshName) as Mesh | undefined;
+        if (!o?.isMesh) return;
+        const pos = o.geometry.getAttribute("position");
+        for (let i = 0; i < pos.count; i++) {
+          const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+          let cx: number, cy: number;
+          if (vy >= -150 && vx < 40) {
+            cx = 0; cy = vy;
+          } else if (vx >= 120) {
+            cx = vx; cy = -270;
+          } else {
+            const dx = vx - 120, dy = vy - (-150);
+            const len = Math.hypot(dx, dy) || 1;
+            cx = 120 + (dx / len) * 120;
+            cy = -150 + (dy / len) * 120;
+          }
+          pos.setXYZ(i, cx + (vx - cx) * DH_SCALE, cy + (vy - cy) * DH_SCALE, vz * DH_SCALE);
+        }
+        pos.needsUpdate = true;
+        o.geometry.computeVertexNormals();
+      };
+      shrinkAlongWellpath("Wellbore_OpenHole");
+      shrinkAlongWellpath("DrillString_Wellpath");
+    }
     // Bit spin: the bit turns about its axis and each cone rolls about its own axis (axes from the meta, converted to each node's local frame).
     const q = new Quaternion();
     const addSpin = (name: string, axis: Vec3, rate: number) => {
@@ -752,9 +1066,12 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       if (disposed) return;
       modelRoot.add(gltf.scene); gltf.scene.updateMatrixWorld(true); prepareModel(gltf.scene);
       if (model.id === "rig") {
+        applyRigGeometryFixes(gltf.scene);
+        buildBopAndFlowline(gltf.scene);
         buildChemicalYard(gltf.scene);
         solidsControl = buildSolidsControl(gltf.scene);
         buildPowerUtilityArea(gltf.scene);
+        buildHotspots();
       }
       if (gltf.animations.length) { mixer = new AnimationMixer(gltf.scene); for (const clip of gltf.animations) mixer.clipAction(clip).play(); }
       if (meta.paths) buildFlow(meta.paths);
@@ -778,12 +1095,18 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
             if (!obj) return false;
             const box = new Box3().setFromObject(obj);
             const sphere = box.getBoundingSphere(new Sphere());
-            const target = sphere.center.clone();
-            const dist = Math.min(82, Math.max(4.8, sphere.radius * 2.45));
-            const pos = poseAround(target, dist, true);
-            flyTo(pos, target, true, true);
-            setActiveCard({ info: resolveEquipmentInfo(obj.name), worldPos: target });
+            focusOnPoint(sphere.center.clone(), sphere.radius, resolveEquipmentInfo(obj.name));
             return true;
+          },
+          setTime: (time: TimeOfDay) => {
+            if (settings) { settings = { ...settings, time }; applied = { ...applied, time }; }
+            applyTime(time);
+            renderOnce(0);
+          },
+          setFlow: (on: boolean) => {
+            if (settings) { settings = { ...settings, flow: on }; applied = { ...applied, flow: on }; }
+            flowRoot.visible = on && !seq.active;
+            renderOnce(0);
           },
           listNames: () => {
             const names: string[] = [];
@@ -794,6 +1117,8 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       }
       if (settings) { const s = settings; applied = {}; apply(s); }
       setView(currentView?.camera ?? model.views[0]?.camera ?? "", false);
+      // Item 5: Start auto-orbiting right away on initial load from 0 angular velocity with smooth ease-in acceleration
+      if (model.id === "rig") director.setOrbit(true);
       renderer.compile(scene, camera);
       renderOnce(0);
       opts.onReady?.();
@@ -889,7 +1214,8 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       seq.update(dt, Boolean(settings?.spin), Boolean(settings?.flow));
       if (formationWall) { const [cs, ci, cm] = seq.drilledExtents(); formationWall.setDrilled(cs, ci, cm, seq.active); }
       if (seq.active && markerRoot.visible) markerRoot.visible = false;
-      if (seq.active && seqFollowCam && !director.busy && !walk.active) {
+      const isCasingStage = SEQUENCE_STAGES[seq.status.stageIndex]?.kind === "casing";
+      if (seq.active && seqFollowCam && !isCasingStage && !director.busy && !walk.active) {
         const desiredTarget = new Vector3(...seq.status.focus);
         const desiredPos = seqFollowPose(desiredTarget, new Vector3(...seq.status.tangent));
         const k = 1 - Math.exp(-dt * 4.0);
@@ -898,8 +1224,15 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         controls.update();
       }
     }
+    const curLook = LOOKS[settings?.time ?? "day"];
+    if (curLook.beacon > 0) {
+      const pulse = 0.55 + 0.45 * Math.sin(t * 3.4);
+      beaconMat.emissiveIntensity = 4.5 * curLook.beacon * pulse;
+      beaconLight.intensity = 18 * curLook.beacon * pulse;
+    }
     updateNear();
     updateLabelVisibility();
+    updateHotspots();
     syncTeachingCard();
     renderOnce(dt);
     // Frame-rate reading for the status display.
@@ -1092,7 +1425,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
         }
       });
       for (const m of groundMats.values()) { m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.dispose(); }
-      hdrTex?.dispose(); roomEnv.dispose(); pmrem.dispose(); renderer.dispose();
+      hdrTex?.dispose(); presetEnvRT?.dispose(); roomEnvRT.dispose(); pmrem.dispose(); renderer.dispose();
       labels.domElement.remove();
     },
   };

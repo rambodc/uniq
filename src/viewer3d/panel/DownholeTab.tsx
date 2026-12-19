@@ -108,7 +108,7 @@ export default function DownholeTab({ scene, ready, status, info, settings, flip
             onClick={() => {
               setWholeOrbit(false);
               scene?.jumpToSeqStage(st.id);
-              scene?.setSeqCamera("follow-bit");
+              if (st.kind !== "casing") scene?.setSeqCamera("follow-bit");
             }}
           >
             <b>{st.short}</b>
