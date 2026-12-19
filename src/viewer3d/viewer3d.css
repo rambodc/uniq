@@ -312,3 +312,6 @@ html.v3d-on,html.v3d-on body{overflow:hidden}
 .v3d-hotspot-tip{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%) translateY(2px);padding:3px 7px;border-radius:6px;background:rgba(8,14,26,.86);border:1px solid rgba(255,255,255,.16);color:#f5f8ff;font-size:10.5px;font-weight:600;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .14s ease,transform .14s ease;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .v3d-hotspot:hover .v3d-hotspot-tip,.v3d-hotspot:focus-visible .v3d-hotspot-tip{opacity:1;transform:translateX(-50%) translateY(0)}
 @keyframes v3d-hotspot-pulse{0%{transform:scale(.95);opacity:.65}70%{transform:scale(1.75);opacity:0}100%{transform:scale(1.75);opacity:0}}
+.v3d-dofrow{flex-basis:100%;display:flex;align-items:center;gap:8px;margin:2px 0 4px;font-size:11.5px;font-weight:700;color:var(--portal-muted)}
+.v3d-dofrow input[type=range]{flex:1;min-width:0;accent-color:#e8702a}
+.v3d-dofrow b{min-width:34px;text-align:right;font-variant-numeric:tabular-nums}

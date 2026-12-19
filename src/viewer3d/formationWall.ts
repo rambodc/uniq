@@ -2,6 +2,10 @@
 // Replaces the model's far-back Earth_Section bands (z = -60) and the flat horizontal Rock_Layer_Slabs while underground,
 // so the slim glass wellbore (vertical, build curve, horizontal lateral) reads cleanly in front of stacked rock strata.
 import {
+  BackSide,
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
   CanvasTexture,
   FrontSide,
   Group,
@@ -18,6 +22,12 @@ export const FORMATION_WALL_NAME = "Formation_CrossSection_Wall";
 
 /** Wall placement (scene units; vertical depths are 10 m per unit, as in rig.glb). */
 const WALL_Z = -0.012; // flush with the wellbore centreline / cutaway plane (z = 0), a hair behind so the half-pipe cut edges never z-fight
+// Solid 3D bedrock block: the cutaway face stays at WALL_Z and the rock extends BACKWARD (-Z) behind the wellbore.
+const BLOCK_DEPTH = 110;
+// Recessed cut-rock backing just behind the deepest back half-pipe wall (surface hole radius x4 = 0.622).
+const BACKING_Z = -0.78;
+// Drawn hole radii at x4 (scene units): 311.2 mm, 222.3 mm, 158.75 mm diameters.
+const R4_SURF = 0.6224, R4_INTER = 0.4446, R4_MAIN = 0.3175;
 const X_MIN = -150, X_MAX = 560;
 const Y_TOP = -0.03; // just under the prairie/pad surface, never pokes above ground
 const Y_BOTTOM = -330;
@@ -176,6 +186,73 @@ export interface FormationWall {
   dispose(): void;
 }
 
+
+// ---------- borehole channel geometry (back half tube along the well path) ----------
+const CHANNEL_COLS = 15; // half arc, 14 quads
+const CHANNEL_IDX = (CHANNEL_COLS - 1) * 6;
+interface ChanSection { start: number; s: number[] }
+let chanSectionCache: ChanSection[] = [];
+
+function pathPoint(s: number): { x: number; y: number; nx: number; ny: number } {
+  const KOP = -150, R = 120, LAT = -270, TOP = -0.5;
+  const S_KOP = 149.5, S_EOB = 149.5 + 188.4956;
+  if (s <= S_KOP) return { x: 0, y: TOP - s, nx: 1, ny: 0 };
+  if (s <= S_EOB) {
+    const a = Math.PI + (s - S_KOP) / R; // PI -> 3PI/2
+    return { x: R + R * Math.cos(a), y: KOP + R * Math.sin(a), nx: -Math.sin(a), ny: Math.cos(a) };
+  }
+  return { x: R + (s - S_EOB), y: LAT, nx: 0, ny: 1 };
+}
+
+function radiusAt(s: number) {
+  if (s <= 59.5 + 1e-4) return R4_SURF;
+  if (s <= 139.5 + 1e-4) return R4_INTER;
+  return R4_MAIN;
+}
+
+function channelSections(): ChanSection[] { return chanSectionCache; }
+
+function buildChannelGeometry(): BufferGeometry {
+  const S_END = 149.5 + 188.4956 + (250 - 120);
+  const bounds: [number, number][] = [[0, 59.5], [59.5, 139.5], [139.5, S_END]];
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
+  chanSectionCache = [];
+  for (const [s0, s1] of bounds) {
+    const ss: number[] = [];
+    const step = 1.0;
+    for (let s = s0; s < s1 - 1e-6; s += step) ss.push(s);
+    ss.push(s1);
+    const startIdx = idx.length;
+    const baseVert = pos.length / 3;
+    ss.forEach((s, i) => {
+      const p = pathPoint(s);
+      const r = radiusAt(s) * 1.004;
+      for (let j = 0; j < CHANNEL_COLS; j++) {
+        const a = Math.PI + Math.PI * (j / (CHANNEL_COLS - 1)); // back half: -Z
+        const c = Math.cos(a), sn = Math.sin(a);
+        const rx = p.nx * c, ry = p.ny * c, rz = sn;
+        pos.push(p.x + rx * r, p.y + ry * r, rz * r);
+        nor.push(rx, ry, rz);
+        uv.push(j / (CHANNEL_COLS - 1), i / 10);
+      }
+    });
+    for (let i = 0; i < ss.length - 1; i++) {
+      for (let j = 0; j < CHANNEL_COLS - 1; j++) {
+        const a = baseVert + i * CHANNEL_COLS + j, b = a + 1, c = a + CHANNEL_COLS, d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    chanSectionCache.push({ start: startIdx, s: ss });
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("normal", new BufferAttribute(new Float32Array(nor), 3));
+  g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  g.setIndex(idx);
+  g.setDrawRange(0, 0);
+  return g;
+}
+
 export function createFormationWall(maxAnisotropy = 8): FormationWall {
   const root = new Group();
   root.name = FORMATION_WALL_NAME;
@@ -189,11 +266,27 @@ export function createFormationWall(maxAnisotropy = 8): FormationWall {
   tex.wrapS = tex.wrapT = RepeatWrapping;
 
   const w = X_MAX - X_MIN, h = Y_TOP - Y_BOTTOM;
-  const geo = new PlaneGeometry(w, h);
+  // Solid closed box (FrontSide): front face = open cutaway plane, rock extends backward to WALL_Z - BLOCK_DEPTH.
+  const geo = new BoxGeometry(w, h, BLOCK_DEPTH);
+  {
+    // Map the strata texture by world position: front/back faces by (x, y); side faces by (z, y); top/bottom by (x, z).
+    const p = geo.getAttribute("position"), n = geo.getAttribute("normal"), uv = geo.getAttribute("uv");
+    const cx = (X_MIN + X_MAX) / 2, cy = (Y_TOP + Y_BOTTOM) / 2, cz = WALL_Z - BLOCK_DEPTH / 2;
+    for (let i = 0; i < p.count; i++) {
+      const wx = p.getX(i) + cx, wy = p.getY(i) + cy, wz = p.getZ(i) + cz;
+      const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i));
+      let u: number, v: number;
+      if (ay > 0.5) { u = (wx - X_MIN) / w; v = (wz - (WALL_Z - BLOCK_DEPTH)) / BLOCK_DEPTH; }
+      else if (ax > 0.5) { u = (wz - (WALL_Z - BLOCK_DEPTH)) / w; v = (wy - Y_BOTTOM) / h; }
+      else { u = (wx - X_MIN) / w; v = (wy - Y_BOTTOM) / h; }
+      uv.setXY(i, u, v);
+    }
+    uv.needsUpdate = true;
+  }
   const mat = new MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0, side: FrontSide });
   const wall = new Mesh(geo, mat);
   wall.name = FORMATION_WALL_NAME + "_Face";
-  wall.position.set((X_MIN + X_MAX) / 2, (Y_TOP + Y_BOTTOM) / 2, WALL_Z);
+  wall.position.set((X_MIN + X_MAX) / 2, (Y_TOP + Y_BOTTOM) / 2, WALL_Z - BLOCK_DEPTH / 2);
   wall.castShadow = false;
   wall.receiveShadow = false;
   root.add(wall);
@@ -220,6 +313,7 @@ uniform float uMainEnd;
 uniform float uCarved;
 float formEdge = 1e9;
 const float F_TOP = -0.5, F_KOP = -150.0, F_R = 120.0, F_LAT = -270.0, F_TD = 250.0;
+const float R4S = 0.6224, R4I = 0.4446, R4M = 0.3175;
 const float S_KOP = 149.5;
 const float S_EOB = 149.5 + 188.4956;
 const float S_SURF_SHOE = 59.5;
@@ -246,13 +340,13 @@ vec2 pathDist(vec2 q) {
   return vec2(best, bs);
 }`)
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
-if (uCarved > 0.5) {
+if (uCarved > 0.5 && vFormPos.z > -0.062) {
   vec2 pd = pathDist(vFormPos.xy);
   float s = pd.y;
   float rr = -1.0;
-  if (s <= S_SURF_SHOE + 0.001) { if (s <= uSurfEnd) rr = 3.112; }
-  else if (s <= S_INTER_SHOE + 0.001) { if (s <= uInterEnd) rr = 2.223; }
-  else { if (s <= uMainEnd) rr = 1.5875; }
+  if (s <= S_SURF_SHOE + 0.001) { if (s <= uSurfEnd) rr = R4S; }
+  else if (s <= S_INTER_SHOE + 0.001) { if (s <= uInterEnd) rr = R4I; }
+  else { if (s <= uMainEnd) rr = R4M; }
   if (rr > 0.0) {
     // round bottom at the bit: the channel ends in a rounded tip at the drilled depth
     formEdge = pd.x - rr;
@@ -273,17 +367,50 @@ if (uCarved > 0.5) {
   diffuseColor.rgb *= 1.0 + beds * 0.075 + lam * 0.035 + grain * 0.11 + grain2 * 0.06;
 }`);
     shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
-if (formEdge < 0.7 && formEdge >= 0.0) { diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(0.0, 0.7, formEdge)); }`);
+if (formEdge < 0.16 && formEdge >= 0.0) { diffuseColor.rgb *= mix(0.66, 1.0, smoothstep(0.0, 0.16, formEdge)); }`);
   };
   mat.customProgramCacheKey = () => "formation-wall-carved";
+
+  // Dark recessed cut-rock backing behind the carved opening, so the borehole never shows the background through the block.
+  const backGeo = new PlaneGeometry(w, h);
+  const backMat = new MeshStandardMaterial({ map: tex, color: "#5a5148", roughness: 1, metalness: 0, side: FrontSide });
+  const backing = new Mesh(backGeo, backMat);
+  backing.name = FORMATION_WALL_NAME + "_CutRockBacking";
+  backing.position.set((X_MIN + X_MAX) / 2, (Y_TOP + Y_BOTTOM) / 2, BACKING_Z);
+  root.add(backing);
+
+  // Dark cut-rock wall of the borehole channel: the back half (-Z) of a tube along the well path, radius = the drilled
+  // hole radius of that section (x4), drawn only up to the drilled depth of each section.
+  const chanGeo = buildChannelGeometry();
+  const chanMat = new MeshStandardMaterial({ color: "#3a332c", roughness: 1, metalness: 0, side: BackSide });
+  const channel = new Mesh(chanGeo, chanMat);
+  channel.name = FORMATION_WALL_NAME + "_BoreholeChannel";
+  channel.frustumCulled = false;
+  channel.visible = false;
+  root.add(channel);
+  const sections = channelSections();
 
   return {
     root,
     setVisible(on: boolean) { root.visible = on; },
     setDrilled(surfS: number, interS: number, mainS: number, carved: boolean) {
       cut.uSurfEnd.value = surfS; cut.uInterEnd.value = interS; cut.uMainEnd.value = mainS; cut.uCarved.value = carved ? 1 : 0;
+      channel.visible = carved;
+      if (carved) {
+        const ends = [surfS, interS, mainS];
+        chanGeo.clearGroups();
+        let groups = 0;
+        for (let k = 0; k < 3; k++) {
+          const sec = sections[k];
+          let last = -1;
+          for (let i = 0; i < sec.s.length; i++) if (sec.s[i] <= ends[k] + 1e-4) last = i;
+          if (last >= 1) { chanGeo.addGroup(sec.start, last * CHANNEL_IDX, 0); groups++; }
+        }
+        chanGeo.setDrawRange(0, groups ? Infinity : 0);
+        channel.visible = groups > 0;
+      }
     },
-    dispose() { geo.dispose(); mat.dispose(); tex.dispose(); },
+    dispose() { geo.dispose(); mat.dispose(); backGeo.dispose(); backMat.dispose(); chanGeo.dispose(); chanMat.dispose(); tex.dispose(); },
   };
 }
 

@@ -27,38 +27,27 @@ function makePart(
   const m = new Mesh(geo, mat);
   m.position.set(x, y, z);
   m.rotation.set(rx, ry, rz);
-  m.castShadow = true;
+  m.castShadow = false;
   m.receiveShadow = true;
   return m;
 }
 
 /** Places a cylinder neatly between two 3D world points a and b. */
-function makePipeBetween(a: Vector3, b: Vector3, radius: number, mat: Material, radialSegments = 16) {
+function makePipeBetween(a: Vector3, b: Vector3, radius: number, mat: Material, radialSegments = 14) {
   const dir = b.clone().sub(a);
   const len = dir.length();
   const mid = a.clone().add(b).multiplyScalar(0.5);
   const mesh = new Mesh(new CylinderGeometry(radius, radius, len, radialSegments), mat);
   mesh.position.copy(mid);
   mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize());
-  mesh.castShadow = true;
+  mesh.castShadow = false;
   mesh.receiveShadow = true;
   return mesh;
 }
 
-/** Adds an API bolted circular flange at height y along (0, y, 0). */
-function addApiFlange(parent: Group, y: number, radius: number, thickness: number, matBody: Material, matBolt: Material, bolts = 10) {
-  parent.add(makePart(new CylinderGeometry(radius, radius, thickness, 24), matBody, 0, y, 0));
-  const boltR = radius - 0.055;
-  for (let i = 0; i < bolts; i++) {
-    const ang = (i / bolts) * Math.PI * 2;
-    parent.add(makePart(
-      new CylinderGeometry(0.022, 0.022, thickness + 0.07, 8),
-      matBolt,
-      Math.cos(ang) * boltR,
-      y,
-      Math.sin(ang) * boltR,
-    ));
-  }
+/** Adds a clean API circular flange ring at height y along (0, y, 0) (no individual bolt meshes). */
+function addApiFlange(parent: Group, y: number, radius: number, thickness: number, matBody: Material) {
+  parent.add(makePart(new CylinderGeometry(radius, radius, thickness, 18), matBody, 0, y, 0));
 }
 
 export function buildBopAndFlowline(root: Object3D): Group {
@@ -116,10 +105,10 @@ export function buildBopAndFlowline(root: Object3D): Group {
   bop.userData.pickGroup = true;
 
   // Conductor / Surface Casing Head & Wellhead Spool (y: 0.0 .. 1.55)
-  bop.add(makePart(new CylinderGeometry(0.42, 0.46, 0.65, 24), matWellheadBlue, 0, 0.34, 0));
-  addApiFlange(bop, 0.68, 0.58, 0.11, matWellheadBlue, matStainless, 12);
-  bop.add(makePart(new CylinderGeometry(0.36, 0.38, 0.72, 24), matWellheadBlue, 0, 1.08, 0));
-  addApiFlange(bop, 1.48, 0.56, 0.11, matWellheadBlue, matStainless, 12);
+  bop.add(makePart(new CylinderGeometry(0.42, 0.46, 0.65, 18), matWellheadBlue, 0, 0.34, 0));
+  addApiFlange(bop, 0.68, 0.58, 0.11, matWellheadBlue);
+  bop.add(makePart(new CylinderGeometry(0.36, 0.38, 0.72, 18), matWellheadBlue, 0, 1.08, 0));
+  addApiFlange(bop, 1.48, 0.56, 0.11, matWellheadBlue);
   // Casing-head annulus wing valves (±X)
   for (const sx of [-1, 1]) {
     bop.add(makePart(new CylinderGeometry(0.08, 0.08, 0.46, 12), matWellheadBlue, sx * 0.56, 1.05, 0, 0, 0, Math.PI / 2));
@@ -128,8 +117,8 @@ export function buildBopAndFlowline(root: Object3D): Group {
   }
 
   // Drilling Spool (y: 1.55 .. 2.38) with flanged Choke & Kill Line outlets
-  bop.add(makePart(new CylinderGeometry(0.38, 0.38, 0.76, 24), matBopDarkRed, 0, 1.94, 0));
-  addApiFlange(bop, 2.36, 0.58, 0.12, matBopRed, matStainless, 12);
+  bop.add(makePart(new CylinderGeometry(0.38, 0.38, 0.76, 18), matBopDarkRed, 0, 1.94, 0));
+  addApiFlange(bop, 2.36, 0.58, 0.12, matBopRed);
 
   // Choke Line (+X side outlet from drilling spool, routing cleanly out with HCR + manual gate valves)
   bop.add(makePart(new CylinderGeometry(0.10, 0.10, 0.86, 14), matBopRed, 0.76, 1.94, 0, 0, 0, Math.PI / 2));
@@ -149,27 +138,22 @@ export function buildBopAndFlowline(root: Object3D): Group {
   for (const ry of [2.86, 3.74]) {
     // Central cast-steel ram preventer body
     bop.add(makePart(new BoxGeometry(1.36, 0.68, 1.18), matBopRed, 0, ry, 0));
-    bop.add(makePart(new CylinderGeometry(0.56, 0.56, 0.72, 24), matBopRed, 0, ry, 0));
+    bop.add(makePart(new CylinderGeometry(0.56, 0.56, 0.72, 18), matBopRed, 0, ry, 0));
     // Twin horizontal hydraulic operating bonnets & locking shafts (±X)
     for (const sx of [-1, 1]) {
       bop.add(makePart(new BoxGeometry(0.26, 0.56, 0.84), matBopDarkRed, sx * 0.78, ry, 0));
       bop.add(makePart(new CylinderGeometry(0.20, 0.20, 0.88, 16), matBopRed, sx * 1.32, ry, 0, 0, 0, Math.PI / 2));
       bop.add(makePart(new CylinderGeometry(0.11, 0.11, 0.22, 14), matStainless, sx * 1.84, ry, 0, 0, 0, Math.PI / 2));
-      // Bonnet tie bolts
-      for (const bz of [-0.28, 0.28]) {
-        bop.add(makePart(new CylinderGeometry(0.025, 0.025, 0.34, 8), matStainless, sx * 0.78, ry + 0.18, bz, 0, 0, Math.PI / 2));
-        bop.add(makePart(new CylinderGeometry(0.025, 0.025, 0.34, 8), matStainless, sx * 0.78, ry - 0.18, bz, 0, 0, Math.PI / 2));
-      }
     }
   }
-  addApiFlange(bop, 3.30, 0.60, 0.10, matBopDarkRed, matStainless, 12);
-  addApiFlange(bop, 4.24, 0.62, 0.13, matBopRed, matStainless, 12);
+  addApiFlange(bop, 3.30, 0.60, 0.10, matBopDarkRed);
+  addApiFlange(bop, 4.24, 0.62, 0.13, matBopRed);
 
   // Annular Blowout Preventer (y: 4.30 .. 5.82)
-  bop.add(makePart(new CylinderGeometry(0.68, 0.62, 0.62, 28), matBopRed, 0, 4.64, 0));
-  bop.add(makePart(new CylinderGeometry(0.64, 0.68, 0.56, 28), matBopRed, 0, 5.22, 0));
-  bop.add(makePart(new CylinderGeometry(0.50, 0.64, 0.28, 28), matBopDarkRed, 0, 5.62, 0));
-  addApiFlange(bop, 5.82, 0.58, 0.13, matBopRed, matStainless, 12);
+  bop.add(makePart(new CylinderGeometry(0.68, 0.62, 0.62, 16), matBopRed, 0, 4.64, 0));
+  bop.add(makePart(new CylinderGeometry(0.64, 0.68, 0.56, 16), matBopRed, 0, 5.22, 0));
+  bop.add(makePart(new CylinderGeometry(0.50, 0.64, 0.28, 16), matBopDarkRed, 0, 5.62, 0));
+  addApiFlange(bop, 5.82, 0.58, 0.13, matBopRed);
   container.add(bop);
 
   // =========================================================================
@@ -180,10 +164,10 @@ export function buildBopAndFlowline(root: Object3D): Group {
   flowline.userData.pickGroup = true;
 
   // Vertical Bell Nipple riser bolted atop Annular Preventer up to underside of Rotary Table (y = 8.68)
-  flowline.add(makePart(new CylinderGeometry(0.32, 0.34, 2.74, 24), matBellSteel, 0, 7.25, 0));
+  flowline.add(makePart(new CylinderGeometry(0.32, 0.34, 2.74, 18), matBellSteel, 0, 7.25, 0));
   // Flared upper bell collar just under the rotary table
-  flowline.add(makePart(new CylinderGeometry(0.46, 0.32, 0.32, 24), matBellSteel, 0, 8.52, 0));
-  addApiFlange(flowline, 5.95, 0.54, 0.10, matBellSteel, matStainless, 12);
+  flowline.add(makePart(new CylinderGeometry(0.46, 0.32, 0.32, 18), matBellSteel, 0, 8.52, 0));
+  addApiFlange(flowline, 5.95, 0.54, 0.10, matBellSteel);
 
   // Small 2" Fill-up line stub on -X side of Bell Nipple (y = 6.85)
   flowline.add(makePart(new CylinderGeometry(0.055, 0.055, 0.64, 12), matFlowPipe, -0.56, 6.85, 0, 0, 0, Math.PI / 2));
@@ -197,14 +181,14 @@ export function buildBopAndFlowline(root: Object3D): Group {
   // Flanged horizontal stub exiting Bell Nipple cleanly toward shakers
   flowline.add(makePipeBetween(outletStart, outletFlange, 0.21, matBellSteel, 18));
   const stubDir = outletFlange.clone().sub(outletStart).normalize();
-  const flangeMesh = new Mesh(new CylinderGeometry(0.30, 0.30, 0.09, 20), matStainless);
+  const flangeMesh = new Mesh(new CylinderGeometry(0.30, 0.30, 0.09, 16), matStainless);
   flangeMesh.position.copy(outletFlange);
   flangeMesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), stubDir);
-  flangeMesh.castShadow = true;
+  flangeMesh.castShadow = false;
   flowline.add(flangeMesh);
 
   // Main sloped 10" steel mud return flowline from Bell Nipple outlet straight to Shaker Possum Belly Header
-  flowline.add(makePipeBetween(outletFlange, shakerInlet, 0.195, matFlowPipe, 20));
+  flowline.add(makePipeBetween(outletFlange, shakerInlet, 0.195, matFlowPipe, 16));
   // Bolted coupling flanges along the sloped flowline + inlet flange into shaker header
   const flowDir = shakerInlet.clone().sub(outletFlange).normalize();
   const flowQuat = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), flowDir);
@@ -213,7 +197,7 @@ export function buildBopAndFlowline(root: Object3D): Group {
     const fl = new Mesh(new CylinderGeometry(0.265, 0.265, 0.08, 18), matStainless);
     fl.position.copy(fp);
     fl.quaternion.copy(flowQuat);
-    fl.castShadow = true;
+    fl.castShadow = false;
     flowline.add(fl);
   }
 
