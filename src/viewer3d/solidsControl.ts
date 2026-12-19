@@ -588,7 +588,7 @@ export function buildSolidsControl(root: Object3D): SolidsControlSystem {
   });
 
   const chute = new Group();
-  chute.position.set(14.08, 2.38, 10.18);
+  chute.position.set(13.94, 2.38, 10.18);
   chute.rotation.z = -0.96;
   chute.add(makePart(new BoxGeometry(2.15, 0.05, 4.18), matStainless, 0, 0, 0));
   chute.add(makePart(new BoxGeometry(2.15, 0.24, 0.06), matSteelDark, 0, 0.12, -2.09));
@@ -629,7 +629,8 @@ export function buildSolidsControl(root: Object3D): SolidsControlSystem {
   const binGroup = new Group();
   binGroup.name = "Cuttings_Bin_HD";
   binGroup.userData.pickGroup = true;
-  binGroup.position.set(15.30, 0, 10.18);
+  binGroup.position.set(14.72, 0, 10.18);
+  binGroup.scale.set(0.84, 1, 1);
 
   binGroup.add(makePart(new BoxGeometry(2.04, 0.12, 4.62), matSteelDark, 0, 0.06, 0));
   binGroup.add(makePart(new BoxGeometry(0.10, 1.32, 4.62), matBinSlate, -0.97, 0.72, 0));
