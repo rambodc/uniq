@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Aperture,
   BatteryCharging,
   ChevronDown,
   ChevronUp,
@@ -131,6 +132,37 @@ export function SettingsSheet({
               ))}
             </div>
 
+            <div className="v3d-dof-block">
+              <button
+                type="button"
+                className={s.dof ? "v3d-set-row is-on" : "v3d-set-row"}
+                role="switch"
+                aria-checked={s.dof}
+                title="Softens only the far background; off by default"
+                onClick={() => flip("dof")}
+              >
+                <Aperture size={14} aria-hidden="true" />
+                <span className="v3d-set-row-label">Depth of field</span>
+                <span className="v3d-switch" aria-hidden="true"><i /></span>
+              </button>
+              {s.dof && (
+                <label className="v3d-dofrow">
+                  <span>Strength</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round(s.dofStrength)}
+                    aria-label="Depth of field strength"
+                    aria-valuetext={Math.round(s.dofStrength) + "%"}
+                    onChange={(e) => set("dofStrength", Number(e.target.value))}
+                  />
+                  <b>{Math.round(s.dofStrength)}%</b>
+                </label>
+              )}
+            </div>
+
             <button
               type="button"
               className="v3d-more-toggle"
@@ -152,9 +184,11 @@ export function SettingsSheet({
                   </button>
                   <button type="button" className={s.hdri ? "v3d-mchip is-on" : "v3d-mchip"} onClick={() => flip("hdri")}>HDRI</button>
                   <button type="button" className={s.shadows ? "v3d-mchip is-on" : "v3d-mchip"} onClick={() => flip("shadows")}>Shadows</button>
+                  <button type="button" className={s.contact ? "v3d-mchip is-on" : "v3d-mchip"} onClick={() => flip("contact")}>Contact shadows</button>
                   <button type="button" className={s.ao ? "v3d-mchip is-on" : "v3d-mchip"} onClick={() => flip("ao")}>AO</button>
                   <button type="button" className={s.bloom ? "v3d-mchip is-on" : "v3d-mchip"} onClick={() => flip("bloom")}>Bloom</button>
                   <button type="button" className={s.fog ? "v3d-mchip is-on" : "v3d-mchip"} onClick={() => flip("fog")}>Fog</button>
+                  <button type="button" className={s.vignette ? "v3d-mchip is-on" : "v3d-mchip"} onClick={() => flip("vignette")}>Vignette</button>
                   <button type="button" className={s.smaa ? "v3d-mchip is-on" : "v3d-mchip"} onClick={() => flip("smaa")}>SMAA</button>
                   <button type="button" className={s.pathTrace ? "v3d-mchip is-on" : "v3d-mchip"} onClick={() => flip("pathTrace")}>
                     <Sparkles size={12} aria-hidden="true" />Ray-traced
