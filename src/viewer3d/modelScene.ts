@@ -30,6 +30,7 @@ import { applyRigGeometryFixes, fixChemicalShelterPosts } from "./rigGeometryFix
 import { buildBopAndFlowline } from "./bopFlowline";
 import { createFormationWall, type FormationWall } from "./formationWall";
 import { createSurfaceCullingController } from "./surfaceCulling";
+import { cappedPixelRatio, createRenderScheduler, idleSleepMsFromSearch, type SceneActivity } from "./renderScheduler";
 
 interface MetaPath { name: string; flow_order: number; branch: string | null; line_kind: "supply" | "return" | string; points_yup: Vec3[] }
 interface MetaLabel { name: string; text: string; pos_yup: Vec3 }
@@ -394,7 +395,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   renderer.domElement.addEventListener("wheel", onWheel, { passive: true });
 
   const clock = new Clock();
-  let mixer: AnimationMixer | null = null, meta: ModelMeta = {}, width = 1, height = 1, running = false, disposed = false, loaded = false;
+  let mixer: AnimationMixer | null = null, meta: ModelMeta = {}, width = 1, height = 1, disposed = false, loaded = false;
   let currentView: ModelView | undefined, cutaway = false;
   let settings: ViewerSettings | null = null, applied: Partial<ViewerSettings> = {};
   const modelRoot = new Object3D(), flowRoot = new Object3D(), labelRoot = new Object3D(), markerRoot = new Object3D(), hotspotRoot = new Object3D();
@@ -534,7 +535,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   /** Eased, gently arcing camera move (see cameraDirector). */
   function flyTo(pos: Vector3, target: Vector3, animate = true, orbit = false) {
     if (pos.y >= -8 || target.y >= -8) wakeSurfaceRig(1.5);
-    director.flyTo(pos, target, { animate: animate && running, orbit });
+    director.flyTo(pos, target, { animate: animate && engineStarted, orbit });
   }
 
   function setView(name: string, animate = true) {
@@ -1271,6 +1272,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       setView(currentView?.camera ?? model.views[0]?.camera ?? "", false);
       // Item 5: Start auto-orbiting right away on initial load from 0 angular velocity with smooth ease-in acceleration
       if (model.id === "rig") director.setOrbit(true);
+      Object.assign(((globalThis as Record<string, unknown>).__V3D_DEBUG__ ??= {}) as object, batteryDebug);
       renderer.compile(scene, camera);
       renderOnce(0);
       opts.onReady?.();
@@ -1283,7 +1285,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   function apply(s: ViewerSettings) {
     const prev = applied; settings = s; applied = { ...s };
     const changed = (k: keyof ViewerSettings) => prev[k] !== s[k];
-    if (changed("quality")) { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PARAMS[s.quality].pixelRatio, mobile ? 1.5 : 2)); if (loaded) resize(width, height); }
+    if (changed("quality")) { renderer.setPixelRatio(cappedPixelRatio(window.devicePixelRatio, mobile, QUALITY_PARAMS[s.quality].pixelRatio)); if (loaded) resize(width, height); }
     if (changed("time") || changed("fog")) applyTime(s.time);
     if (changed("hdri")) applyEnv(s.hdri);
     if (changed("shadows") || changed("quality")) applyShadows(s.shadows, s.quality);
@@ -1293,7 +1295,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     if (changed("quality") && contact && model.ground) { scene.remove(contact.plane); contact.dispose(); contact = new ContactShadows(model.ground.contact, QUALITY_PARAMS[s.quality].contactRes); scene.add(contact.plane); applyGround(s.ground); }
     syncEffects(); syncTracer();
     if (changed("pathTrace") || changed("time") || changed("hdri") || changed("ground")) { traceDirty = true; markMoved(); }
-    if (loaded && !running) renderOnce(0);
+    if (loaded) scheduler.invalidate();
   }
 
   // ---------- below ground (arrow keys, bit focus, downhole views) ----------
@@ -1333,6 +1335,57 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     for (const m of pipeMats) { m.transparent = on; m.opacity = on ? 0.32 : 1; m.depthWrite = !on; m.needsUpdate = true; }
     traceDirty = true;
   }
+
+  // ---------- battery saver: scheduled rendering (see renderScheduler.ts) ----------
+  let engineStarted = false;
+  let camMovingUntil = 0;
+  const camSig = () => {
+    const p = camera.position, q = camera.quaternion, t = controls.target;
+    return `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)},${q.x.toFixed(5)},${q.y.toFixed(5)},${q.z.toFixed(5)},${q.w.toFixed(5)},${t.x.toFixed(4)},${t.y.toFixed(4)},${t.z.toFixed(4)},${camera.fov.toFixed(3)},${camera.near.toFixed(4)}`;
+  };
+  let lastCamSig = "";
+  function sceneActivity(): SceneActivity {
+    const tracing = Boolean(settings?.pathTrace) && tracer != null && traceState !== "off" && traceState !== "failed" && traceState !== "done";
+    const playback = (seq.active && seq.status.playing) || (follow.active && follow.playing);
+    const interactive = director.busy || walk.active || follow.active || tracing || performance.now() < camMovingUntil || !loaded;
+    const beaconOn = surfaceRigVisible && LOOKS[settings?.time ?? "day"].beacon > 0;
+    const ambient = director.orbiting || flowRoot.visible || Boolean(settings?.spin) || beaconOn || seq.active || mixer != null || solidsControl != null;
+    return { playback, interactive, ambient };
+  }
+  function sceneSignature() {
+    return [
+      camSig(), width, height, renderer.getPixelRatio(), loaded, settings ? JSON.stringify(settings) : "", currentView?.camera ?? "",
+      seq.active, seq.status.progress.toFixed(5), seq.status.stageIndex, follow.active, follow.md.toFixed(3), walk.active, walk.root.position.y.toFixed(3),
+      cutaway, under, surfaceRigVisible, satPad ? satPadReq : 0, hotspotItems.length, traceState, paused,
+    ].join("|");
+  }
+  const scheduler = createRenderScheduler({
+    render: () => frame(),
+    activity: sceneActivity,
+    signature: sceneSignature,
+    dpr: () => renderer.getPixelRatio(),
+    idleSleepMs: idleSleepMsFromSearch(typeof location !== "undefined" ? location.search : ""),
+  });
+
+  // User activity: any pointer, touch, wheel, key or UI control use resets the 30 s idle timer and wakes a sleeping viewer.
+  const onActivity = () => scheduler.noteInput();
+  const onPointerDownAct = (e: PointerEvent) => { if (e.target === renderer.domElement) scheduler.setPointerDown(true); else scheduler.noteInput(); };
+  const onPointerUpAct = () => { scheduler.setPointerDown(false); scheduler.noteInput(); };
+  const activityEvents = ["pointermove", "wheel", "touchstart", "touchmove", "keydown", "click", "change", "input"] as const;
+  window.addEventListener("pointerdown", onPointerDownAct, { capture: true, passive: true });
+  window.addEventListener("pointerup", onPointerUpAct, { capture: true, passive: true });
+  window.addEventListener("pointercancel", onPointerUpAct, { capture: true, passive: true });
+  for (const ev of activityEvents) window.addEventListener(ev, onActivity, { capture: true, passive: true });
+  const detachActivity = () => {
+    window.removeEventListener("pointerdown", onPointerDownAct, { capture: true });
+    window.removeEventListener("pointerup", onPointerUpAct, { capture: true });
+    window.removeEventListener("pointercancel", onPointerUpAct, { capture: true });
+    for (const ev of activityEvents) window.removeEventListener(ev, onActivity, { capture: true });
+  };
+  const batteryDebug = {
+    renderStats: () => scheduler.stats(),
+    forceIdleSleepForTest: () => scheduler.forceIdleSleep(),
+  };
 
   // ---------- frame ----------
   function renderOnce(dt: number) {
@@ -1396,6 +1449,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       fpsWin.fps = (fpsWin.frames * 1000) / (now - fpsWin.start); fpsWin.frames = 0; fpsWin.start = now;
     }
     if (now - statusAt > 200) { statusAt = now; emitStatus(); }
+    // Camera still easing (OrbitControls damping, follow-camera lerp)? Keep full-rate frames until it settles.
+    const sig = camSig();
+    if (sig !== lastCamSig && !director.orbiting) camMovingUntil = now + 250;
+    lastCamSig = sig;
   }
   function emitStatus() {
     const pct = tracer && traceState !== "off" ? Math.min(100, Math.round((tracer.samples / targetSamples) * 100)) : 0;
@@ -1407,10 +1464,10 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     width = Math.max(1, w); height = Math.max(1, h);
     renderer.setSize(width, height, false); labels.setSize(width, height); effects?.setSize(width, height); applyFov();
     traceDirty = traceDirty || traceState !== "off"; markMoved();
-    if (loaded && !running) renderOnce(0);
+    if (loaded) scheduler.invalidate();
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
+  renderer.setPixelRatio(cappedPixelRatio(window.devicePixelRatio, mobile));
   load();
 
   return {
@@ -1568,18 +1625,14 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     },
     setPaused(on) {
       paused = on;
-      if (on) {
-        if (running) { running = false; renderer.setAnimationLoop(null); }
-      } else if (!running && !disposed && !document.hidden) {
-        running = true; clock.getDelta(); renderer.setAnimationLoop(frame);
-      }
+      scheduler.setCovered(on);
     },
     setFollowPlaying(on) { if (!follow.active) { if (on) startFollow(); return; } if (on && hole && follow.md >= hole.length - 1) follow.md = 0; follow.playing = on; emitStatus(); },
     setFollowDepth(md) { if (!hole) return; if (!follow.active) startFollow(); follow.playing = false; follow.md = Math.max(0, Math.min(hole.length, md)); markMoved(); emitStatus(); },
-    start() { if (running || disposed || paused) return; running = true; clock.getDelta(); fpsWin.start = performance.now(); fpsWin.frames = 0; renderer.setAnimationLoop(frame); },
-    stop() { running = false; renderer.setAnimationLoop(null); },
+    start() { if (disposed) return; engineStarted = true; clock.getDelta(); fpsWin.start = performance.now(); fpsWin.frames = 0; scheduler.setHidden(false); scheduler.setCovered(paused); scheduler.start(); },
+    stop() { engineStarted = false; scheduler.setHidden(true); },
     dispose() {
-      disposed = true; running = false; renderer.setAnimationLoop(null); detachKeys(); walk.dispose(); seq.dispose(); satPad?.dispose(); director.dispose(); controls.dispose();
+      disposed = true; scheduler.dispose(); detachActivity(); detachKeys(); walk.dispose(); seq.dispose(); satPad?.dispose(); director.dispose(); controls.dispose();
       renderer.domElement.removeEventListener("pointerdown", onDown); renderer.domElement.removeEventListener("pointerup", onUp); renderer.domElement.removeEventListener("wheel", onWheel);
       effects?.dispose(); tracer?.dispose(); contact?.dispose();
       scene.traverse((o) => {
@@ -1594,6 +1647,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       hdrTex?.dispose(); presetEnvRT?.dispose(); roomEnvRT.dispose(); pmrem.dispose(); renderer.dispose();
       labels.domElement.remove();
       delete (globalThis as Record<string, unknown>).__viewer3dDebug;
+      delete (globalThis as Record<string, unknown>).__V3D_DEBUG__;
     },
   };
 }
