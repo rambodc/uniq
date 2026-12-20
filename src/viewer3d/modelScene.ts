@@ -19,6 +19,7 @@ import type { PathTracer } from "./pathTracer";
 import { createCameraDirector } from "./cameraDirector";
 import { createWalkController, type WalkSpawnId } from "./walkController";
 import { createSatellitePad, type SatellitePadMesh } from "./satelliteGround";
+import { FLOOR_STACK } from "./floorStack";
 import { resolveEquipmentInfo, type EquipmentInfo } from "./rigEducation";
 import { buildChemicalYard } from "./chemicalYard";
 import { buildSolidsControl, type SolidsControlSystem } from "./solidsControl";
@@ -761,12 +762,12 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
   }
   /**
    * Surface floor = real thin SOLID slabs (top, bottom and side faces), never paper-thin single planes.
-   * Vertical layout (world y): gravel/lease pad top +0.02 .. bottom -0.18; prairie top -0.06 .. bottom -0.32;
-   * the 3D bedrock block top is at -0.55. No two upward faces are coplanar, so nothing z-fights at grazing angles.
+   * Vertical layout (world y) comes from the single FLOOR_STACK table (floorStack.ts): lease pad +0.02 .. -0.18,
+   * Map satellite ground -0.46, prairie -0.50 .. -0.76, bedrock top -1.05. Layers never overlap, so nothing z-fights.
    */
   const SLAB_WORLD: Record<string, { top: number; bottom: number }> = {
-    Lease_Pad_Gravel: { top: 0.02, bottom: -0.18 },
-    Prairie_Ground: { top: -0.06, bottom: -0.32 },
+    Lease_Pad_Gravel: FLOOR_STACK.leasePad,
+    Prairie_Ground: FLOOR_STACK.prairie,
   };
   function makeSolidSlab(mesh: Mesh, kind: "outer" | "pad") {
     const geo = mesh.geometry;
@@ -797,10 +798,13 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
     // Floor / ground pad NEVER disappears in any view, angle, or scenario (Overview, Downhole, Walk, Look, Orbit).
     const useSat = Boolean(satPad);
     for (const o of groundHide) {
-      // Flat, thin GLB prairie ground (as before), kept visible in every view so it never disappears.
-      const isRoad = /Lease_Road/i.test(o.name);
-      o.visible = !useSat || !isRoad;
+      // While a Map well's satellite ground is shown it REPLACES the outer prairie (and the lease road): the prairie
+      // is hidden so literally no competing ground triangles exist under or beside the satellite imagery.
+      // The lease pad itself stays visible and sits cleanly above the satellite ground.
+      const isPrairieOrRoad = /Prairie_Ground|Lease_Road/i.test(o.name);
+      o.visible = !useSat || !isPrairieOrRoad;
     }
+    for (const m of outer) m.visible = !useSat;
     if (satPad) satPad.mesh.visible = useSat;
     if (contact) contact.plane.visible = Boolean(settings?.contact);
     const set = (list: Mesh[], m: Material | null) => { for (const mesh of list) mesh.material = m ?? originalMats.get(mesh)!; };
@@ -1071,7 +1075,7 @@ export function createModelScene(canvas: HTMLCanvasElement, labelHost: HTMLEleme
       const isGround = Boolean(g && [...g.outer, ...g.pad, ...g.mats].includes(o.name));
       const underground = /Earth_Section|Rock_Layer/.test(o.name);
       mesh.castShadow = !isGround && !underground; mesh.receiveShadow = !underground;
-      if (g?.outer.includes(o.name)) { outer.push(mesh); planarUV(mesh, 12); mesh.scale.set(3.0, 1, 3.0); mesh.position.y -= 0.06; mesh.frustumCulled = false; makeSolidSlab(mesh, "outer"); }
+      if (g?.outer.includes(o.name)) { outer.push(mesh); planarUV(mesh, 12); mesh.scale.set(3.0, 1, 3.0); mesh.frustumCulled = false; makeSolidSlab(mesh, "outer"); }
       if (g?.pad.includes(o.name)) {
         pad.push(mesh); planarUV(mesh, 3); mesh.renderOrder = 1; mesh.frustumCulled = false; makeSolidSlab(mesh, "pad");
         for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; }

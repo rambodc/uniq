@@ -1,3 +1,4 @@
+import { FLOOR_STACK } from "./floorStack";
 // Vertical geological cross-section wall shown behind the downhole wellbore (Downhole / cutaway views only).
 // Replaces the model's far-back Earth_Section bands (z = -60) and the flat horizontal Rock_Layer_Slabs while underground,
 // so the slim glass wellbore (vertical, build curve, horizontal lateral) reads cleanly in front of stacked rock strata.
@@ -29,7 +30,7 @@ const BACKING_Z = -0.78;
 // Drawn hole radii at x4 (scene units): 311.2 mm, 222.3 mm, 158.75 mm diameters.
 const R4_SURF = 0.6224, R4_INTER = 0.4446, R4_MAIN = 0.3175;
 const X_MIN = -150, X_MAX = 560;
-const Y_TOP = -0.55; // dropped well below the bottom of the solid surface floor slabs so the bedrock top never z-fights the ground
+const Y_TOP = FLOOR_STACK.bedrockTop; // strictly below every surface floor slab (see floorStack.ts)
 const Y_BOTTOM = -330;
 
 // ---------- procedural strata ----------

@@ -1,6 +1,7 @@
 // Stitches a crisp 5x5 grid of Esri World Imagery satellite tiles centered on a well's GPS coordinates
 // into a true-north Three.js ground plane scaled in exact metres for that latitude.
 import { CanvasTexture, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace } from "three";
+import { FLOOR_STACK } from "./floorStack";
 
 const TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile";
 const EARTH_CIRCUMFERENCE = 40075016.686;
@@ -88,13 +89,21 @@ export async function createSatellitePad(lat: number, lon: number, zoom = 17): P
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 8;
 
-  const geo = new PlaneGeometry(spanMetres, spanMetres);
+  // The plane is enlarged to cover the whole prairie out to the horizon; UVs are scaled so the imagery keeps its
+  // true metre scale and the darkened outer edge texels clamp-extend to the horizon (no prairie needed underneath).
+  const planeSpan = Math.max(spanMetres, FLOOR_STACK.satelliteHalfSpan * 2);
+  const geo = new PlaneGeometry(planeSpan, planeSpan);
+  {
+    const uv = geo.getAttribute("uv"), k = planeSpan / spanMetres;
+    for (let i = 0; i < uv.count; i++) { uv.setXY(i, (uv.getX(i) - 0.5) * k + 0.5, (uv.getY(i) - 0.5) * k + 0.5); }
+    uv.needsUpdate = true;
+  }
   geo.rotateX(-Math.PI / 2);
   const mat = new MeshStandardMaterial({ map: tex, roughness: 0.96, metalness: 0.0 });
   const mesh = new Mesh(geo, mat);
   mesh.name = "Satellite_WellPad";
-  // Deliberate vertical separation below the lease pad (y=0.0) so the lease mat always sits cleanly on top with zero z-fighting.
-  mesh.position.y = -0.10;
+  // FLOOR_STACK: below the lease pad slab bottom (-0.18) and, while shown, the prairie is hidden entirely.
+  mesh.position.y = FLOOR_STACK.satelliteMapY;
   mesh.renderOrder = 0;
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;

@@ -1,5 +1,6 @@
 // The 3D mini app's model list. Add a model by adding one entry here and its files under public/viewer3d/.
 // The panel, its tabs, the views and the toggles are all driven by this list.
+import { FLOOR_STACK } from "./floorStack";
 
 export type Vec3 = [number, number, number];
 
@@ -76,7 +77,7 @@ export const MODELS: ViewerModel[] = [
       pad: ["Lease_Pad_Gravel"],
       mats: ["Rig_Mats"],
       hide: ["Prairie_Ground", "Lease_Pad_Gravel", "Lease_Road"],
-      contact: { minX: -62, maxX: 62, minZ: -66, maxZ: 56, y: 0.035 },
+      contact: { minX: -62, maxX: 62, minZ: -66, maxZ: 56, y: FLOOR_STACK.contactShadowY },
     },
     downhole: { path: "MUD_PATH_05_drillstring_down", markerEvery: 100, side: [0, 0, 1], distance: 12, hideWhileFollowing: ["Rock_Layer_Slabs"] },
     undergroundBelow: -2,
