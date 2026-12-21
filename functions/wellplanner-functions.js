@@ -5,6 +5,7 @@
 // BigQuery wells.*) and AGS formation tops (BigQuery ags.gfa_v4_picks) are read live and never written.
 // The browser never reads wellPlanner directly: prices leave the server only for people whose Show pricing switch is on.
 import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { readIndexBundle } from "./wells-bundles.js";
 import { FieldValue } from "firebase-admin/firestore";
 import { applicationDefault } from "firebase-admin/app";
 import { callable, db, requireMiniApp } from "./core.js";
@@ -74,9 +75,9 @@ export async function cached(key, ttlMs, load) {
 }
 /** Every UniqEnergy well with a location, from the Wells index (wellsApp/main/index, read-only). */
 export const uniqWells = () => cached("wells", 10 * 60_000, async () => {
-  const pages = await db.collection("wellsApp").doc("main").collection("index").get();
+  const rows = await readIndexBundle(db);
   const out = [];
-  for (const page of pages.docs) for (const r of page.data().rows || []) {
+  for (const r of rows) {
     const lat = Number(r.lat), lon = Number(r.lon);
     if (!r.id || !Number.isFinite(lat) || !Number.isFinite(lon) || !lat || !lon) continue;
     out.push({ id: String(r.id), name: String(r.name || "").trim(), lat, lon, operator: String(r.operator || "").trim(), spud: r.spud || null, td: Number(r.td) || null, formation: r.formation || null, last: r.lastReport || null, reports: Number(r.reports) || 0 });

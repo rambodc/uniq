@@ -47,7 +47,7 @@ service cloud.firestore {
     // users/{uid}/logins (sign-in log) and users/{uid}.notifications are written and read only by callables (catch-all below).
     match /wellsApp/main/{group}/{docId} {
       allow read: if (canOpenWells() || isExternalAppAllowed("uniq-wells"))
-        && (group in ["index", "wells", "requests", "geo"] || (group == "meta" && docId == "index"));
+        && (group in ["wells", "requests"] || (group == "meta" && docId == "index"));
       allow write: if false;
     }
     // A well's subdocs (aer/data …). Prices live inside the main well doc.

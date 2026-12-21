@@ -1,18 +1,31 @@
-import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, onSnapshot, type DocumentData } from "firebase/firestore";
+import { collection, doc, getDoc, getDocFromServer, getDocs, onSnapshot, type DocumentData } from "firebase/firestore";
+import { getBlob, ref } from "firebase/storage";
 import { type WellPricing } from "../core/api";
 import { pricingFromWell } from "./pricingFromDoc";
 import { previewWells } from "../auth/preview";
-import { db } from "../core/firebase";
+import { db, storage } from "../core/firebase";
 import { expandWell, isOneDoc, type Expanded } from "./onedoc";
 import { loadPlannerWell, plannerReadOnly, plannerRows } from "./plannerReadOnly";
+import { readCachedBundle, writeCachedBundle } from "./wellsCache";
 
-/** One row of the wells list (wellsApp/main/index/{page}.rows), written by the box from the mud man app's mirror. */
+/** One row of the wells list (compact gzipped JSON bundle in Firebase Storage), written by the box from the mud man app's mirror. */
 export type WellRow = {
   id: string; name: string; lsd: string; licence: string; operator: string; contractor: string; rig: string; status: string;
   province: string; field: string; formation: string; spud: string; released: string; td: number | null; lat: number | null; lon: number | null;
   reports: number; firstReport: string; lastReport: string; source: string;
 };
-export type IndexMeta = { version: string; builtAt: string; count: number; pages: number; counts?: Record<string, number>; lastDailyAt?: string };
+export type IndexMeta = {
+  version: string;
+  builtAt: string;
+  count: number;
+  counts?: Record<string, number>;
+  lastDailyAt?: string;
+  activePath?: string;
+  indexPath?: string;
+  geoVersion?: string;
+  geoPath?: string;
+};
+export type IndexSnapshot = { meta: IndexMeta | null; rows: WellRow[]; partial: boolean; fromCache: boolean };
 export type Segment = "active" | "all" | "completed" | "removed";
 export type DocMap = Record<string, DocumentData>;
 export type DetailRequest = { status: "pending" | "working" | "done" | "error"; error?: string | null; doneAt?: string; requestedAt?: string };
@@ -37,7 +50,8 @@ let indexCache: { version: string; meta: IndexMeta; rows: WellRow[] } | null = n
 export function cachedIndex(): { meta: IndexMeta; rows: WellRow[] } | null {
   return indexCache ? { meta: indexCache.meta, rows: indexCache.rows } : null;
 }
-/** Give a Firestore call a deadline, so a stalled connection (iOS Safari can leave a stream hanging) turns into an error that can be retried. */
+
+/** Give an async call a deadline, so a stalled mobile connection turns into an error that can be retried. */
 export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(Object.assign(new Error("Timed out"), { code: "deadline-exceeded" })), ms);
@@ -53,39 +67,139 @@ export async function retried<T>(run: () => Promise<T>, tries = 3, waitMs = 1200
     }
   }
 }
-/** The list must be (nearly) all there. The server read throws when the connection is down (the default read would quietly
- *  return what is cached, which is nothing). A missing page is caught by the row count, so a short or empty answer is an error too
- *  and is never kept as "the list". */
-export function checkIndexPages(rows: number, meta: IndexMeta) {
-  const want = Number(meta.count) || 0;
-  if (rows === 0 || (want > 0 && rows < want * 0.97)) throw Object.assign(new Error(`Got ${rows} of ${want} wells`), { code: "unavailable" });
+
+function isWellRowArray(value: unknown): value is WellRow[] {
+  return Array.isArray(value) && value.length > 0 && typeof (value[0] as WellRow | undefined)?.id === "string";
 }
+
+/** Fetches and parses a gzipped JSON bundle from authenticated Firebase Storage.
+ *  Browsers transparently decompress Content-Encoding: gzip over HTTPS. */
+export async function fetchJsonBundle<T>(path: string, timeoutMs = 25_000): Promise<T> {
+  if (!path) throw Object.assign(new Error("Missing bundle path"), { code: "unavailable" });
+  return retried(async () => {
+    const blob = await withTimeout(getBlob(ref(storage, path)), timeoutMs);
+    const text = await blob.text();
+    return JSON.parse(text) as T;
+  }, 3, 900);
+}
+
+/** Reads the tiny (<1 KB) wellsApp/main/meta/index document from the server to check the latest bundle versions. */
+export async function loadIndexMeta(): Promise<IndexMeta | null> {
+  const snap = await retried(() => withTimeout(getDocFromServer(doc(root(), "meta", "index")), 10_000), 2, 800);
+  return snap.exists() ? (snap.data() as IndexMeta) : null;
+}
+
 let indexLoad: Promise<{ meta: IndexMeta | null; rows: WellRow[] }> | null = null;
-/** The whole list (about 6,200 wells in 8 pages). Kept in memory for the session and reloaded only when meta/index changes.
- *  Each read has a deadline and is retried; a failed or incomplete read throws instead of returning an empty list. */
-export function loadIndex(): Promise<{ meta: IndexMeta | null; rows: WellRow[] }> {
+const progressListeners = new Set<(snap: IndexSnapshot) => void>();
+
+function emitProgress(snap: IndexSnapshot) {
+  for (const fn of progressListeners) {
+    try { fn(snap); } catch { /* ignore listener errors */ }
+  }
+}
+
+/** Loads the wells list with IndexedDB caching + active-wells-first cold load:
+ *  - Warm visit (memory or IndexedDB hit): emits cached full list immediately (<50ms), then checks meta/index in the
+ *    background and seamlessly fetches + saves the new index bundle only if meta.version changed.
+ *  - Cold visit (empty cache / post-logout): fetches meta/index (<1 KB), then starts active (~5 KB) and full (~350 KB)
+ *    bundles in parallel — emitting active wells immediately as soon as they arrive, then hydrating the full list and saving to IndexedDB. */
+export function loadIndex(onProgress?: (snap: IndexSnapshot) => void): Promise<{ meta: IndexMeta | null; rows: WellRow[] }> {
+  if (onProgress) progressListeners.add(onProgress);
   if (!indexLoad) {
     indexLoad = (async () => {
-      if (plannerReadOnly()) return { meta: null, rows: await plannerRows() };
+      if (plannerReadOnly()) {
+        const rows = await plannerRows();
+        emitProgress({ meta: null, rows, partial: false, fromCache: false });
+        return { meta: null, rows };
+      }
       const pv = previewWells();
-      if (pv) return { meta: pv.meta as IndexMeta, rows: pv.rows as WellRow[] };
-      const metaSnap = await retried(() => withTimeout(getDocFromServer(doc(root(), "meta", "index")), 15_000));
-      const meta = metaSnap.exists() ? (metaSnap.data() as IndexMeta) : null;
-      if (!meta) return { meta: null, rows: [] };
-      if (indexCache && indexCache.version === meta.version) return { meta, rows: indexCache.rows };
-      const rows = await retried(async () => {
-        const pages = await withTimeout(getDocsFromServer(collection(root(), "index")), 45_000);
-        const list = pages.docs.sort((a, b) => a.id.localeCompare(b.id)).flatMap((page) => (page.data().rows || []) as WellRow[]);
-        checkIndexPages(list.length, meta);
-        return list;
-      });
-      indexCache = { version: meta.version, meta, rows };
-      return { meta, rows };
+      if (pv) {
+        const meta = pv.meta as IndexMeta;
+        const rows = pv.rows as WellRow[];
+        emitProgress({ meta, rows, partial: false, fromCache: false });
+        return { meta, rows };
+      }
+
+      // 1. Check in-memory or IndexedDB cache for instant warm paint
+      let warm: { version: string; meta: IndexMeta | null; rows: WellRow[] } | null = indexCache
+        ? { version: indexCache.version, meta: indexCache.meta, rows: indexCache.rows }
+        : null;
+      if (!warm) {
+        const cached = await readCachedBundle<WellRow[], IndexMeta>("index", isWellRowArray);
+        if (cached) {
+          const warmMeta: IndexMeta = cached.meta || { version: cached.version, builtAt: "", count: cached.data.length };
+          indexCache = { version: cached.version, meta: warmMeta, rows: cached.data };
+          warm = { version: cached.version, meta: warmMeta, rows: cached.data };
+        }
+      }
+      if (warm) {
+        emitProgress({ meta: warm.meta, rows: warm.rows, partial: false, fromCache: true });
+      }
+
+      // 2. Check meta/index from server for latest version
+      let meta: IndexMeta | null = null;
+      try {
+        meta = await loadIndexMeta();
+      } catch (err) {
+        // Offline or transient failure: if we have a valid cached list, keep serving it cleanly
+        if (warm) return { meta: warm.meta, rows: warm.rows };
+        throw err;
+      }
+      if (!meta) return warm ? { meta: warm.meta, rows: warm.rows } : { meta: null, rows: [] };
+
+      // 3. Cache hit with matching version — nothing to download!
+      if (warm && warm.version === meta.version) {
+        indexCache = { version: meta.version, meta, rows: warm.rows };
+        return { meta, rows: warm.rows };
+      }
+
+      // 4. Cold visit (no warm cache) -> fetch tiny active bundle + full index bundle in parallel
+      if (!warm && meta.activePath && meta.indexPath) {
+        let fullDone = false;
+        const activePromise = fetchJsonBundle<WellRow[]>(meta.activePath, 15_000)
+          .then((activeRows) => {
+            if (!fullDone && Array.isArray(activeRows) && activeRows.length > 0) {
+              emitProgress({ meta, rows: activeRows, partial: true, fromCache: false });
+            }
+          })
+          .catch(() => { /* active-first is purely a fast-path; full bundle will still resolve */ });
+        const fullRows = await fetchJsonBundle<WellRow[]>(meta.indexPath, 30_000);
+        fullDone = true;
+        void activePromise;
+        if (!isWellRowArray(fullRows)) throw Object.assign(new Error("Empty wells index bundle"), { code: "unavailable" });
+        indexCache = { version: meta.version, meta, rows: fullRows };
+        await writeCachedBundle("index", { version: meta.version, meta, data: fullRows });
+        emitProgress({ meta, rows: fullRows, partial: false, fromCache: false });
+        return { meta, rows: fullRows };
+      }
+
+      // 5. Warm visit with newer version (or no activePath) -> fetch full index bundle and overwrite cache atomically
+      const fullRows = await fetchJsonBundle<WellRow[]>(meta.indexPath || "", 30_000);
+      if (!isWellRowArray(fullRows)) throw Object.assign(new Error("Empty wells index bundle"), { code: "unavailable" });
+      indexCache = { version: meta.version, meta, rows: fullRows };
+      await writeCachedBundle("index", { version: meta.version, meta, data: fullRows });
+      emitProgress({ meta, rows: fullRows, partial: false, fromCache: false });
+      return { meta, rows: fullRows };
     })();
-    indexLoad.then(() => { indexLoad = null; }, () => { indexLoad = null; });
+    indexLoad.finally(() => {
+      indexLoad = null;
+      progressListeners.clear();
+    });
+  } else if (onProgress && indexCache) {
+    // Another caller already started loading and we have warm data ready: deliver it immediately
+    onProgress({ meta: indexCache.meta, rows: indexCache.rows, partial: false, fromCache: true });
   }
   return indexLoad;
 }
+
+/** Clears in-memory index and well caches (called on logout). */
+export function clearIndexMemoryCache() {
+  indexCache = null;
+  indexLoad = null;
+  progressListeners.clear();
+  wellLoads.clear();
+}
+
 type Loaded = { root: DocumentData | null; packed: Expanded | null };
 /** Latest load per well. New layout: the whole well is one doc (plus a rare __part2/3), read once and served to every tab and
  *  report page from memory. Wells not migrated yet still read the old subcollections. */

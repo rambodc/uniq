@@ -160,11 +160,11 @@ test("Wells users read the list, detail, AER summaries and requests, never the o
   });
   const ann = environment.authenticatedContext("ann", { email: "ann@uniqenergy.com", email_verified: true }).firestore();
   const other = environment.authenticatedContext("other", { email: "other@uniqenergy.com", email_verified: true }).firestore();
-  for (const path of ["wellsApp/main/meta/index", "wellsApp/main/index/000", "wellsApp/main/wells/w1", "wellsApp/main/wells/w1/reports/r1", "wellsApp/main/wells/w1__part2", "wellsApp/main/requests/w1", "wellsApp/main/geo/000"]) {
+  for (const path of ["wellsApp/main/meta/index", "wellsApp/main/wells/w1", "wellsApp/main/wells/w1/reports/r1", "wellsApp/main/wells/w1__part2", "wellsApp/main/requests/w1"]) {
     await assertSucceeds(getDoc(doc(ann, path)));
     await assertFails(getDoc(doc(other, path)));
   }
-  for (const path of ["wellsApp/main/meta/prices", "wellsApp/main/meta/olderWells", "wellsApp/main/meta/aerIndex", "wellsApp/main/aer/w1", "wellsApp/main/olderWells/w1", "wellsApp/main/olderWells/w1/costs/daily"]) await assertFails(getDoc(doc(ann, path)));
+  for (const path of ["wellsApp/main/index/000", "wellsApp/main/geo/000", "wellsApp/main/meta/prices", "wellsApp/main/meta/olderWells", "wellsApp/main/meta/aerIndex", "wellsApp/main/aer/w1", "wellsApp/main/olderWells/w1", "wellsApp/main/olderWells/w1/costs/daily"]) await assertFails(getDoc(doc(ann, path)));
   await assertFails(setDoc(doc(ann, "wellsApp/main/requests/w1"), { status: "pending" }));
   await assertFails(setDoc(doc(ann, "wellsApp/main/wells/w1"), { name: "x" }));
   await assertFails(setDoc(doc(ann, "wellsApp/main/geo/000"), { wells: [] }));
@@ -218,15 +218,22 @@ test("Photo check: Wells data opens only with a valid pass (or Never, or a super
     await setDoc(doc(db, "users/valid/logins/1"), { uid: "valid" });
   });
   const as = (id) => environment.authenticatedContext(id, { email: `${id}@uniqenergy.com`, email_verified: true }).firestore();
+  const bucketName = "uniqenergy-de71c.firebasestorage.app";
+  const bundlePath = "wellsApp/bundles/index-1.json.gz";
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await uploadString(ref(context.storage(`gs://${bucketName}`), bundlePath), "[]");
+  });
+  const asStorage = (id) => environment.authenticatedContext(id, { email: `${id}@uniqenergy.com`, email_verified: true }).storage(`gs://${bucketName}`);
   for (const id of ["valid", "never", "boss", "bossnone"]) {
-    await assertSucceeds(getDoc(doc(as(id), "wellsApp/main/index/000")));
+    await assertSucceeds(getDoc(doc(as(id), "wellsApp/main/meta/index")));
     await assertSucceeds(getDoc(doc(as(id), "wellsApp/main/wells/w1")));
-    await assertSucceeds(getDocs(collection(as(id), "wellsApp/main/geo")));
+    await assertSucceeds(getBytes(ref(asStorage(id), bundlePath)));
+    await assertFails(uploadString(ref(asStorage(id), bundlePath), "[]"));
   }
   for (const id of ["none", "expired", "bossface"]) {
-    await assertFails(getDoc(doc(as(id), "wellsApp/main/index/000")));
-    await assertFails(getDocs(collection(as(id), "wellsApp/main/index")));
+    await assertFails(getDoc(doc(as(id), "wellsApp/main/meta/index")));
     await assertFails(getDoc(doc(as(id), "wellsApp/main/wells/w1")));
+    await assertFails(getBytes(ref(asStorage(id), bundlePath)));
     await assertFails(setDoc(doc(as(id), `wellsApp/main/photoCheck/${id}`), { never: true }));
     await assertFails(setDoc(doc(as(id), `users/${id}/wellsRecent/main`), { items: [] }));
   }
