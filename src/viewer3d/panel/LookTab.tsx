@@ -1,16 +1,29 @@
-import { Sparkles } from "lucide-react";
+import { Moon, Sparkles, Sun, Sunrise, Sunset, Lightbulb } from "lucide-react";
 import { Chip, Group } from "./ui";
 import type { TabContext } from "./types";
-import { GROUND_LABELS, TIMES, TIME_LABELS, type GroundStyle } from "../settings";
+import { GROUND_LABELS, TIMES, TIME_LABELS, type GroundStyle, type TimeOfDay } from "../settings";
+
+const TIME_ICONS: Record<TimeOfDay, typeof Sun> = {
+  dawn: Sunrise,
+  day: Sun,
+  sunset: Sunset,
+  night: Moon,
+  studio: Lightbulb,
+};
 
 export default function LookTab({ model, settings: s, set, flip }: TabContext) {
-  const tIndex = TIMES.indexOf(s.time);
   return <>
-    <div className="v3d-group v3d-time">
-      <h3>Time of day <b>{TIME_LABELS[s.time]}</b></h3>
-      <input type="range" min={0} max={TIMES.length - 1} step={1} value={tIndex} aria-label="Time of day" aria-valuetext={TIME_LABELS[s.time]} onChange={(e) => set("time", TIMES[Number(e.target.value)])} />
-      <div className="v3d-ticks" aria-hidden="true">{TIMES.map((t) => <span key={t}>{TIME_LABELS[t]}</span>)}</div>
-    </div>
+    <Group title="Time of day &amp; lighting">
+      {TIMES.map((t) => {
+        const Icon = TIME_ICONS[t];
+        return (
+          <Chip key={t} on={s.time === t} onClick={() => set("time", t)}>
+            <Icon size={14} aria-hidden="true" />
+            {TIME_LABELS[t]}
+          </Chip>
+        );
+      })}
+    </Group>
     <Group title="Lighting">
       <Chip on={s.hdri} onClick={() => flip("hdri")}>HDRI light</Chip>
       <Chip on={s.shadows} onClick={() => flip("shadows")}>Soft shadows</Chip>
@@ -23,6 +36,22 @@ export default function LookTab({ model, settings: s, set, flip }: TabContext) {
       <Chip on={s.vignette} onClick={() => flip("vignette")}>Vignette</Chip>
       <Chip on={s.smaa} onClick={() => flip("smaa")}>SMAA</Chip>
       <Chip on={s.dof} onClick={() => flip("dof")} title="Softens only the far background; off by default">Depth of field</Chip>
+      {s.dof && (
+        <label className="v3d-dofrow">
+          <span>Depth of field strength</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={Math.round(s.dofStrength)}
+            aria-label="Depth of field strength"
+            aria-valuetext={Math.round(s.dofStrength) + "%"}
+            onChange={(e) => set("dofStrength", Number(e.target.value))}
+          />
+          <b>{Math.round(s.dofStrength)}%</b>
+        </label>
+      )}
       <Chip on={s.pathTrace} onClick={() => flip("pathTrace")}><Sparkles size={14} aria-hidden="true" />Ray-traced</Chip>
     </Group>
     {model.ground && <Group title="Ground">

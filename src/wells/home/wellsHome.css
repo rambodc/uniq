@@ -12,7 +12,7 @@
 /* ---- left panel ---- */
 .wh-side{display:flex;flex-direction:column;min-height:0;background:var(--wh-panel);border-right:1px solid var(--portal-line);position:relative;z-index:5;box-shadow:12px 0 40px rgba(0,0,0,.18)}
 .wh-top{display:flex;align-items:center;gap:10px;padding:16px 20px 12px;flex:none}
-.wh-back{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px 0 12px;border-radius:999px;border:1px solid var(--wh-line2);background:var(--wh-raised);font-weight:650;font-size:14px}
+.wh-back{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px 0 12px;border-radius:999px;border:1px solid var(--wh-line2);background:var(--wh-raised);color:var(--portal-text);cursor:pointer;font-weight:650;font-size:14px}
 .wh-back:hover{background:var(--wh-raised2);border-color:var(--portal-teal)}
 .wh-back.icon{width:42px;height:42px;padding:0;justify-content:center;flex:none}
 .wh-brand{margin-left:auto;display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;color:var(--wh-soft)}

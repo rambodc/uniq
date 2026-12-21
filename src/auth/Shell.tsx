@@ -5,6 +5,8 @@ import { AppIcon } from "./AppIcon";
 import { ICONS, miniAppById, type MiniAppId } from "./miniApps";
 import { ThemeToggle } from "./Theme";
 import BarAvatar from "./BarAvatar";
+import { useEmbed } from "../embed/EmbedContext";
+import { PARTNER_EMBED_META } from "../embed/embedConfig";
 
 /** Shared chrome for every mini app: the same top bar, logo, and Back button as Profile. */
 export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", onBack, watermark, hideHead, children }: {
@@ -22,20 +24,26 @@ export function PageShell({ title, eyebrow, appId, back, backTo = "/dashboard", 
 }) {
   const app = appId ? miniAppById(appId) : null;
   const Icon = app ? ICONS[app.icon] : null;
+  const embed = useEmbed();
+  const isTopLevelBack = back && backTo === "/dashboard";
+  const brandTarget = embed.active && embed.app ? PARTNER_EMBED_META[embed.app].route : "/dashboard";
+
   return <div className={watermark ? "portal-shell portal-shell-mark" : "portal-shell"} style={app ? { "--accent": app.accent } as CSSProperties : undefined}>
     {watermark && <div className="portal-watermark" aria-hidden="true" />}
     <header className="portal-bar">
-      <Link to="/dashboard" className="portal-brand">
+      <Link to={brandTarget} className="portal-brand">
         <img src="/brand/uniqenergy-mark-64.png" alt="" width={32} height={32} />
         <span>UniqEnergy</span>
       </Link>
       <div className="portal-bar-actions">
         <ThemeToggle />
-        <BarAvatar />
+        {!embed.active && <BarAvatar />}
       </div>
     </header>
     <main className="portal-main">
-      {back && <Link className="portal-back-link" to={backTo} onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> Back</Link>}
+      {back && (embed.active && isTopLevelBack
+        ? (embed.hideBack ? null : <button type="button" className="portal-back-link" onClick={embed.close}><ArrowLeft size={18} aria-hidden="true" /> Back</button>)
+        : <Link className="portal-back-link" to={backTo} onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> Back</Link>)}
       {!hideHead && <div className="portal-page-head">
         {Icon && <AppIcon icon={Icon} />}
         <div>

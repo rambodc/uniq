@@ -34,7 +34,9 @@ const originOf = (el: Element | null) => { if (!el) return "50% 40%"; const r = 
  *  With `enroll` (Profile → Face ID → Set up, `/profile/face-id/<app>`): the same consent and camera run now even when no check is due,
  *  the first photo becomes the reference face, and it returns to Profile instead of opening the app. */
 export default function PhotoGate({ app, enroll = false, children }: { app: MiniAppId; enroll?: boolean; children?: ReactNode }) {
+  const { isExternal } = useAuth();
   const { pathname } = useLocation();
+  if (isExternal && !enroll) return <>{children}</>;
   const mini = miniAppById(app);
   const phone = pathname.match(new RegExp(`^${mini.route}/phone-check/([A-Za-z0-9_-]{32})$`));
   if (phone) return <PhoneCheck app={app} token={phone[1]} />;

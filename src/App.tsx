@@ -13,6 +13,8 @@ import ProfileApp from "./profile/ProfileApp";
 import InventoryApp from "./inventory/InventoryApp";
 import WellsApp from "./wells/WellsApp";
 import PhotoGate from "./photocheck/PhotoGate";
+import { EmbedProvider } from "./embed/EmbedContext";
+import EmbedEntry from "./embed/EmbedEntry";
 const Viewer3DApp = lazy(() => import("./viewer3d/Viewer3DApp"));
 const WellPlannerApp = lazy(() => import("./wellplanner/WellPlannerApp"));
 const BuilderApp = lazy(() => import("./builder/BuilderApp"));
@@ -41,9 +43,12 @@ function RouteMetadata() {
 }
 
 export default function App() {
-  return <AuthProvider><RouteMetadata /><RouteErrorBoundary><Routes>
+  return <AuthProvider><EmbedProvider><RouteMetadata /><RouteErrorBoundary><Routes>
     <Route element={<PortalFrame />}>
     <Route path="/signin" element={<SignIn />} />
+    <Route path="/embed" element={<EmbedEntry />} />
+    <Route path="/embed/:appId" element={<EmbedEntry />} />
+    <Route path="/embed/:appId/*" element={<EmbedEntry />} />
     <Route element={<RequireMiniApp />}><Route path="/dashboard" element={<Dashboard />} /></Route>
     <Route element={<RequireMiniApp app="contact" />}>
       <Route path="/contact-inbox" element={<ContactInbox />} />
@@ -59,5 +64,5 @@ export default function App() {
     <Route element={<RequireMiniApp app="wells" />}><Route path="/profile/face-id/wells" element={<PhotoGate app="wells" enroll />} /></Route>
     </Route>
     <Route path="*" element={<PublicSite />} />
-  </Routes></RouteErrorBoundary></AuthProvider>;
+  </Routes></RouteErrorBoundary></EmbedProvider></AuthProvider>;
 }

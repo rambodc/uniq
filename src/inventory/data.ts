@@ -26,6 +26,10 @@ export const searchWells = call<{ query: string }, { wells: Well[] }>("inventory
 export const setTicketWell = call<{ id: string; wellId: string | null; note: string }, { ok: boolean }>("inventoryBotSetTicketWell");
 
 async function view<T>(id: string) {
+  if (import.meta.env.DEV) {
+    const mock = (globalThis as { __UNIQ_PREVIEW_V2__?: Record<string, unknown> }).__UNIQ_PREVIEW_V2__?.[id];
+    if (mock) return mock as T;
+  }
   const snap = await getDoc(doc(db, "inventoryBot", "v2", "views", id));
   return snap.exists() ? (snap.data() as T) : null;
 }

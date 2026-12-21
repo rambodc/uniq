@@ -3,7 +3,7 @@
 // from the published wells list wellsApp/main/index (read here, never written). No prices anywhere.
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { FieldValue } from "firebase-admin/firestore";
-import { db, callable, requireMiniApp, text } from "./core.js";
+import { db, callable, requireMiniApp, requireMiniAppOrExternalRead, text } from "./core.js";
 
 const v2 = () => db.collection("inventoryBot").doc("v2");
 const clip = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -39,7 +39,7 @@ export function searchWells(map, query, limit = 12) {
 }
 
 export const inventoryBotTickets = onCall({ ...callable, timeoutSeconds: 60 }, async (request) => {
-  await requireMiniApp(request, "inventoryBot");
+  await requireMiniAppOrExternalRead(request, "inventoryBot", "inventory");
   const meta = (await v2().collection("views").doc("ticketsMeta").get()).data();
   if (!meta) return { rows: [], counts: { all: 0, linked: 0, unmatched: 0, nowell: 0 }, updatedAt: "", wells: {} };
   const parts = await Promise.all(Array.from({ length: meta.parts || 1 }, (_, i) => v2().collection("views").doc("tickets_" + i).get()));
@@ -51,7 +51,7 @@ export const inventoryBotTickets = onCall({ ...callable, timeoutSeconds: 60 }, a
 });
 
 export const inventoryBotTicket = onCall({ ...callable, timeoutSeconds: 60 }, async (request) => {
-  await requireMiniApp(request, "inventoryBot");
+  await requireMiniAppOrExternalRead(request, "inventoryBot", "inventory");
   const id = text(request.data?.id, "ticket", 120);
   const snap = await v2().collection("tickets").doc(id).get();
   if (!snap.exists) throw new HttpsError("not-found", "That ticket was not found.");
@@ -68,7 +68,7 @@ export const inventoryBotTicket = onCall({ ...callable, timeoutSeconds: 60 }, as
 });
 
 export const inventoryBotSearchWells = onCall({ ...callable, timeoutSeconds: 60 }, async (request) => {
-  await requireMiniApp(request, "inventoryBot");
+  await requireMiniAppOrExternalRead(request, "inventoryBot", "inventory");
   const query = clip(request.data?.query, 80);
   return { wells: searchWells(await wellIndex(), query) };
 });

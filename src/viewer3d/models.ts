@@ -1,5 +1,6 @@
 // The 3D mini app's model list. Add a model by adding one entry here and its files under public/viewer3d/.
 // The panel, its tabs, the views and the toggles are all driven by this list.
+import { FLOOR_STACK } from "./floorStack";
 
 export type Vec3 = [number, number, number];
 
@@ -76,15 +77,15 @@ export const MODELS: ViewerModel[] = [
       pad: ["Lease_Pad_Gravel"],
       mats: ["Rig_Mats"],
       hide: ["Prairie_Ground", "Lease_Pad_Gravel", "Lease_Road"],
-      contact: { minX: -62, maxX: 62, minZ: -66, maxZ: 56, y: 0.035 },
+      contact: { minX: -62, maxX: 62, minZ: -66, maxZ: 56, y: FLOOR_STACK.contactShadowY },
     },
-    downhole: { path: "MUD_PATH_05_drillstring_down", markerEvery: 100, side: [0, 0, 1], distance: 26, hideWhileFollowing: ["Rock_Layer_Slabs"] },
+    downhole: { path: "MUD_PATH_05_drillstring_down", markerEvery: 100, side: [0, 0, 1], distance: 12, hideWhileFollowing: ["Rock_Layer_Slabs"] },
     undergroundBelow: -2,
     info: [
       { label: "Type", value: "Land drilling rig, top drive" },
       { label: "Mud loop", value: "Suction, 2 pumps, standpipe, kelly hose, drill string, annulus, flowline, shakers, tanks" },
       { label: "Well path", value: "Kickoff at 150 m, 120 m build radius, about 300 m horizontal lateral" },
-      { label: "Scale", value: "Metres. Underground hole, casing, drill pipe, BHA and bit drawn 20x their real diameters (lengths true)" },
+      { label: "Scale", value: "Metres. Underground hole, casing, drill pipe, BHA and bit drawn 4x their real diameters (lengths true)" },
       { label: "Animation", value: "Top drive travels 3 m and the quill turns (8 s loop)" },
     ],
   },
