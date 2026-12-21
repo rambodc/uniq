@@ -4,11 +4,17 @@ import { clearRestorable } from "../portal/useRestorableView";
 import { resetRecent } from "./recent/recent";
 import { HOME_KEY } from "./home/state";
 
-export type DocsType = "all" | "pdfs" | "pdfsAutoReportSubmitted" | "tickets" | "wellphotos";
+export type DocsType = "all" | "mud" | "tickets" | "files";
 export type WellsListState = { docsType: DocsType };
 
 const KEY = "uniqenergy-wells-list";
-const DOCS_TYPES: DocsType[] = ["all", "pdfs", "pdfsAutoReportSubmitted", "tickets", "wellphotos"];
+const DOCS_TYPES: DocsType[] = ["all", "mud", "tickets", "files"];
+
+function normalizeDocsType(raw: unknown): DocsType | null {
+  if (raw === "pdfs" || raw === "pdfsAutoReportSubmitted") return "mud";
+  if (raw === "wellphotos") return "files";
+  return DOCS_TYPES.includes(raw as DocsType) ? (raw as DocsType) : null;
+}
 
 function readAll(): Record<string, Partial<WellsListState>> {
   try { return JSON.parse(sessionStorage.getItem(KEY) || "{}") as Record<string, Partial<WellsListState>>; } catch { return {}; }
@@ -20,7 +26,8 @@ export function readWellsListState(uid: string | undefined): Partial<WellsListSt
   if (!uid) return null;
   const saved = readAll()[uid];
   if (!saved || typeof saved !== "object") return null;
-  return DOCS_TYPES.includes(saved.docsType as DocsType) ? { docsType: saved.docsType as DocsType } : {};
+  const normalized = normalizeDocsType(saved.docsType);
+  return normalized ? { docsType: normalized } : {};
 }
 export function saveWellsListState(uid: string | undefined, patch: Partial<WellsListState>) {
   if (!uid) return;
