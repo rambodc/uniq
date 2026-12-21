@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { SkelCard, SkelRows } from "../../core/loaders";
-import { ChevronDown, ChevronRight, Files, FileText, Image, Sparkles, Ticket } from "lucide-react";
+import { ChevronDown, ChevronRight, FileSpreadsheet, Files, FileText, Image, Ticket } from "lucide-react";
 import ProductsTab from "../tabs/ProductsTab";
 import { useTabsData } from "../tabs/useTabs";
 import { asList, dayLabel, loadGroup, type DocMap } from "../data";
@@ -8,7 +8,7 @@ import { readWellsListState, saveWellsListState, type DocsType } from "../listSt
 import { useAuth } from "../../auth/AuthContext";
 import { Kv } from "../sections/shared";
 import VolumeTracking from "./VolumeTracking";
-import { buildDocGroups, type DocGroup, type DocRow } from "./docsModel";
+import { buildDocGroups, docCategoryOf, fileDisplayName, fileKind, mudDisplayInfo, ticketDisplayInfo, type DocCategory, type DocGroup, type DocRow } from "./docsModel";
 
 /** The Fluids sub-tabs that read one group of the well's copied mud man app data. */
 function useGroup(id: string, group: string, version: string) {
@@ -87,17 +87,14 @@ export function Volumes({ id, version }: { id: string; version: string }) {
   return <VolumeTracking id={id} version={version} />;
 }
 
-const DOC_TYPES: { id: DocsType; label: string; Icon: typeof FileText }[] = [
+const DOC_TABS: { id: DocsType; label: string; Icon: typeof FileText }[] = [
   { id: "all", label: "All", Icon: Files },
-  { id: "pdfs", label: "Mud reports", Icon: FileText },
-  { id: "pdfsAutoReportSubmitted", label: "Auto reports", Icon: Sparkles },
+  { id: "mud", label: "Mud reports", Icon: FileText },
   { id: "tickets", label: "Tickets", Icon: Ticket },
-  { id: "wellphotos", label: "Photos", Icon: Image },
+  { id: "files", label: "Files & Photos", Icon: Image },
 ];
 
-function docTypeOf(source: string): DocsType | "other" {
-  return DOC_TYPES.some((type) => type.id === source && type.id !== "all") ? (source as DocsType) : "other";
-}
+const CATEGORIES: DocCategory[] = ["mud", "tickets", "files"];
 
 export function Documents({ id, version }: { id: string; version: string }) {
   const docs = useGroup(id, "documents", version);
@@ -106,44 +103,88 @@ export function Documents({ id, version }: { id: string; version: string }) {
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  // The chosen document type is kept in sessionStorage (cleared on log out), like the Wells list's spot.
   const [filter, setFilter] = useState<DocsType>(() => readWellsListState(uid)?.docsType || "all");
   const choose = (type: DocsType) => { setFilter(type); saveWellsListState(uid, { docsType: type }); };
   if (!docs) return <SkelRows label="Loading documents…" rows={6} />;
 
-  // Cost Summary PDFs are on the Pricing tab only.
+  // Cost Summary & Invoice PDFs stay on the Pricing tab only.
   const rawRows = Object.keys(docs).sort().flatMap((key) => asList<DocRow>(docs[key].entries).filter((entry) => !entry.money));
   const grouped = buildDocGroups(rawRows);
 
   const countOf = (type: DocsType) => {
-    if (showAll) return type === "all" ? grouped.raw.length : grouped.raw.filter((r) => r.source === type).length;
+    if (showAll) return type === "all" ? grouped.raw.length : grouped.raw.filter((r) => docCategoryOf(r) === type).length;
     if (type === "all") return grouped.allLatest.length;
-    return (grouped.bySource[type] || []).length;
+    return grouped.byCategory[type].length;
   };
-  const rawCountOf = (type: DocsType) => (type === "all" ? grouped.raw.length : grouped.raw.filter((r) => r.source === type).length);
-  const tabs = DOC_TYPES.filter((type) => type.id === "all" || rawCountOf(type.id) > 0);
-  const active: DocsType = tabs.some((type) => type.id === filter) ? filter : "all";
-  const needle = query.trim().toLowerCase();
+  const rawCountOf = (type: DocsType) => (type === "all" ? grouped.raw.length : grouped.raw.filter((r) => docCategoryOf(r) === type).length);
 
+  const populatedCats = CATEGORIES.filter((cat) => rawCountOf(cat) > 0);
+  const showCategoryTabs = populatedCats.length > 1;
+  const tabs = showCategoryTabs ? DOC_TABS.filter((tab) => tab.id === "all" || rawCountOf(tab.id) > 0) : [];
+  const active: DocsType = showCategoryTabs
+    ? (tabs.some((tab) => tab.id === filter) ? filter : "all")
+    : (populatedCats[0] || "all");
+
+  const needle = query.trim().toLowerCase();
   const hiddenForActive = Math.max(0, rawCountOf(active) - countOf(active));
   const toggleGroup = (k: string) => setExpanded((prev) => ({ ...prev, [k]: !prev[k] }));
 
+  const matchesQuery = (row: DocRow) => {
+    if (!needle) return true;
+    const cat = docCategoryOf(row);
+    const meta = cat === "mud"
+      ? Object.values(mudDisplayInfo(row)).join(" ")
+      : cat === "tickets"
+        ? Object.values(ticketDisplayInfo(row)).join(" ")
+        : `${fileDisplayName(row)} ${fileKind(row)}`;
+    return `${String(row.name || "")} ${String(row.key || "")} ${meta}`.toLowerCase().includes(needle);
+  };
+
   const renderRow = (row: DocRow, extra?: { groupKey: string; earlierCount: number; isOpen: boolean } | { isRevision: true }) => {
-    const type = docTypeOf(row.source);
-    const Icon = DOC_TYPES.find((item) => item.id === type)?.Icon || FileText;
-    const isRev = extra && "isRevision" in extra;
+    const cat = docCategoryOf(row);
+    const isRev = Boolean(extra && "isRevision" in extra);
+    const href = String(row.pdfUrl || row.url || "");
+
+    let title = String(row.name || row.key || "Document");
+    let badgeText = "";
+    let metaExtra = "";
+    let RowIcon = FileText;
+    let tone = `wx-dt-${cat}`;
+
+    if (cat === "mud") {
+      const info = mudDisplayInfo(row);
+      title = info.title;
+      badgeText = info.origin;
+      metaExtra = info.author;
+      RowIcon = FileText;
+    } else if (cat === "tickets") {
+      const info = ticketDisplayInfo(row);
+      title = info.title;
+      badgeText = info.badge;
+      RowIcon = Ticket;
+    } else {
+      const kind = fileKind(row);
+      title = fileDisplayName(row);
+      badgeText = kind;
+      RowIcon = kind === "Photo" ? Image : kind === "Spreadsheet" ? FileSpreadsheet : FileText;
+      if (kind === "PDF") tone = "wx-dt-files-pdf";
+    }
+
+    const rowDate = row.year ? dayLabel(`${row.year}-${row.month}-${row.day}`) : dayLabel(row.date);
+    const rowTime = row.hour != null && row.min != null ? timeOf(row.hour, row.min) : "";
+
     return (
-      <div className={`wx-rep wx-doc wx-dt-${type}${isRev ? " wx-doc-rev" : ""}`} key={`${row.source}-${row.key}`}>
-        <span className="wx-docicon"><Icon size={isRev ? 14 : 17} aria-hidden="true" /></span>
-        <span>
-          {row.year ? dayLabel(`${row.year}-${row.month}-${row.day}`) : dayLabel(row.date)}
-          {row.hour != null && row.min != null ? <small className="wx-doctime"> {timeOf(row.hour, row.min)}</small> : null}
+      <div className={`wx-rep wx-doc ${tone}${isRev ? " wx-doc-rev" : ""}`} key={`${String(row.source || "")}-${String(row.key || "")}`}>
+        <span className="wx-docicon"><RowIcon size={isRev ? 14 : 17} aria-hidden="true" /></span>
+        <span className="wx-docdate">
+          {rowDate}
+          {rowTime ? <small className="wx-doctime">{rowTime}</small> : null}
         </span>
-        <span>
-          {row.name || row.key}
-          <br />
-          <small>
-            {isRev ? "Earlier save · " : ""}{labelFor(row.source)}
+        <span className="wx-docmain">
+          <span className="wx-doctitle">{title}</span>
+          <span className="wx-docmeta">
+            <span className={`wx-docbadge ${badgeText === "Auto-submitted" ? "auto" : ""}`}>{badgeText}</span>
+            {metaExtra ? <span className="wx-docauthor">{metaExtra}</span> : null}
             {extra && "earlierCount" in extra && extra.earlierCount > 0 && (
               <button
                 type="button"
@@ -155,33 +196,40 @@ export function Documents({ id, version }: { id: string; version: string }) {
                 +{extra.earlierCount} earlier {extra.earlierCount === 1 ? "save" : "saves"}
               </button>
             )}
-          </small>
+          </span>
         </span>
-        {row.pdfUrl ? <a className="pdf" href={row.pdfUrl} target="_blank" rel="noreferrer"><FileText size={15} aria-hidden="true" /> Open</a> : <span />}
+        {href ? <a className="pdf" href={href} target="_blank" rel="noreferrer"><FileText size={14} aria-hidden="true" /> Open</a> : <span />}
       </div>
     );
   };
 
   const shownGroups: DocGroup[] = showAll
     ? []
-    : (active === "all" ? grouped.allLatest : (grouped.bySource[active] || [])).filter(
-        (g) => !needle || `${g.primary.name} ${g.primary.source}`.toLowerCase().includes(needle)
-      );
+    : (active === "all" ? grouped.allLatest : grouped.byCategory[active]).filter((g) => matchesQuery(g.primary));
   const shownRaw: DocRow[] = showAll
-    ? grouped.raw.filter((row) => (active === "all" || row.source === active) && (!needle || `${row.name} ${row.source}`.toLowerCase().includes(needle)))
+    ? grouped.raw.filter((row) => (active === "all" || docCategoryOf(row) === active) && matchesQuery(row))
     : [];
 
+  const singleCatTitle = !showCategoryTabs && populatedCats.length === 1
+    ? (DOC_TABS.find((t) => t.id === populatedCats[0])?.label || "Documents")
+    : "Documents";
+
+  const activeCount = countOf(active);
+  const activeRawCount = rawCountOf(active);
+
   return (
-    <section className="wx-card">
+    <section className="wx-card wx-doccard">
       <div className="wx-dochead">
         <div>
-          <h2>Documents</h2>
-          <p className="wx-note" style={{ margin: "2px 0 0" }}>
-            {showAll
-              ? `Showing all ${rawCountOf(active)} saved files (including earlier revisions and auto-saves).`
-              : hiddenForActive > 0
-                ? `Showing ${countOf(active)} latest files · ${hiddenForActive} earlier ${active === "all" ? "saves & auto-reports" : "saves"} hidden.`
-                : `${countOf(active)} files from the mud man app. Links open in a new tab.`}
+          <h2 className="wx-doch2">{singleCatTitle} <span className="wx-docpill">{activeCount}</span></h2>
+          <p className="wx-note" style={{ margin: "3px 0 0" }}>
+            {rawRows.length === 0
+              ? "No documents recorded for this well."
+              : showAll
+                ? `Showing all ${activeRawCount} saved files (manual & auto-submitted revisions included).`
+                : hiddenForActive > 0
+                  ? `Latest version per report · ${hiddenForActive} earlier ${hiddenForActive === 1 ? "save" : "saves"} tucked inside.`
+                  : `${activeCount} ${activeCount === 1 ? "file" : "files"} from the mud man app. Links open in a new tab.`}
           </p>
         </div>
         {(grouped.hiddenInAll > 0 || hiddenForActive > 0) && (
@@ -190,31 +238,38 @@ export function Documents({ id, version }: { id: string; version: string }) {
             className={`wx-docmode${showAll ? " on" : ""}`}
             onClick={() => setShowAll((v) => !v)}
           >
-            {showAll ? "Latest per report" : `Show all ${rawCountOf(active)}`}
+            {showAll ? "Latest per report" : `Show all ${activeRawCount}`}
           </button>
         )}
       </div>
 
-      <div className="wx-filters wx-docsearch">
-        <input type="search" aria-label="Search documents" placeholder="Search documents…" value={query} onChange={(event) => setQuery(event.target.value)} />
-      </div>
-      <div className="wx-tabs wx-doctabs" role="tablist" aria-label="Document type">
-        {tabs.map(({ id: type, label, Icon }) => (
-          <button key={type} type="button" role="tab" aria-selected={active === type} className={`wx-doctype wx-dt-${type}${active === type ? " on" : ""}`} onClick={() => choose(type)}>
-            <span className="wx-tabico"><Icon size={14} aria-hidden="true" /></span> {label} <b>{countOf(type)}</b>
-          </button>
-        ))}
-      </div>
+      {rawRows.length > 0 && (
+        <div className="wx-docbar">
+          {showCategoryTabs && (
+            <div className="wx-tabs wx-doctabs" role="tablist" aria-label="Document category">
+              {tabs.map(({ id: type, label, Icon }) => (
+                <button key={type} type="button" role="tab" aria-selected={active === type} className={`wx-doctype wx-dt-${type}${active === type ? " on" : ""}`} onClick={() => choose(type)}>
+                  <span className="wx-tabico"><Icon size={14} aria-hidden="true" /></span> {label} <b>{countOf(type)}</b>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="wx-filters wx-docsearch">
+            <input type="search" aria-label="Search documents" placeholder="Search reports, tickets, or files…" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </div>
+        </div>
+      )}
 
       {showAll ? (
-        <>
+        <div className="wx-doclist">
           {shownRaw.slice(0, 200).map((row) => renderRow(row))}
+          {shownRaw.length === 0 && rawRows.length > 0 && <p className="wx-note" style={{ padding: "12px 0" }}>No documents match “{query}”.</p>}
           {shownRaw.length > 200 && <p className="wx-note">Showing 200 of {shownRaw.length}. Search to narrow it down.</p>}
-        </>
+        </div>
       ) : (
-        <>
+        <div className="wx-doclist">
           {shownGroups.slice(0, 200).map((g) => {
-            const gk = `${g.primary.source}:${g.reportKey || g.primary.key}`;
+            const gk = `${g.category}:${g.reportKey || String(g.primary.key || "")}`;
             const isOpen = Boolean(expanded[gk]);
             return (
               <Fragment key={gk}>
@@ -223,8 +278,9 @@ export function Documents({ id, version }: { id: string; version: string }) {
               </Fragment>
             );
           })}
+          {shownGroups.length === 0 && rawRows.length > 0 && <p className="wx-note" style={{ padding: "12px 0" }}>No documents match “{query}”.</p>}
           {shownGroups.length > 200 && <p className="wx-note">Showing 200 of {shownGroups.length}. Search to narrow it down.</p>}
-        </>
+        </div>
       )}
     </section>
   );
@@ -235,11 +291,4 @@ function timeOf(hour: unknown, min: unknown) {
   const h = Number(hour), m = Number(min);
   if (!Number.isFinite(h) || !Number.isFinite(m)) return "";
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
-}
-function labelFor(source: string) {
-  if (source === "tickets") return "Ticket PDF";
-  if (source === "pdfs") return "Report PDF";
-  if (source === "pdfsAutoReportSubmitted") return "Auto report PDF";
-  if (source === "wellphotos") return "Photo";
-  return source || "File";
 }

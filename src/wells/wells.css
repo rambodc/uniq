@@ -104,27 +104,43 @@
 .wx-doctabs button.on{color:#032018;background:linear-gradient(135deg,#35f5c7,#12caa7);border-color:transparent}
 .wx-doctabs button.on b{background:rgba(3,32,24,.16);color:#032018}
 .wx-dt-all{--doc-c:var(--portal-muted)}
-.wx-dt-pdfs{--doc-c:#0c9a78}
-.wx-dt-pdfsAutoReportSubmitted{--doc-c:#7c3aed}
+.wx-dt-mud{--doc-c:#0c9a78}
 .wx-dt-tickets{--doc-c:#b06f00}
-.wx-dt-wellphotos{--doc-c:#1d6fd1}
+.wx-dt-files{--doc-c:#1d6fd1}
+.wx-dt-files-pdf{--doc-c:#6d4aff}
 .wx-dt-other{--doc-c:var(--portal-muted)}
-.portal-root[data-theme="dark"] .wx-dt-pdfs{--doc-c:#1ce7be}
-.portal-root[data-theme="dark"] .wx-dt-pdfsAutoReportSubmitted{--doc-c:#c39bff}
+.portal-root[data-theme="dark"] .wx-dt-mud{--doc-c:#1ce7be}
 .portal-root[data-theme="dark"] .wx-dt-tickets{--doc-c:#f5b942}
-.portal-root[data-theme="dark"] .wx-dt-wellphotos{--doc-c:#5cb3ff}
-.wx-tabico,.wx-docicon{display:grid;place-items:center;flex:none;color:var(--doc-c);background:color-mix(in srgb,var(--doc-c) 16%,transparent);border:1px solid color-mix(in srgb,var(--doc-c) 28%,transparent)}
-.wx-tabico{width:28px;height:28px;border-radius:999px}
+.portal-root[data-theme="dark"] .wx-dt-files{--doc-c:#5cb3ff}
+.portal-root[data-theme="dark"] .wx-dt-files-pdf{--doc-c:#a78bfa}
+.wx-tabico,.wx-docicon{display:grid;place-items:center;flex:none;color:var(--doc-c);background:color-mix(in srgb,var(--doc-c) 15%,transparent);border:1px solid color-mix(in srgb,var(--doc-c) 28%,transparent)}
+.wx-tabico{width:26px;height:26px;border-radius:999px}
+.wx-doctabs button{min-height:38px;padding:0 12px 0 6px;font-size:13.5px}
 .wx-doctabs button.on .wx-tabico{background:rgba(255,255,255,.72);border-color:rgba(255,255,255,.5)}
-.wx-docicon{width:36px;height:36px;border-radius:10px}
-.wx-rep.wx-doc{grid-template-columns:36px 130px minmax(0,1fr) 64px}
+.wx-docicon{width:34px;height:34px;border-radius:9px}
+.wx-doccard{display:grid;gap:12px}
+.wx-doch2{display:inline-flex;align-items:center;gap:8px;margin:0}
+.wx-docpill{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:750;background:color-mix(in srgb,#12caa7 16%,var(--portal-chip));color:var(--portal-teal,#0c9a78);font-variant-numeric:tabular-nums}
+.portal-root[data-theme="dark"] .wx-docpill{color:#1ce7be}
+.wx-docbar{display:grid;gap:10px}
+.wx-docsearch{margin:0}
+.wx-doclist{display:grid}
+.wx-rep.wx-doc{grid-template-columns:34px 128px minmax(0,1fr) auto;padding:9px 4px;gap:12px;align-items:center}
+.wx-docdate{display:grid;gap:1px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.25}
+.wx-doctime{display:block;font-size:11.5px;font-weight:500;color:var(--portal-muted)}
+.wx-docmain{display:grid;gap:3px;min-width:0}
+.wx-doctitle{font-weight:700;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.wx-docmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--portal-muted)}
+.wx-docbadge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.01em;color:var(--doc-c);background:color-mix(in srgb,var(--doc-c) 12%,transparent);border:1px solid color-mix(in srgb,var(--doc-c) 24%,transparent)}
+.wx-docbadge.auto{color:var(--portal-muted);background:var(--portal-chip);border-color:var(--portal-line)}
+.wx-docauthor{font-size:12px;color:var(--portal-muted)}
 @container wv (max-width:800px){
   .wx-doctabs{margin:0 -18px;padding:0 18px 2px}
-  .wx-rep.wx-doc{grid-template-columns:36px 84px minmax(0,1fr)}
-  .wx-rep.wx-doc>:nth-child(1){display:grid;grid-column:1;grid-row:1 / span 2;align-self:start}
-  .wx-rep.wx-doc>:nth-child(2){grid-column:2}
-  .wx-rep.wx-doc>:nth-child(3){grid-column:3}
-  .wx-rep.wx-doc>.pdf{grid-column:3;justify-self:start}
+  .wx-rep.wx-doc{grid-template-columns:34px minmax(0,1fr) auto;gap:10px}
+  .wx-rep.wx-doc>:nth-child(1){display:grid;grid-column:1;grid-row:1 / span 2;align-self:start;margin-top:2px}
+  .wx-rep.wx-doc>:nth-child(2){grid-column:2;display:flex;align-items:baseline;gap:6px;font-size:12px;color:var(--portal-muted)}
+  .wx-rep.wx-doc>:nth-child(3){grid-column:2}
+  .wx-rep.wx-doc>.pdf{grid-column:3;grid-row:1 / span 2;align-self:center}
 }
 
 /* floating round Back (appears once the page's Back scrolls away) */
@@ -142,10 +158,11 @@
 .wx-docmode{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-panel-solid);color:var(--portal-text);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
 .wx-docmode:hover{border-color:var(--portal-teal,#12caa7);color:var(--portal-teal,#12caa7)}
 .wx-docmode.on{background:color-mix(in srgb,#12caa7 15%,var(--portal-panel-solid));border-color:#12caa7;color:var(--portal-teal,#12caa7)}
-.wx-docrev-btn{display:inline-flex;align-items:center;gap:3px;margin-left:8px;padding:1px 7px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-chip);color:var(--portal-text);font:inherit;font-size:11.5px;font-weight:650;cursor:pointer;vertical-align:middle}
+.wx-docrev-btn{display:inline-flex;align-items:center;gap:3px;padding:0 8px;height:20px;border:1px solid var(--portal-line);border-radius:999px;background:var(--portal-chip);color:var(--portal-text);font:inherit;font-size:11px;font-weight:650;cursor:pointer}
 .wx-docrev-btn:hover{border-color:var(--portal-teal,#12caa7);color:var(--portal-teal,#12caa7)}
-.wx-rep.wx-doc.wx-doc-rev{padding-left:28px;background:color-mix(in srgb,var(--portal-input) 70%,transparent);font-size:13px}
-.wx-rep.wx-doc.wx-doc-rev .wx-docicon{width:28px;height:28px;border-radius:8px;opacity:.8}
+.wx-rep.wx-doc.wx-doc-rev{padding:7px 8px 7px 26px;margin-left:14px;border-left:2px solid color-mix(in srgb,var(--doc-c) 35%,var(--portal-line));background:color-mix(in srgb,var(--portal-input) 55%,transparent);font-size:13px}
+.wx-rep.wx-doc.wx-doc-rev .wx-docicon{width:26px;height:26px;border-radius:7px;opacity:.85}
+.wx-rep.wx-doc.wx-doc-rev .wx-doctitle{font-size:13px;font-weight:600}
 
 /* volume tracking: dual-source sections, KPIs, cumulative curve, data-quality flags */
 .vt-wrap{display:grid;gap:20px}
