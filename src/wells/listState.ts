@@ -3,6 +3,9 @@
 import { clearRestorable } from "../portal/useRestorableView";
 import { resetRecent } from "./recent/recent";
 import { HOME_KEY } from "./home/state";
+import { clearIndexMemoryCache } from "./data";
+import { clearGeoMemoryCache } from "./geo";
+import { clearWellsCache } from "./wellsCache";
 
 export type DocsType = "all" | "mud" | "tickets" | "files";
 export type WellsListState = { docsType: DocsType };
@@ -40,4 +43,7 @@ export function clearWellsListState() {
   try { sessionStorage.removeItem(KEY); sessionStorage.removeItem("uniqenergy.tempOrigin"); } catch { /* private mode */ }
   clearRestorable(HOME_KEY);
   resetRecent();
+  clearIndexMemoryCache();
+  clearGeoMemoryCache();
+  void clearWellsCache();
 }

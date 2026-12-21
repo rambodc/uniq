@@ -11,7 +11,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, Crosshai
 import { ThemeToggle, usePortalTheme } from "../../auth/Theme";
 import { useAuth } from "../../auth/AuthContext";
 import { useEmbed } from "../../embed/EmbedContext";
-import { cachedIndex, dayLabel, loadWellAer, inSegment, loadIndex, matches, type WellRow } from "../data";
+import { cachedIndex, dayLabel, loadWellAer, inSegment, loadIndex, matches, type IndexMeta, type WellRow } from "../data";
 import { legColor } from "../overview/model";
 import { loadGeo, mapPosition, STATUS_COLORS, STATUS_LABELS, statusKey, toLngLat, type GeoIndex, type GeoLeg, type StatusKey } from "../geo";
 import { agoLabel, clearRecent, touchRecent, useRecentWells, type RecentItem } from "../recent/recent";
@@ -139,11 +139,30 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
 
   const [cached] = useState(cachedIndex);
   const [rows, setRows] = useState<WellRow[] | null>(cached?.rows ?? null);
+  const [indexMeta, setIndexMeta] = useState<IndexMeta | null>(cached?.meta ?? null);
+  const [hydratingAll, setHydratingAll] = useState(false);
   const [error, setError] = useState("");
   const [loadTry, setLoadTry] = useState(0);
   useEffect(() => {
     let on = true;
-    loadIndex().then((r) => { if (on) { setRows(r.rows); setError(""); } }).catch(() => { if (on && !cached) setError("The wells could not be loaded."); });
+    let hasPainted = Boolean(cached);
+    loadIndex((snap) => {
+      if (!on) return;
+      hasPainted = true;
+      setRows(snap.rows);
+      if (snap.meta) setIndexMeta(snap.meta);
+      setHydratingAll(snap.partial);
+      setError("");
+    }).then((r) => {
+      if (!on) return;
+      setRows(r.rows);
+      if (r.meta) setIndexMeta(r.meta);
+      setHydratingAll(false);
+      setError("");
+    }).catch(() => {
+      if (on && !hasPainted) setError("The wells could not be loaded.");
+      if (on) setHydratingAll(false);
+    });
     return () => { on = false; };
   }, [cached, loadTry]);
   // The list failed to load: try again when the phone is back online or the app is brought back to the front.
@@ -409,17 +428,22 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       else fitAll(placed, cur.q || cur.op || cur.ctr ? 12.5 : 9, now ? 0 : 700);
     }
   }, [placed, ready, rows]); // eslint-disable-line react-hooks/exhaustive-deps
-  // legs: load once zoomed in or a well is picked (after first paint)
-  const wantGeo = !!st.sel || (view?.z ?? 0) >= LEGS_MIN_ZOOM - 1;
+  // legs: lazy-load only when zoomed in close enough to show legs or when a well is picked
+  const geoVerRef = useRef<string>("");
+  const wantGeo = !!st.sel || (view?.z ?? 0) >= LEGS_MIN_ZOOM - 0.5;
   useEffect(() => {
-    if (!wantGeo || geo) return;
+    const needsRefresh = Boolean(geo && indexMeta?.geoVersion && geoVerRef.current && geoVerRef.current !== indexMeta.geoVersion);
+    if (!wantGeo || (geo && !needsRefresh)) return;
     let on = true;
-    const t = setTimeout(() => {
-      const attempt = (left: number): Promise<GeoIndex> => loadGeo().catch((e: unknown) => left > 0 ? new Promise<void>((r) => setTimeout(r, 1500)).then(() => attempt(left - 1)) : Promise.reject(e));
-      attempt(2).then((g) => { if (on) { setGeo(g); setGeoFailed(false); } }).catch(() => { if (on) setGeoFailed(true); });
-    }, st.sel || (view?.z ?? 0) >= LEGS_MIN_ZOOM - 1 ? 0 : 1500);
-    return () => { on = false; clearTimeout(t); };
-  }, [wantGeo, geo, st.sel, view?.z, geoTry]);
+    const attempt = (left: number): Promise<GeoIndex> => loadGeo(indexMeta).catch((e: unknown) => left > 0 ? new Promise<void>((r) => setTimeout(r, 1500)).then(() => attempt(left - 1)) : Promise.reject(e));
+    attempt(2).then((g) => {
+      if (!on) return;
+      geoVerRef.current = indexMeta?.geoVersion || "";
+      setGeo(g);
+      setGeoFailed(false);
+    }).catch(() => { if (on && !geo) setGeoFailed(true); });
+    return () => { on = false; };
+  }, [wantGeo, geo, indexMeta, geoTry]);
   useEffect(() => {
     const m = mapRef.current; if (!m || !ready) return;
     const others: GeoJSON.Feature[] = [];
@@ -738,7 +762,8 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
       <div className="wh-zoom wh-glass"><button type="button" aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Plus size={18} /></button><button type="button" aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Minus size={18} /></button></div>
       <button type="button" className="wh-fab wh-glass" aria-label="Show all wells" title="Show all wells" onClick={() => fitAll(placed, searching ? 12.5 : 9, 700)}><Crosshair size={18} /></button>
     </div>
-    {!rows && !error && <div className="wh-brandload"><BrandLoader label="Loading wells…" sub="Getting every well, its legs and the map" /></div>}
+    {!rows && !error && <div className="wh-brandload"><BrandLoader label="Loading wells…" sub="Getting active wells and the map" /></div>}
+    {rows && hydratingAll && (st.seg !== "active" || Boolean(st.q)) && <p className="wh-fail wh-geofail" role="status">Loading all wells…</p>}
     {!desk && calloutRow && callPos && <MapCallout map={mapRef} pos={callPos} row={calloutRow} legs={calloutLegs} geoLoaded={!!geo} onOpenTab={(tab) => openWell(calloutRow.id, tab)} onClose={() => setCallout("")} onFit={fitLegs} />}
   </section>;
 

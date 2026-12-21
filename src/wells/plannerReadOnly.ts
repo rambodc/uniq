@@ -6,11 +6,11 @@ import type { DocumentData } from "firebase/firestore";
 import { functions } from "../core/firebase";
 import type { WellRow } from "./data";
 
-export type PlannerWellData = { found: boolean; id: string; main?: DocumentData; parts?: DocumentData[]; aer?: DocumentData | null; rows?: WellRow[]; geo?: { wells?: unknown }[]; showPricing?: boolean };
+export type PlannerWellData = { found: boolean; id: string; main?: DocumentData; parts?: DocumentData[]; aer?: DocumentData | null; rows?: WellRow[]; geo?: unknown[]; showPricing?: boolean };
 
 let current = "";
 let rowsCache: Promise<WellRow[]> | null = null;
-let geoCache: Promise<{ wells?: unknown }[]> | null = null;
+let geoCache: Promise<unknown[]> | null = null;
 const cache = new Map<string, Promise<PlannerWellData>>();
 
 export function loadPlannerWell(id: string): Promise<PlannerWellData> {
@@ -34,7 +34,7 @@ export function plannerRows(): Promise<WellRow[]> {
   }
   return rowsCache;
 }
-export function plannerGeo(): Promise<{ wells?: unknown }[]> {
+export function plannerGeo(): Promise<unknown[]> {
   if (!geoCache) {
     geoCache = loadPlannerWell(current).then((d) => d.geo || []);
     geoCache.catch(() => { geoCache = null; });

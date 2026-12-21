@@ -1,8 +1,7 @@
 /** Map-first Wells page: where each well sits, and its wellbore legs from the box's precomputed geo docs
- *  (wellsApp/main/geo/{page}, written by the box's wells/geo.mjs from our own well copies). */
-import { collection, getDocsFromServer } from "firebase/firestore";
-import { retried, withTimeout } from "./data";
-import { db } from "../core/firebase";
+ *  (compact gzipped Storage bundle wellsApp/bundles/geo-<version>.json.gz, cached in IndexedDB). */
+import { fetchJsonBundle, loadIndexMeta, type IndexMeta } from "./data";
+import { readCachedBundle, writeCachedBundle } from "./wellsCache";
 import type { WellRow } from "./data";
 import { plannerGeo, plannerReadOnly } from "./plannerReadOnly";
 
@@ -55,26 +54,88 @@ export function decodePath(text: string): [number, number][] {
 export function toLngLat(lat: number, lon: number, [n, e]: [number, number]): [number, number] {
   return [lon + e / (111320 * Math.cos((lat * Math.PI) / 180)), lat + n / 111320];
 }
-export function parseGeoPages(pages: { wells?: unknown }[]): GeoIndex {
+export type RawGeoWell = { id?: unknown; legs?: unknown };
+
+function isRawGeoArray(value: unknown): value is RawGeoWell[] {
+  return Array.isArray(value) && value.length > 0;
+}
+
+export function parseGeoBundle(wells: unknown): GeoIndex {
   const out: GeoIndex = new Map();
-  for (const page of pages) for (const w of Array.isArray(page.wells) ? page.wells as { id?: unknown; legs?: unknown }[] : []) {
+  const list = Array.isArray(wells) ? (wells as RawGeoWell[]) : [];
+  for (const w of list) {
     if (typeof w?.id !== "string" || !Array.isArray(w.legs)) continue;
-    const legs = (w.legs as { i?: unknown; md?: unknown; p?: unknown }[]).map((l) => ({ i: Number(l.i) || 0, md: Number.isFinite(Number(l.md)) && l.md != null ? Number(l.md) : null, pts: decodePath(String(l.p ?? "")) })).filter((l) => l.pts.length >= 2);
+    const legs = (w.legs as { i?: unknown; md?: unknown; p?: unknown }[])
+      .map((l) => ({ i: Number(l.i) || 0, md: Number.isFinite(Number(l.md)) && l.md != null ? Number(l.md) : null, pts: decodePath(String(l.p ?? "")) }))
+      .filter((l) => l.pts.length >= 2);
     if (legs.length) out.set(w.id, legs);
   }
   return out;
 }
 
+let geoCache: { version: string; index: GeoIndex } | null = null;
 let geoLoad: Promise<GeoIndex> | null = null;
-/** All wells' legs, read once per session (a few small pages). */
-export function loadGeo(): Promise<GeoIndex> {
+
+/** Lazy-loaded wellbore legs, cached in IndexedDB keyed by meta.geoVersion.
+ *  Pass `meta` when already loaded by loadIndex() to skip an extra Firestore meta read. */
+export function loadGeo(meta?: IndexMeta | null): Promise<GeoIndex> {
+  if (plannerReadOnly()) {
+    if (!geoLoad) {
+      geoLoad = plannerGeo().then((wells) => parseGeoBundle(wells));
+      geoLoad.catch(() => { geoLoad = null; });
+    }
+    return geoLoad;
+  }
+  if (geoCache && meta?.geoVersion && geoCache.version === meta.geoVersion) {
+    return Promise.resolve(geoCache.index);
+  }
   if (!geoLoad) {
-    geoLoad = plannerReadOnly() ? plannerGeo().then((pages) => parseGeoPages(pages)) : retried(async () => {
-      const snap = await withTimeout(getDocsFromServer(collection(db, "wellsApp", "main", "geo")), 45_000);
-      if (snap.empty) throw Object.assign(new Error("No geo pages"), { code: "unavailable" }); // offline answers empty; never keep that
-      return parseGeoPages(snap.docs.sort((a, b) => a.id.localeCompare(b.id)).map((d) => d.data()));
-    }, 2);
-    geoLoad.catch(() => { geoLoad = null; });
+    geoLoad = (async () => {
+      const cached = await readCachedBundle<RawGeoWell[]>("geo", isRawGeoArray);
+      let resolvedMeta = meta && meta.geoVersion && meta.geoPath ? meta : null;
+      if (!resolvedMeta) {
+        try {
+          resolvedMeta = await loadIndexMeta();
+        } catch (err) {
+          if (cached) {
+            const parsed = parseGeoBundle(cached.data);
+            geoCache = { version: cached.version, index: parsed };
+            return parsed;
+          }
+          throw err;
+        }
+      }
+      const targetVersion = resolvedMeta?.geoVersion || "";
+      const targetPath = resolvedMeta?.geoPath || "";
+      if (geoCache && targetVersion && geoCache.version === targetVersion) return geoCache.index;
+      if (cached && targetVersion && cached.version === targetVersion) {
+        const parsed = parseGeoBundle(cached.data);
+        geoCache = { version: cached.version, index: parsed };
+        return parsed;
+      }
+      if (!targetPath) {
+        if (cached) {
+          const parsed = parseGeoBundle(cached.data);
+          geoCache = { version: cached.version, index: parsed };
+          return parsed;
+        }
+        throw Object.assign(new Error("No geo bundle path"), { code: "unavailable" });
+      }
+      const raw = await fetchJsonBundle<RawGeoWell[]>(targetPath, 30_000);
+      if (!isRawGeoArray(raw)) throw Object.assign(new Error("Empty geo bundle"), { code: "unavailable" });
+      const parsed = parseGeoBundle(raw);
+      const version = targetVersion || String(Date.now());
+      geoCache = { version, index: parsed };
+      await writeCachedBundle("geo", { version, data: raw });
+      return parsed;
+    })();
+    geoLoad.finally(() => { geoLoad = null; });
   }
   return geoLoad;
+}
+
+/** Clears in-memory geo cache (called on logout). */
+export function clearGeoMemoryCache() {
+  geoCache = null;
+  geoLoad = null;
 }

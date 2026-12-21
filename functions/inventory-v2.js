@@ -4,6 +4,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { FieldValue } from "firebase-admin/firestore";
 import { db, callable, requireMiniApp, requireMiniAppOrExternalRead, text } from "./core.js";
+import { readIndexBundle } from "./wells-bundles.js";
 
 const v2 = () => db.collection("inventoryBot").doc("v2");
 const clip = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -15,9 +16,9 @@ export async function wellIndex(database = db) {
   const meta = (await database.doc("wellsApp/main/meta/index").get()).data() || {};
   const key = String(meta.version || meta.builtAt || "");
   if (wellCache && wellCache.key === key && key) return wellCache.map;
-  const pages = await database.collection("wellsApp").doc("main").collection("index").get();
+  const rows = await readIndexBundle(database);
   const map = new Map();
-  for (const page of pages.docs.sort((a, b) => a.id.localeCompare(b.id))) for (const w of page.data().rows || []) {
+  for (const w of rows) {
     if (!w?.id || isTest(w.name) || String(w.status || "").startsWith("removed")) continue;
     map.set(w.id, { id: w.id, name: String(w.name || "").replace(/\s+/g, " ").trim(), uwi: w.lsd || "", operator: w.operator || "", status: w.status || "", lastReport: w.lastReport || "", rig: w.rig || "" });
   }

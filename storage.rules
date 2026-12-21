@@ -26,6 +26,36 @@ service firebase.storage {
       allow write: if false;
     }
 
+    // Uniq Wells compact gzipped list/geo bundles: wellsApp/bundles/*.json.gz, written by the box sync.
+    // Same access check as firestore.rules canOpenWells(): verified Wells user (or super admin) with a valid photoCheck pass (or super admin without Face ID).
+    function canReadWells() {
+      let user = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && user.disabled != true
+        && user.email == request.auth.token.email.lower()
+        && user.firstName is string
+        && user.lastName is string
+        && (user.type == "super_admin" || (user.miniApps is list && user.miniApps.hasAny(["wells"])));
+    }
+    function wellsPhotoCheckPassed() {
+      let path = /databases/(default)/documents/wellsApp/main/photoCheck/$(request.auth.uid);
+      return firestore.exists(path)
+        && (firestore.get(path).data.get("never", false) == true
+          || (firestore.get(path).data.get("validUntil", null) is timestamp && firestore.get(path).data.validUntil > request.time));
+    }
+    function wellsFaceExempt() {
+      let user = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      return user.type == "super_admin"
+        && !firestore.exists(/databases/(default)/documents/wellsApp/main/faceRef/$(request.auth.uid));
+    }
+    match /wellsApp/bundles/{file=**} {
+      allow read: if canReadWells() && (wellsPhotoCheckPassed() || wellsFaceExempt());
+      allow write: if false;
+    }
+
     // Builder uploads, including Report to Builder screenshots. Only a super admin may read and write,
     // and only under builder/{their uid}/…, under 20 MB. The Builder callables check super admin again
     // before a file is sent on to Cursor.
@@ -48,6 +78,7 @@ service firebase.storage {
         && request.resource.size < 20 * 1024 * 1024
         && isSuperAdmin();
     }
+
     // Profile photos and every other object stay closed. Callables write those.
     match /{allPaths=**} {
       allow read, write: if false;

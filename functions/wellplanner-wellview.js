@@ -5,6 +5,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { callable, db, requireMiniApp } from "./core.js";
 import { cached } from "./wellplanner-functions.js";
+import { readGeoBundle, readIndexBundle } from "./wells-bundles.js";
 
 const APP = "wellPlanner";
 const wellsRoot = () => db.collection("wellsApp").doc("main");
@@ -49,14 +50,8 @@ export function stripWellPrices(main, parts) {
   return { main: first, parts: rest };
 }
 
-const indexRows = () => cached("plannerWellIndex", 10 * 60_000, async () => {
-  const pages = await wellsRoot().collection("index").get();
-  return pages.docs.sort((a, b) => a.id.localeCompare(b.id)).flatMap((p) => p.data().rows || []);
-});
-const geoPages = () => cached("plannerWellGeo", 10 * 60_000, async () => {
-  const pages = await wellsRoot().collection("geo").get();
-  return pages.docs.sort((a, b) => a.id.localeCompare(b.id)).map((p) => p.data());
-});
+const indexRows = () => cached("plannerWellIndex", 10 * 60_000, () => readIndexBundle(db));
+const geoWells = () => cached("plannerWellGeo", 10 * 60_000, () => readGeoBundle(db));
 
 export const wpPlannerWell = onCall({ ...callable, timeoutSeconds: 60, memory: "1GiB" }, async (request) => {
   const access = await requireMiniApp(request, APP);
@@ -70,6 +65,6 @@ export const wpPlannerWell = onCall({ ...callable, timeoutSeconds: 60, memory: "
   let parts = partIds.length ? (await db.getAll(...partIds.map((p) => wellsRoot().collection("wells").doc(p)))).filter((s) => s.exists).map((s) => s.data()) : [];
   const showPricing = access.showPricing === true;
   if (!showPricing) ({ main, parts } = stripWellPrices(main, parts));
-  const [aerSnap, rows, geo] = await Promise.all([ref.collection("aer").doc("data").get(), indexRows(), geoPages()]);
+  const [aerSnap, rows, geo] = await Promise.all([ref.collection("aer").doc("data").get(), indexRows(), geoWells()]);
   return { found: true, id, main, parts, aer: aerSnap.exists ? aerSnap.data() : null, rows, geo, showPricing };
 });
