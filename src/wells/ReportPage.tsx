@@ -12,6 +12,7 @@ import "./reports/reports.css";
 import { useAuth } from "../auth/AuthContext";
 import { useWellPricing } from "./usePricing";
 import { InUseChip, ReportPricing, ReportServices } from "./reports/Services";
+import { rigLabel } from "./rigLabel";
 
 const Report3D = lazy(() => import("./reports/Report3D"));
 type Doc = Record<string, unknown>;
@@ -67,6 +68,7 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
   const link = (r: Row) => keepFrom(`/wells/${encodeURIComponent(id)}/fluids/reports/${encodeURIComponent(r.id)}`);
   const delta = (k: keyof Row, d = 0) => { const a = me[k] as number | null, b = prev ? (prev[k] as number | null) : null; if (a == null || b == null) return null; const dv = a - b; return <span className={`rp-delta ${dv > 0 ? "up" : dv < 0 ? "dn" : ""}`}>{dv === 0 ? "=" : dv > 0 ? "▲" : "▼"} {dv ? fmt(Math.abs(dv), d) : ""} vs #{prev?.n}</span>; };
   const { tankVol, annular, pipe: pipeVol, storage, losses } = tankData;
+  const cumLosses = rows.slice(0, idx + 1).reduce((acc, r) => acc + (r.losses ?? 0), 0);
   const reserve = num(v.totalStorageVol), active = num(v.totalVol);
   const nozzles = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => num(bit[`nozzle${i}`])).filter((x): x is number => x != null && x > 0);
   const nozzleText = nozzles.length ? (new Set(nozzles).size === 1 ? `${nozzles.length} × ${fmt(nozzles[0], 1)} mm` : `${nozzles.map((x) => fmt(x, 1)).join(", ")} mm`) : "—";
@@ -84,7 +86,7 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
       {me.section && <span className="rp-secchip big" style={{ "--c": sectionColor(me.section) } as CSSProperties}><i />{me.section} hole</span>}
       {m.time ? <span className="rp-m2"><b>Mud check</b> {String(m.time)}</span> : null}
       {report.propertyType ? <span className="rp-m2"><b>Fluid</b> {String(report.propertyType).replace(/([a-z])([A-Z])/g, "$1 $2")}</span> : null}
-      {well?.contractor_name || well?.rig_name ? <span className="rp-m2"><b>Rig</b> {[well?.contractor_name, well?.rig_name].filter(Boolean).join(" · ")}</span> : null}
+      {rigLabel(well?.contractor_name, well?.rig_name) ? <span className="rp-m2"><b>Rig</b> {rigLabel(well?.contractor_name, well?.rig_name)}</span> : null}
       {report.status ? <span className="rp-m2"><b>Status</b> {String(report.status)}</span> : null}
       <InUseChip report={report} />
     </div>
@@ -118,7 +120,7 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
         <VRow c="#1ce7be" label="Hole: annulus" value={annular} d={2} />
         <VRow c="#5cb3ff" label="Hole: inside the pipe" value={pipeVol} d={2} />
         {storage.length ? storage.map((s, i) => <VRow key={i} c="#94a3b8" label={s.name || `Storage ${i + 1}`} value={s.vol} d={1} />) : <VRow c="#94a3b8" label="Storage tanks" hint="none named or filled" value={reserve} d={1} />}
-        {losses != null && <div className="rp-loss"><PropIcon k="fl" size={32} /><div><small>Total losses (downhole)</small><b>{fmt(losses, 1)} m³</b>{prev?.losses != null && losses - prev.losses > 0 && <small className="inl"> +{fmt(losses - prev.losses, 1)} since #{prev.n}</small>}</div></div>}
+        {losses != null && <div className="rp-loss"><PropIcon k="fl" size={32} /><div><small>Report losses</small><b>{fmt(losses, 1)} m³</b>{cumLosses > 0 && <small className="inl"> · {fmt(cumLosses, 1)} m³ cumulative</small>}</div></div>}
         <div className="rp-times">{[["Surface → bit", v.surfaceToBit], ["Bottoms up", v.bottomsUp], ["Full circulation", v.surfaceToSurface]].map(([k, x]) => <div key={String(k)}><small>{String(k)}</small><b>{num(x) != null ? `${fmt(num(x), 1)} min` : "—"}</b></div>)}</div>
       </div>
     </section>
@@ -168,7 +170,7 @@ function Body({ id, well, report, reportId, inventory, all }: { id: string; well
         <section className="wx-card"><h2 className="rp-h3">Summary</h2>{days.length ? <div className="rp-tl">{days.flatMap((d) => d.lines.map((s, j) => <div className="rp-tli" key={`${d.day}${j}`}><ActTile kind={/TD reached/i.test(s) ? "Rigging Up" : /mix/i.test(s) ? "Circulating" : activityKind(s) === "Other" ? "Drilling" : activityKind(s)} size={38} /><div>{j === 0 && d.day && <small>{d.day}</small>}<p>{s}</p></div></div>))}</div> : <p className="wx-note">No summary on this report.</p>}</section>
         <section className="wx-card"><h2 className="rp-h3">This report at a glance</h2><div className="rp-kv two">
           <Kv k={prev ? `Depth since #${prev.n}` : "Depth"} v={me.md != null ? (prev?.md != null ? `${fmt(prev.md)} → ${fmt(me.md)}` : fmt(me.md)) : "—"} u={me.md != null ? `m${prev?.md != null ? ` (${me.md - prev.md >= 0 ? "+" : ""}${fmt(me.md - prev.md)})` : ""}` : ""} />
-          <Kv k={prev ? `Losses since #${prev.n}` : "Total losses"} v={losses != null ? (prev?.losses != null ? `+${fmt(Math.max(0, losses - prev.losses), 1)}` : fmt(losses, 1)) : "—"} u={losses != null ? "m³" : ""} />
+          <Kv k="Report losses" v={losses != null ? fmt(losses, 1) : "—"} u={losses != null ? (cumLosses > 0 ? `m³ (${fmt(cumLosses, 1)} cum.)` : "m³") : ""} />
           <Kv k="Products added" v={String(used.length)} />
           <Kv k={targets.densityAlert ? "Density vs alert" : "Density"} v={fmt(me.density)} u={me.density != null ? (targets.densityAlert ? `/ ${fmt(targets.densityAlert)} kg/m³` : "kg/m³") : ""} /></div></section>
       </div>

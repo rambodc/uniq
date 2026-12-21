@@ -14,6 +14,7 @@ import { cachedIndex, dayLabel, loadWellAer, inSegment, loadIndex, matches, type
 import { legColor } from "../overview/model";
 import { loadGeo, mapPosition, STATUS_COLORS, STATUS_LABELS, statusKey, toLngLat, type GeoIndex, type GeoLeg, type StatusKey } from "../geo";
 import { agoLabel, clearRecent, touchRecent, useRecentWells, type RecentItem } from "../recent/recent";
+import { rigLabel } from "../rigLabel";
 import { captureMapThumb, pushTempOrigin } from "../../portal/useRestorableView";
 import { fromSearch, initialState, sameFilters, saveState, toSearch, type HomeState, type MapSeg } from "./state";
 import { BrandLoader } from "../../core/loaders";
@@ -525,7 +526,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
         const n = placed.filter((q) => Math.abs(q.lat - p.lat) < 1e-4 && Math.abs(q.lon - p.lon) < 1e-4).length;
         const el = document.createElement("div"); el.className = `wh-label${p.row.id === sel ? " sel" : ""}`;
         el.textContent = short(p.row.name);
-        const tag = document.createElement("span"); tag.textContent = n > 1 ? `${n} wells` : p.row.rig ? `Rig ${p.row.rig}` : ""; if (tag.textContent) el.append(tag);
+        const tag = document.createElement("span"); tag.textContent = n > 1 ? `${n} wells` : rigLabel(p.row.contractor, p.row.rig); if (tag.textContent) el.append(tag);
         {
           // every name label opens (or switches to) that well's info card, on click and on a finger tap
           const id = p.row.id; el.classList.add("click"); el.setAttribute("role", "button");
@@ -673,7 +674,7 @@ export default function WellsHome({ active = true }: { active?: boolean }) {
   const psRow = (r: WellRow, sub: string) => { const sk = statusKey(r.status); return <li key={r.id}><button type="button" className={`wh-psr${r.id === st.sel ? " on" : ""}`} onClick={() => (desk ? pick(r.id, true) : leaveSearch(() => pick(r.id, true)))}>
     <i className="wh-dot" style={{ color: STATUS_COLORS[sk] }} />
     <span className="wh-psr-main"><strong>{hl(r.name)}</strong><small>{hl(r.operator || "—")} · {hl(r.lsd || "no UWI")}</small><em>{sub}</em></span>
-    {r.rig ? <span className="wh-rig">Rig {hl(r.rig)}</span> : null}<ChevronRight size={16} aria-hidden="true" className="wh-psr-go" />
+    <ChevronRight size={16} aria-hidden="true" className="wh-psr-go" />
   </button></li>; };
   const searchPage = <section className="wh-ps" aria-label="Search wells">
     <div className="wh-ps-top">
@@ -944,7 +945,7 @@ function MapCallout({ map, pos, row, legs, geoLoaded, onOpenTab, onClose, onFit 
     
     <dl className="wh-callout-grid">
       <div><dt>Operator</dt><dd>{row.operator || "—"}</dd></div>
-      <div><dt>Rig</dt><dd>{row.rig ? `Rig ${row.rig}` : row.contractor || "—"}</dd></div>
+      <div><dt>Rig</dt><dd>{rigLabel(row.contractor, row.rig) || "—"}</dd></div>
       <div><dt>{row.spud || row.released ? <><span className="wh-d-full">Spud → release</span><span className="wh-d-short">Spud</span></> : "Reports"}</dt><dd><span className="wh-d-full">{dates}</span><span className="wh-d-short">{row.spud ? day(row.spud) : dates}</span></dd></div>
       <div><dt>TD</dt><dd>{td ? m(td) : geoLoaded ? "—" : "…"}</dd></div>
     </dl>

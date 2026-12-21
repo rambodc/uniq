@@ -1,6 +1,7 @@
 /** Overview model: turns one well's copied mud man app data into the numbers the Overview and 3D screens draw.
  *  Pure and deterministic; nothing is estimated except where a field says so (`approx`). Missing values stay null. */
 import type { DocumentData } from "firebase/firestore";
+import { mudSystems } from "../mudSystem";
 
 type Doc = Record<string, unknown>;
 type DocMap = Record<string, DocumentData>;
@@ -42,7 +43,7 @@ export type OverviewModel = {
   safety: { reports: number; noIncident: number; incidents: { name: string; count: number }[]; formsOk: number; formsTotal: number };
   notes: { lines: number; overages: boolean };
   hasSurvey: boolean; landingTvd: number | null; lateralTvd: [number, number] | null; totalDepth: number | null; bestRop: number | null;
-  spudDay: string | null; releaseDay: string | null; fluid: string;
+  spudDay: string | null; releaseDay: string | null; fluid: string; mudSystems: string[];
 };
 
 function mudOf(report: Doc): Doc {
@@ -226,7 +227,7 @@ export function buildModel(well: Doc | null, groups: { reports: DocMap | null; p
     reports, legs, sections, casing, steps, products, productsUsed: products.length, productsTotal: Object.keys(groups.products || {}).length, docs,
     safety: { reports: acc.length, noIncident, incidents: [...incidents].map(([name, count]) => ({ name, count })), formsOk: forms.filter((f) => f.preJobSafetyFilledProperly && f.vehicleSafetyFilledProperly).length, formsTotal: forms.length },
     notes: { lines: notesText.split("\n").filter((l) => l.trim()).length, overages },
-    hasSurvey, landingTvd: allTvd.length ? Math.max(...allTvd) : null, lateralTvd, totalDepth, bestRop: rops.length ? Math.max(...rops) : null, spudDay, releaseDay, fluid,
+    hasSurvey, landingTvd: allTvd.length ? Math.max(...allTvd) : null, lateralTvd, totalDepth, bestRop: rops.length ? Math.max(...rops) : null, spudDay, releaseDay, fluid, mudSystems: mudSystems(groups.notes),
   };
 }
 

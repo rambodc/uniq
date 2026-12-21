@@ -8,6 +8,7 @@ import { INTERMEDIATE_COLOR, SURFACE_COLOR, type OverviewModel } from "./model";
 import type { View3D } from "./Well3D";
 import { useFromHere } from "../nav";
 import "./overview.css";
+import { rigLabel } from "../rigLabel";
 import CleanSwitch from "../CleanSwitch";
 import { useCleanView } from "../cleanMode";
 
@@ -23,10 +24,13 @@ const duration = (a: string | null | undefined, b: string | null | undefined) =>
 };
 export const previewView = (model: OverviewModel): View3D => ({ visible: model.legs.map(() => true), exag: 1, colorBy: "legs", casing: true, progress: false });
 
-/** First thing on the overview: who drilled it. Plain on purpose: the drilling company, and the rig when one is recorded. */
-export function DrillingCard({ well }: { well: Well }) {
-  const company = String(well.contractor_name || "").trim(); const rig = well.rig_name != null && String(well.rig_name).trim() !== "" ? `Rig ${well.rig_name}` : "";
-  return <section className="wo-drill" aria-label="Drilling company"><small>Drilling company</small><b>{company || "Not recorded"}</b>{rig && <span>{rig}</span>}</section>;
+/** First thing on the overview: who drilled it. Plain on purpose: the drilling company, and the rig as "<Company> <Number>" (e.g. "Stampede 3").
+ *  The mud system sits beside it only when the well's summary actually records one. */
+export function DrillingCard({ well, model }: { well: Well; model?: OverviewModel | null }) {
+  const company = String(well.contractor_name || "").trim(); const rig = rigLabel(well.contractor_name, well.rig_name);
+  const mud = model?.mudSystems || [];
+  return <section className="wo-drill" aria-label="Drilling company"><small>Drilling company</small><b>{company || "Not recorded"}</b>{rig && <span>{rig}</span>}
+    {mud.length > 0 && <span className="wo-mudsys"><small>Mud system</small><b>{mud.join(" · ")}</b></span>}</section>;
 }
 
 /** The top row on every tab: Spud → release, Total depth, Formation · field, and the map. */

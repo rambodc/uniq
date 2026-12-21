@@ -6,7 +6,7 @@ import type { Section, SectionCtx } from "./types";
 function InfoView({ id, row, well, model, request }: SectionCtx) {
   return <>
     {well && <WellStory model={model} />}
-    {well && <DrillingCard well={well} />}
+    {well && <DrillingCard well={well} model={model} />}
     <TopRow id={id} row={row} well={well} model={model} />
     {well ? <WellboreBody id={id} model={model} /> : <DetailWaiting well={well} request={request} />}
   </>;

@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { dayLabel, prettyEmail, whenLabel } from "../data";
 import { Kv, type Well } from "../sections/shared";
+import { rigLabel } from "../rigLabel";
 
 /** Well, Operator and rig, Dates: shown at the bottom of Fluids > Overview. */
 export default function Properties({ well, onRefresh, busy }: { well: Well; onRefresh: () => void; busy: boolean }) {
@@ -15,7 +16,7 @@ export default function Properties({ well, onRefresh, busy }: { well: Well; onRe
     </dl></section>
     <section className="wx-card"><h2>Operator and rig</h2><dl className="wx-kv">
       <Kv label="Operator" value={well.operator_name} /><Kv label="Operator contact" value={well.operator_contact} /><Kv label="Operator phone" value={well.operator_phone} />
-      <Kv label="Drilling contractor" value={well.contractor_name} /><Kv label="Rig" value={well.rig_name} /><Kv label="Mud men" value={Object.keys((well.MudmanAccess || {}) as object).map(prettyEmail).join(", ")} />
+      <Kv label="Drilling contractor" value={well.contractor_name} /><Kv label="Rig" value={rigLabel(well.contractor_name, well.rig_name)} /><Kv label="Mud men" value={Object.keys((well.MudmanAccess || {}) as object).map(prettyEmail).join(", ")} />
     </dl></section>
     <section className="wx-card"><h2>Dates</h2><dl className="wx-kv">
       <Kv label="Spud" value={derived.spudDay ? dayLabel(derived.spudDay) : dayLabel(well.spud_date)} /><Kv label="Released" value={derived.releasedDay ? dayLabel(derived.releasedDay) : "—"} /><Kv label="First report" value={dayLabel(derived.firstReportDate)} />
