@@ -703,8 +703,85 @@
   border-color: #0ea58a;
 }
 
-.rc-chart-svg text {
-  font-size: calc(1em * var(--rc-fs, 1));
+/* Chart & schematic SVG labels stay a fixed size, independent of the document text size (Small/Normal/Large). */
+.rc-chart-svg text,
+.rc-wb2d-svg text,
+.rc-map-overlay text {
+  font-size: 10px;
+}
+.rc-chart-seg {
+  flex-wrap: wrap;
+}
+.rc-chart-empty,
+.rc-visual-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  margin: 6px 0;
+  padding: 16px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 9pt;
+  text-align: center;
+}
+.rc-h-sm .rc-visual-empty { min-height: 160px; }
+.rc-h-md .rc-visual-empty { min-height: 240px; }
+.rc-h-lg .rc-visual-empty { min-height: 345px; }
+
+/* KPI strip controls */
+.rc-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+.rc-block.is-half .rc-kpi-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+.rc-kpi-value {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.rc-kpi-card {
+  position: relative;
+  min-width: 0;
+}
+.rc-kpi-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+.rc-kpi-card:hover .rc-kpi-remove,
+.rc-kpi-remove:focus-visible {
+  opacity: 1;
+}
+.rc-kpi-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px dashed #94a3b8;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font-size: 8pt;
+  font-weight: 650;
+  cursor: pointer;
 }
 
 .rc-tool-select {
@@ -2618,4 +2695,229 @@
   .rc-page-actions-row .rc-top-btn {
     height: 38px;
   }
+}
+
+/* ---------- Block sizing: Full / Half width, S / M / L height, image alignment ---------- */
+.rc-blocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: start;
+}
+
+.rc-blocks > .rc-block {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.rc-blocks > .rc-block.is-half {
+  grid-column: span 1;
+}
+
+.rc-blocks > .rc-block-page_break {
+  grid-column: 1 / -1;
+}
+
+/* Compact hover toolbar with sizing pills */
+.rc-block-actions {
+  max-width: calc(100% + 6px);
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+}
+
+.rc-block-actions .rc-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.rc-block-actions button.rc-seg-btn {
+  width: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: #cbd5e1;
+}
+
+.rc-block-actions button.rc-seg-btn.is-active {
+  background: #0ea58a;
+  color: #ffffff;
+}
+
+.rc-block-actions .rc-act-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 1px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.rc-block.is-half .rc-block-actions button:not(.rc-seg-btn) {
+  width: 19px;
+  height: 19px;
+}
+
+/* Height presets for visual blocks */
+.rc-h-sm { --rc-vh: 180px; }
+.rc-h-md { --rc-vh: 260px; }
+.rc-h-lg { --rc-vh: 365px; }
+
+.rc-h-sm .rc-chart-svg,
+.rc-h-md .rc-chart-svg,
+.rc-h-lg .rc-chart-svg,
+.rc-h-sm .rc-wb2d-svg,
+.rc-h-md .rc-wb2d-svg,
+.rc-h-lg .rc-wb2d-svg {
+  height: var(--rc-vh);
+  width: 100%;
+}
+
+.rc-h-sm .rc-map-frame,
+.rc-h-md .rc-map-frame,
+.rc-h-lg .rc-map-frame {
+  height: var(--rc-vh);
+}
+
+.rc-h-sm .rc-map-canvas,
+.rc-h-md .rc-map-canvas,
+.rc-h-lg .rc-map-canvas {
+  width: 100%;
+  height: 100% !important;
+  aspect-ratio: auto !important;
+  object-fit: cover;
+}
+
+.rc-h-sm .rc-wb3d-stage,
+.rc-h-md .rc-wb3d-stage,
+.rc-h-lg .rc-wb3d-stage {
+  height: var(--rc-vh);
+}
+
+.rc-h-sm .rc-wb3d-canvas,
+.rc-h-md .rc-wb3d-canvas,
+.rc-h-lg .rc-wb3d-canvas {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
+/* Images */
+.rc-image-block.is-align-left { align-items: flex-start; }
+.rc-image-block.is-align-center { align-items: center; }
+.rc-image-block.is-align-right { align-items: flex-end; }
+
+.rc-image-block img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+.rc-h-sm .rc-image-block img,
+.rc-h-md .rc-image-block img,
+.rc-h-lg .rc-image-block img {
+  max-height: var(--rc-vh);
+}
+
+.rc-image-empty.rc-image-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  justify-content: center;
+  min-height: 90px;
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.rc-image-uploading {
+  width: 100%;
+  text-align: center;
+}
+
+.rc-doc-image-error {
+  margin: 6px 14px 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+  font-size: 12px;
+}
+
+.rc-att-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .rc-blocks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rc-blocks > .rc-block.is-half {
+    grid-column: 1 / -1;
+  }
+
+  .rc-h-sm { --rc-vh: 160px; }
+  .rc-h-md { --rc-vh: 220px; }
+  .rc-h-lg { --rc-vh: 300px; }
+
+  .rc-block-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+  }
+}
+
+@media print {
+  .rc-blocks {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px 14px !important;
+  }
+
+  .rc-blocks > .rc-block {
+    grid-column: 1 / -1;
+  }
+
+  .rc-blocks > .rc-block.is-half {
+    grid-column: span 1;
+  }
+}
+
+/* Chart header wraps cleanly on half-width blocks and phones instead of overflowing */
+.rc-chart-head {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.rc-chart-head .rc-block-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rc-chart-controls {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.rc-image-pick-hint {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.rc-image-empty.rc-image-pick.is-drop {
+  border-color: #0ea58a;
+  background: rgba(14, 165, 138, 0.08);
+  color: #0c7c66;
 }

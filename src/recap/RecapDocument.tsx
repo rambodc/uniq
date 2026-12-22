@@ -1,19 +1,28 @@
-import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, BarChart3, Bold, Box, ChevronDown, ChevronUp, Gauge, GitBranch, Italic, MapPin, Minus, Plus, Redo2, Replace, SeparatorHorizontal, Table2, Type, Undo2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BarChart3, Image as ImageIcon, Bold, Box, ChevronDown, ChevronUp, Gauge, GitBranch, Italic, MapPin, Minus, Plus, Redo2, Replace, SeparatorHorizontal, Table2, Upload, Type, Undo2, X } from "lucide-react";
 import RecapChart from "./RecapChart";
 import RecapLocationMap from "./RecapLocationMap";
 import RecapWellbore2D from "./RecapWellbore2D";
 import RecapWellbore3D from "./RecapWellbore3D";
-import { estimatePageCount, RECAP_FONT_SCALES, RECAP_FONT_STACKS, type RecapBlock, type RecapDocState, type RecapFontFamily, type RecapFontSize } from "./types";
+import { uploadRecapImage } from "./imageStore";
+import {
+  blockHeight,
+  blockWidth,
+  estimatePageCount,
+  imageAlign,
+  isVisualBlock,
+  RECAP_FONT_SCALES,
+  RECAP_FONT_STACKS,
+  type RecapBlock,
+  type RecapBlockHeight,
+  type RecapBlockWidth,
+  type RecapDocState,
+  type RecapFontFamily,
+  type RecapFontSize,
+  type RecapImageAlign,
+} from "./types";
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Could not read image."));
-    reader.readAsDataURL(file);
-  });
-}
+const newBlockId = () => `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
 
 export default function RecapDocument({
   docState,
@@ -22,6 +31,8 @@ export default function RecapDocument({
   onUndo,
   onRedo,
   onChange,
+  uid = "",
+  draftId = "",
 }: {
   docState: RecapDocState;
   canUndo: boolean;
@@ -29,10 +40,20 @@ export default function RecapDocument({
   onUndo: () => void;
   onRedo: () => void;
   onChange: (next: RecapDocState) => void;
+  /** Owner + draft, used to store uploaded photos in Firebase Storage. */
+  uid?: string;
+  draftId?: string;
 }) {
   const [zoom, setZoom] = useState(100);
   const [insertOpen, setInsertOpen] = useState(false);
   const replaceInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null);
+  const [dropBlockId, setDropBlockId] = useState<string | null>(null);
+  const [imageError, setImageError] = useState("");
+  const docRef = useRef(docState);
+  useEffect(() => {
+    docRef.current = docState;
+  }, [docState]);
   const [replacingBlockId, setReplacingBlockId] = useState<string | null>(null);
 
   const pageCount = estimatePageCount(docState.blocks);
@@ -69,18 +90,18 @@ export default function RecapDocument({
     });
   };
 
-  const insertStarter = (kind: "kpi" | "map" | "wb3d" | "wb2d" | "chart" | "table" | "text" | "page_break") => {
-    const id = `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  const insertStarter = (kind: "kpi" | "map" | "wb3d" | "wb2d" | "chart" | "table" | "text" | "page_break" | "image") => {
+    const id = newBlockId();
+    // Manually inserted blocks start blank/neutral — never with sample well numbers.
     if (kind === "kpi") {
       appendStarterBlock({
         id,
         type: "kpi_row",
         heading: "Key Performance Indicators",
         items: [
-          { label: "Total Depth", value: "3,480 m MD", subtext: "1,920 m TVD" },
-          { label: "Drilling Days", value: "14.5 Days", subtext: "On schedule" },
-          { label: "Total Mud Cost", value: "$148,620", subtext: "Product + services" },
-          { label: "Cost per Metre", value: "$42.71 / m", subtext: "18.4 m³ Losses" },
+          { label: "Metric 1", value: "0", subtext: "" },
+          { label: "Metric 2", value: "0", subtext: "" },
+          { label: "Metric 3", value: "0", subtext: "" },
         ],
       });
     } else if (kind === "map") {
@@ -88,75 +109,58 @@ export default function RecapDocument({
         id,
         type: "location_map",
         heading: "Well Location Map",
-        centerLat: 55.82,
-        centerLng: -115.63,
+        centerLat: 0,
+        centerLng: 0,
         zoom: 11,
         mapStyle: "terrain",
-        targetWell: { name: docState.wellName || "Target Well", lat: 55.82, lng: -115.63 },
         offsetWells: [],
-        caption: "Target well and offset UniqEnergy wells",
       });
     } else if (kind === "wb3d") {
       appendStarterBlock({
         id,
         type: "wellbore_3d",
         heading: "3D Wellbore View",
-        wellName: docState.wellName || "Wellbore",
-        mdTotal: 3480,
-        tvdTotal: 1920,
-        kopMd: 1300,
-        casingStrings: [
-          { name: "Surface Csg", depthMd: 420 },
-          { name: "Intermediate", depthMd: 1680 },
-          { name: "Production", depthMd: 3480 },
-        ],
+        wellName: docState.wellName || "",
+        mdTotal: 0,
+        tvdTotal: 0,
+        casingStrings: [],
       });
     } else if (kind === "wb2d") {
       appendStarterBlock({
         id,
         type: "wellbore_2d",
         heading: "2D Directional & Casing Schematic",
-        wellName: docState.wellName || "Wellbore",
-        mdTotal: 3480,
-        tvdTotal: 1920,
-        kopMd: 1300,
-        horizontalDeparture: 1850,
-        casingStrings: [
-          { name: "Surface Casing", depthMd: 420, depthTvd: 420 },
-          { name: "Intermediate Casing", depthMd: 1680, depthTvd: 1600 },
-        ],
+        wellName: docState.wellName || "",
+        mdTotal: 0,
+        tvdTotal: 0,
+        casingStrings: [],
       });
     } else if (kind === "chart") {
       appendStarterBlock({
         id,
         type: "chart",
-        heading: "Depth vs. Days",
+        heading: "Chart",
         chartType: "line",
-        xLabel: "Days from Spud",
-        yLabel: "Measured Depth (m)",
-        labels: ["Day 1", "Day 3", "Day 6", "Day 9", "Day 12", "Day 15"],
-        series: [
-          { name: "Actual", values: [420, 1180, 1950, 2560, 3120, 3480] },
-          { name: "Plan", values: [400, 1050, 1800, 2400, 2950, 3400], dashed: true },
-        ],
+        labels: ["Item 1", "Item 2", "Item 3"],
+        series: [{ name: "Series 1", values: [null, null, null] }],
       });
     } else if (kind === "table") {
       appendStarterBlock({
         id,
         type: "table",
-        heading: "Summary Table",
-        columns: ["Interval", "Mud System", "Density (kg/m³)", "Cost"],
+        heading: "Table",
+        columns: ["Column 1", "Column 2", "Column 3"],
         rows: [
-          ["Surface", "Gel-Chem", "1,040", "$19,250"],
-          ["Intermediate", "Invert Emulsion", "1,140", "$46,970"],
-          ["Main Hole", "Invert Emulsion", "1,180", "$82,400"],
+          ["", "", ""],
+          ["", "", ""],
         ],
-        totalRow: ["Total", "—", "—", "$148,620"],
       });
+    } else if (kind === "image") {
+      appendStarterBlock({ id, type: "image", src: "", caption: "", height: "md", align: "center" });
     } else if (kind === "page_break") {
       appendStarterBlock({ id, type: "page_break" });
     } else {
-      appendStarterBlock({ id, type: "text", heading: "Executive Summary", html: "<p>Click here to start typing…</p>" });
+      appendStarterBlock({ id, type: "text", heading: "Text", html: "<p>Click here to start typing…</p>" });
     }
   };
 
@@ -168,16 +172,43 @@ export default function RecapDocument({
     }
   };
 
+  const latestBlock = (id: string) => docRef.current.blocks.find((b) => b.id === id);
+
   const onReplaceImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file || !replacingBlockId) return;
-    const src = await readFileAsDataUrl(file);
-    const target = docState.blocks.find((b) => b.id === replacingBlockId);
-    if (target && target.type === "image") {
-      updateBlock(replacingBlockId, { ...target, src });
-    }
+    const blockId = replacingBlockId;
     setReplacingBlockId(null);
+    if (!file || !blockId) return;
+    await uploadImageFileToBlock(blockId, file);
+  };
+
+  const uploadImageFileToBlock = async (blockId: string, file: File) => {
+    if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name)) {
+      setImageError(`"${file.name}" is not a photo. Please drop a PNG, JPG, WebP or HEIC photo.`);
+      return;
+    }
+    setImageError("");
+    setUploadingBlockId(blockId);
+    try {
+      const { url } = await uploadRecapImage(uid, draftId, file, file.name);
+      const target = latestBlock(blockId);
+      if (target && target.type === "image") updateBlock(blockId, { ...target, src: url });
+    } catch {
+      setImageError(`Could not add "${file.name}". Please try a PNG, JPG, WebP or HEIC photo.`);
+    } finally {
+      setUploadingBlockId(null);
+    }
+  };
+
+  const pickImageFor = (blockId: string) => {
+    setReplacingBlockId(blockId);
+    replaceInputRef.current?.click();
+  };
+
+  const setLayout = (block: RecapBlock, patch: { width?: RecapBlockWidth; height?: RecapBlockHeight; align?: RecapImageAlign }) => {
+    if (block.type === "page_break") return;
+    updateBlock(block.id, { ...block, ...patch } as RecapBlock);
   };
 
   return (
@@ -224,7 +255,7 @@ export default function RecapDocument({
           </select>
           <select
             className="rc-tool-select"
-            value={docState.fontSize || "normal"}
+            value={docState.fontSize || "small"}
             onChange={(e) => onChange({ ...docState, fontSize: e.target.value as RecapFontSize })}
             title="Font size"
             aria-label="Font size"
@@ -288,6 +319,7 @@ export default function RecapDocument({
           <button type="button" className="rc-insert-chip" onClick={() => insertStarter("chart")}><BarChart3 size={13} /> Charts</button>
           <button type="button" className="rc-insert-chip" onClick={() => insertStarter("table")}><Table2 size={13} /> Table</button>
           <button type="button" className="rc-insert-chip" onClick={() => insertStarter("text")}><Type size={13} /> Text</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("image")}><ImageIcon size={13} /> Photo</button>
           <button type="button" className="rc-insert-chip" onClick={() => insertStarter("page_break")}><SeparatorHorizontal size={13} /> Page Break</button>
         </div>
       )}
@@ -295,10 +327,12 @@ export default function RecapDocument({
       <input
         ref={replaceInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         className="rc-sr-only"
         onChange={onReplaceImageSelected}
       />
+
+      {imageError && <div className="rc-doc-image-error rc-no-print">{imageError}</div>}
 
       <div className="rc-canvas-scroll">
         <div
@@ -309,7 +343,7 @@ export default function RecapDocument({
             className="rc-paper"
             style={{
               fontFamily: RECAP_FONT_STACKS[docState.fontFamily || "sans"],
-              "--rc-fs": RECAP_FONT_SCALES[docState.fontSize || "normal"],
+              "--rc-fs": RECAP_FONT_SCALES[docState.fontSize || "small"],
             } as React.CSSProperties}
           >
             {/* Customer-facing PDF Header with real UniqEnergy logo */}
@@ -379,26 +413,89 @@ export default function RecapDocument({
                 {docState.blocks.map((block, index) => (
                   <div
                     key={block.id}
-                    className={`rc-block rc-block-${block.type}`}
+                    className={`rc-block rc-block-${block.type} ${blockWidth(block) === "half" ? "is-half" : "is-full"}${isVisualBlock(block) ? ` rc-h-${blockHeight(block)}` : ""}`}
                   >
                     <div className="rc-block-actions rc-no-print" aria-label="Section actions">
+                      {block.type !== "page_break" && (
+                        <>
+                          <span className="rc-seg" role="group" aria-label="Block width">
+                            {(["full", "half"] as const).map((w) => (
+                              <button
+                                key={w}
+                                type="button"
+                                className={`rc-seg-btn${blockWidth(block) === w ? " is-active" : ""}`}
+                                onClick={() => setLayout(block, { width: w })}
+                                title={w === "full" ? "Full width" : "Half width (two halves sit side by side)"}
+                                aria-pressed={blockWidth(block) === w}
+                              >
+                                {w === "full" ? "Full" : "Half"}
+                              </button>
+                            ))}
+                          </span>
+                          {isVisualBlock(block) && (
+                            <span className="rc-seg" role="group" aria-label="Block height">
+                              {(["sm", "md", "lg"] as const).map((h) => (
+                                <button
+                                  key={h}
+                                  type="button"
+                                  className={`rc-seg-btn${blockHeight(block) === h ? " is-active" : ""}`}
+                                  onClick={() => setLayout(block, { height: h })}
+                                  title={h === "sm" ? "Small height" : h === "md" ? "Medium height" : "Large height"}
+                                  aria-pressed={blockHeight(block) === h}
+                                >
+                                  {h === "sm" ? "S" : h === "md" ? "M" : "L"}
+                                </button>
+                              ))}
+                            </span>
+                          )}
+                          {block.type === "image" && (
+                            <>
+                              <span className="rc-seg" role="group" aria-label="Image alignment">
+                                {(["left", "center", "right"] as const).map((al) => (
+                                  <button
+                                    key={al}
+                                    type="button"
+                                    className={`rc-seg-btn${imageAlign(block) === al ? " is-active" : ""}`}
+                                    onClick={() => setLayout(block, { align: al })}
+                                    title={`Align ${al}`}
+                                    aria-pressed={imageAlign(block) === al}
+                                  >
+                                    {al === "left" ? "L" : al === "center" ? "C" : "R"}
+                                  </button>
+                                ))}
+                              </span>
+                              <button
+                                type="button"
+                                className="rc-seg-btn"
+                                onClick={() => pickImageFor(block.id)}
+                                title={block.src ? "Replace photo" : "Upload photo"}
+                                aria-label={block.src ? "Replace photo" : "Upload photo"}
+                                disabled={uploadingBlockId === block.id}
+                              >
+                                {block.src ? <Replace size={11} /> : <Upload size={11} />}
+                              </button>
+                            </>
+                          )}
+                          <span className="rc-act-sep" />
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={() => moveBlock(index, -1)}
                         disabled={index === 0}
-                        title="Move section up"
+                        title={blockWidth(block) === "half" ? "Move left / up" : "Move section up"}
                         aria-label="Move section up"
                       >
-                        <ArrowUp size={12} />
+                        {blockWidth(block) === "half" ? <ArrowLeft size={12} /> : <ArrowUp size={12} />}
                       </button>
                       <button
                         type="button"
                         onClick={() => moveBlock(index, 1)}
                         disabled={index === docState.blocks.length - 1}
-                        title="Move section down"
+                        title={blockWidth(block) === "half" ? "Move right / down" : "Move section down"}
                         aria-label="Move section down"
                       >
-                        <ArrowDown size={12} />
+                        {blockWidth(block) === "half" ? <ArrowRight size={12} /> : <ArrowDown size={12} />}
                       </button>
                       <button
                         type="button"
@@ -470,9 +567,20 @@ export default function RecapDocument({
                             {block.heading}
                           </div>
                         )}
-                        <div className="rc-kpi-grid" style={{ gridTemplateColumns: `repeat(${Math.min(4, Math.max(1, block.items.length))}, minmax(0, 1fr))` }}>
+                        <div className="rc-kpi-grid">
                           {block.items.map((item, i) => (
                             <div key={i} className="rc-kpi-card">
+                              {block.items.length > 1 && (
+                                <button
+                                  type="button"
+                                  className="rc-kpi-remove rc-no-print"
+                                  title="Remove this KPI"
+                                  aria-label={`Remove KPI ${i + 1}`}
+                                  onClick={() => updateBlock(block.id, { ...block, items: block.items.filter((_, idx) => idx !== i) })}
+                                >
+                                  ×
+                                </button>
+                              )}
                               <div
                                 className="rc-kpi-label rc-editable"
                                 contentEditable
@@ -511,6 +619,20 @@ export default function RecapDocument({
                             </div>
                           ))}
                         </div>
+                        {block.items.length < 6 && (
+                          <button
+                            type="button"
+                            className="rc-kpi-add rc-no-print"
+                            onClick={() =>
+                              updateBlock(block.id, {
+                                ...block,
+                                items: [...block.items, { label: `Metric ${block.items.length + 1}`, value: "0", subtext: "" }],
+                              })
+                            }
+                          >
+                            + Add KPI
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -656,7 +778,7 @@ export default function RecapDocument({
                     )}
 
                     {block.type === "image" && (
-                      <figure className={`rc-image-block is-${block.size}`}>
+                      <figure className={`rc-image-block is-align-${imageAlign(block)}`}>
                         {block.heading && (
                           <div
                             className="rc-block-heading rc-editable"
@@ -667,31 +789,26 @@ export default function RecapDocument({
                             {block.heading}
                           </div>
                         )}
-                        <div className="rc-image-toolbar rc-no-print">
-                          {(["small", "medium", "full"] as const).map((sz) => (
-                            <button
-                              key={sz}
-                              type="button"
-                              className={block.size === sz ? "is-active" : ""}
-                              onClick={() => updateBlock(block.id, { ...block, size: sz })}
-                            >
-                              {sz === "small" ? "Small" : sz === "medium" ? "Medium" : "Full"}
-                            </button>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setReplacingBlockId(block.id);
-                              replaceInputRef.current?.click();
-                            }}
-                          >
-                            <Replace size={11} /> Replace
-                          </button>
-                        </div>
-                        {block.src ? (
+                        {uploadingBlockId === block.id ? (
+                          <div className="rc-image-empty rc-image-uploading rc-no-print">Uploading photo…</div>
+                        ) : block.src ? (
                           <img src={block.src} alt={block.caption || block.heading || "Report visual"} />
                         ) : (
-                          <div className="rc-image-empty rc-no-print">No image selected</div>
+                          <button
+                            type="button"
+                            className={`rc-image-empty rc-image-pick rc-no-print${dropBlockId === block.id ? " is-drop" : ""}`}
+                            onClick={() => pickImageFor(block.id)}
+                            onDragOver={(e) => { e.preventDefault(); setDropBlockId(block.id); }}
+                            onDragLeave={() => setDropBlockId(null)}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              setDropBlockId(null);
+                              const file = e.dataTransfer.files?.[0];
+                              if (file) void uploadImageFileToBlock(block.id, file);
+                            }}
+                          >
+                            <Upload size={14} /> Upload photo <span className="rc-image-pick-hint">or drop a photo here</span>
+                          </button>
                         )}
                         <figcaption
                           className="rc-image-caption rc-editable"

@@ -248,7 +248,7 @@ export default function RecapChat({
                       <div className="rc-msg-atts">
                         {m.attachments.map((a, i) => (
                           <span key={i} className="rc-att-chip">
-                            {iconForFile(a.name, a.mimeType)}
+                            {a.storageUrl ? <img src={a.storageUrl} alt="" className="rc-att-thumb" /> : iconForFile(a.name, a.mimeType)}
                             <span className="rc-att-name">{a.name}</span>
                             {a.size ? <span className="rc-att-size">{formatBytes(a.size)}</span> : null}
                           </span>

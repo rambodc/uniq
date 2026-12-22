@@ -1,6 +1,44 @@
+export type RecapBlockWidth = "full" | "half";
+export type RecapBlockHeight = "sm" | "md" | "lg";
+export type RecapImageAlign = "left" | "center" | "right";
+
+/** Optional layout controls shared by every block except page_break. */
+export type RecapBlockLayout = {
+  /** "half" lets two consecutive half blocks sit side by side on the Letter page. Default "full". */
+  width?: RecapBlockWidth;
+  /** Visual blocks only (image, chart, location_map, wellbore_3d, wellbore_2d). Default "md". */
+  height?: RecapBlockHeight;
+  /** Image blocks only. Default "center". */
+  align?: RecapImageAlign;
+};
+
+export const RECAP_VISUAL_TYPES: ReadonlyArray<RecapBlock["type"]> = ["image", "chart", "location_map", "wellbore_3d", "wellbore_2d"];
+
+export function isVisualBlock(b: RecapBlock): boolean {
+  return RECAP_VISUAL_TYPES.includes(b.type);
+}
+
+export function blockWidth(b: RecapBlock): RecapBlockWidth {
+  return b.type !== "page_break" && b.width === "half" ? "half" : "full";
+}
+
+export function blockHeight(b: RecapBlock): RecapBlockHeight {
+  if (b.type !== "page_break" && (b.height === "sm" || b.height === "lg")) return b.height;
+  // Legacy image blocks used size small/medium/full before height presets existed.
+  if (b.type === "image" && !b.height) {
+    if (b.size === "small") return "sm";
+    if (b.size === "full") return "lg";
+  }
+  return "md";
+}
+
+export function imageAlign(b: RecapBlock): RecapImageAlign {
+  return b.type === "image" && (b.align === "left" || b.align === "right") ? b.align : "center";
+}
+
 export type WellInfoItem = { label: string; value: string };
 export type KpiItem = { label: string; value: string; subtext?: string };
-export type ChartType = "line" | "bar" | "stacked_bar" | "combo" | "horizontal_bar";
+export type ChartType = "line" | "bar" | "stacked_bar" | "combo" | "horizontal_bar" | "area" | "pie" | "donut";
 export type ChartSeries = { name: string; values: (number | null)[]; dashed?: boolean; asLine?: boolean };
 
 export type LocationMapWell = {
@@ -23,10 +61,10 @@ export type Wellbore2DPoint = { tvd: number; dep: number };
 export type Wellbore2DFormation = { name: string; tvd: number };
 
 export type RecapBlock =
-  | { id: string; type: "well_info"; heading: string; items: WellInfoItem[] }
-  | { id: string; type: "text"; heading: string; html: string }
-  | { id: string; type: "kpi_row"; heading: string; items: KpiItem[] }
-  | { id: string; type: "table"; heading: string; columns: string[]; rows: string[][]; totalRow?: string[] }
+  | { id: string; type: "well_info"; heading: string; items: WellInfoItem[] } & RecapBlockLayout
+  | { id: string; type: "text"; heading: string; html: string } & RecapBlockLayout
+  | { id: string; type: "kpi_row"; heading: string; items: KpiItem[] } & RecapBlockLayout
+  | { id: string; type: "table"; heading: string; columns: string[]; rows: string[][]; totalRow?: string[] } & RecapBlockLayout
   | {
       id: string;
       type: "chart";
@@ -37,7 +75,7 @@ export type RecapBlock =
       y2Label?: string;
       labels: string[];
       series: ChartSeries[];
-    }
+    } & RecapBlockLayout
   | {
       id: string;
       type: "location_map";
@@ -49,7 +87,7 @@ export type RecapBlock =
       targetWell?: LocationMapWell;
       offsetWells: LocationMapWell[];
       caption?: string;
-    }
+    } & RecapBlockLayout
   | {
       id: string;
       type: "wellbore_3d";
@@ -61,7 +99,7 @@ export type RecapBlock =
       casingStrings: WellboreCasingString[];
       trajectory?: Wellbore3DPoint[];
       caption?: string;
-    }
+    } & RecapBlockLayout
   | {
       id: string;
       type: "wellbore_2d";
@@ -75,8 +113,8 @@ export type RecapBlock =
       formations?: Wellbore2DFormation[];
       trajectory?: Wellbore2DPoint[];
       caption?: string;
-    }
-  | { id: string; type: "image"; heading?: string; src: string; caption?: string; size: "small" | "medium" | "full" }
+    } & RecapBlockLayout
+  | { id: string; type: "image"; heading?: string; src: string; caption?: string; size?: "small" | "medium" | "full" } & RecapBlockLayout
   | { id: string; type: "page_break" };
 
 export type RecapFontFamily = "sans" | "serif" | "geometric" | "mono";
@@ -109,7 +147,7 @@ export type RecapMessage = {
   content: string;
   at: string;
   queued?: boolean;
-  attachments?: { name: string; mimeType: string; size?: number; pageCount?: number }[];
+  attachments?: { name: string; mimeType: string; size?: number; pageCount?: number; storageUrl?: string }[];
   toolTrace?: ToolTraceItem[];
 };
 
@@ -159,10 +197,13 @@ export type PendingAttachment = {
   text?: string;
   base64?: string;
   pageImages?: string[];
+  /** Persistent Firebase Storage download URL for image attachments, so Grok can place the photo on the page. */
+  storageUrl?: string;
 };
 
 export function createBlankDocState(): RecapDocState {
   return {
+    fontSize: "small",
     title: "Untitled Recap",
     reportTitle: "",
     wellName: "",

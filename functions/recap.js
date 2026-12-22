@@ -1,3 +1,4 @@
+import { dlsApprox } from "./wellplanner.js";
 // Helpers for the Recap mini app backend (functions/recap-functions.js).
 import * as XLSX from "xlsx";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -224,7 +225,7 @@ export function normalizeDocState(raw) {
 let blockSeq = 1;
 const nextBlockId = () => `blk_${Date.now().toString(36)}_${(blockSeq++).toString(36)}`;
 
-export function normalizeBlock(b) {
+function normalizeBlockBody(b) {
   if (!b || typeof b !== "object") return null;
   const id = typeof b.id === "string" && b.id.trim() ? b.id.trim() : nextBlockId();
   const type = String(b.type || "");
@@ -271,7 +272,7 @@ export function normalizeBlock(b) {
     return out;
   }
   if (type === "chart") {
-    const validTypes = ["line", "bar", "stacked_bar", "combo", "horizontal_bar"];
+    const validTypes = ["line", "bar", "stacked_bar", "combo", "horizontal_bar", "area", "pie", "donut"];
     const chartType = validTypes.includes(b.chartType) ? b.chartType : "line";
     const labels = Array.isArray(b.labels) ? b.labels.map((l) => clean(l)) : [];
     const series = Array.isArray(b.series)
@@ -300,8 +301,8 @@ export function normalizeBlock(b) {
       ? {
           name: clean(b.targetWell.name) || "Target Well",
           uwi: clean(b.targetWell.uwi),
-          lat: toNum(b.targetWell.lat, 55.82),
-          lng: toNum(b.targetWell.lng, -115.63),
+          lat: toNum(b.targetWell.lat, 0),
+          lng: toNum(b.targetWell.lng, 0),
         }
       : undefined;
     const offsetWells = Array.isArray(b.offsetWells)
@@ -313,8 +314,9 @@ export function normalizeBlock(b) {
           ...(toNum(w?.distanceKm, null) !== null ? { distanceKm: toNum(w.distanceKm) } : {}),
         })).filter((w) => w.lat !== null && w.lng !== null)
       : [];
-    const centerLat = toNum(b.centerLat, target?.lat ?? offsetWells[0]?.lat ?? 55.82);
-    const centerLng = toNum(b.centerLng, target?.lng ?? offsetWells[0]?.lng ?? -115.63);
+    // No linked well and no centre → keep 0/0 so the block shows its blank state instead of a sample Alberta location.
+    const centerLat = toNum(b.centerLat, target?.lat ?? offsetWells[0]?.lat ?? 0);
+    const centerLng = toNum(b.centerLng, target?.lng ?? offsetWells[0]?.lng ?? 0);
     const zoom = Math.max(5, Math.min(15, Math.round(toNum(b.zoom, 11))));
     const mapStyle = b.mapStyle === "satellite" ? "satellite" : "terrain";
     return {
@@ -332,8 +334,11 @@ export function normalizeBlock(b) {
   }
   if (type === "wellbore_3d") {
     const toNum = (v, fb = null) => { const n = Number(v); return Number.isFinite(n) ? n : fb; };
-    const mdTotal = Math.max(100, toNum(b.mdTotal, 3200));
-    const tvdTotal = Math.max(100, Math.min(mdTotal, toNum(b.tvdTotal, Math.round(mdTotal * 0.58))));
+    // 0 = blank block (manually inserted, no well linked yet) — never invent sample depths.
+    const mdRaw = toNum(b.mdTotal, null);
+    const blank = mdRaw === null ? !(Array.isArray(b.trajectory) && b.trajectory.length >= 2) : mdRaw <= 0;
+    const mdTotal = blank ? 0 : Math.max(100, mdRaw);
+    const tvdTotal = blank ? 0 : Math.max(100, Math.min(mdTotal, toNum(b.tvdTotal, Math.round(mdTotal * 0.58))));
     const kopMd = toNum(b.kopMd, null);
     const casingStrings = Array.isArray(b.casingStrings)
       ? b.casingStrings.slice(0, 8).map((c) => ({
@@ -365,8 +370,11 @@ export function normalizeBlock(b) {
   }
   if (type === "wellbore_2d") {
     const toNum = (v, fb = null) => { const n = Number(v); return Number.isFinite(n) ? n : fb; };
-    const mdTotal = Math.max(100, toNum(b.mdTotal, 3200));
-    const tvdTotal = Math.max(100, Math.min(mdTotal, toNum(b.tvdTotal, Math.round(mdTotal * 0.58))));
+    // 0 = blank block (manually inserted, no well linked yet) — never invent sample depths.
+    const mdRaw = toNum(b.mdTotal, null);
+    const blank = mdRaw === null ? !(Array.isArray(b.trajectory) && b.trajectory.length >= 2) : mdRaw <= 0;
+    const mdTotal = blank ? 0 : Math.max(100, mdRaw);
+    const tvdTotal = blank ? 0 : Math.max(100, Math.min(mdTotal, toNum(b.tvdTotal, Math.round(mdTotal * 0.58))));
     const kopMd = toNum(b.kopMd, null);
     const horizontalDeparture = toNum(b.horizontalDeparture, null);
     const casingStrings = Array.isArray(b.casingStrings)
@@ -405,17 +413,38 @@ export function normalizeBlock(b) {
     };
   }
   if (type === "image") {
-    const size = ["small", "medium", "full"].includes(b.size) ? b.size : "medium";
+    const size = ["small", "medium", "full"].includes(b.size) ? b.size : undefined;
     return {
       id,
       type: "image",
       heading: clean(b.heading),
-      src: typeof b.src === "string" ? b.src : "",
+      src: typeof b.src === "string" ? b.src.trim() : "",
       caption: clean(b.caption),
-      size,
+      ...(size ? { size } : {}),
     };
   }
   return null;
+}
+
+const VISUAL_BLOCK_TYPES = new Set(["image", "chart", "location_map", "wellbore_3d", "wellbore_2d"]);
+
+/** Keeps optional layout fields (width / height / align) that Grok or the editor set on a block. */
+export function normalizeBlock(b) {
+  const out = normalizeBlockBody(b);
+  if (!out || out.type === "page_break") return out;
+  if (b.width === "half" || b.width === "full") out.width = b.width;
+  else delete out.width;
+  if (VISUAL_BLOCK_TYPES.has(out.type) && ["sm", "md", "lg"].includes(b.height)) out.height = b.height;
+  else delete out.height;
+  if (out.type === "image") {
+    if (["left", "center", "right"].includes(b.align)) out.align = b.align;
+    else delete out.align;
+    if (!out.src && typeof b.url === "string" && b.url.trim()) out.src = b.url.trim();
+    if (out.src && !/^(https:\/\/|data:image\/)/i.test(out.src)) out.src = "";
+  } else {
+    delete out.align;
+  }
+  return out;
 }
 
 export function escapeHtml(s) {
@@ -706,4 +735,31 @@ export function summarizeWellDocuments(expanded) {
     .filter((e) => docCategory(e) !== "ticket")
     .map((e) => ({ name: String(e.name || e.key || ""), category: e.money ? "costSummary" : docCategory(e), date: dayWithYear(e.date), pdfUrl: e.pdfUrl || "" }))
     .slice(0, 80);
+}
+
+/**
+ * Recap tool convert_lsd_to_latlng: converts up to 50 Alberta DLS locations / UWIs
+ * (e.g. "10-25-067-11W5", "100/10-25-067-11W5/00") to approximate lat/lng using the same
+ * survey maths Well Planner uses (dlsApprox in wellplanner.js).
+ */
+export function convertLsdLocations(locations) {
+  const list = Array.isArray(locations) ? locations : (typeof locations === "string" ? [locations] : []);
+  return list.slice(0, 50).map((raw) => {
+    const location = String(raw ?? "").trim().slice(0, 80);
+    if (!location) return { location, lat: null, lng: null, ok: false, error: "Empty location." };
+    const hit = dlsApprox(location);
+    if (!hit) return { location, lat: null, lng: null, ok: false, error: "Could not read this as an LSD-Section-Township-Range W Meridian location." };
+    return { location, lat: hit.lat, lng: hit.lon, ok: true };
+  });
+}
+
+/** Surface coordinates of a Uniq Wells document. wellsApp/main/wells stores longitude as `lon`. */
+export function wellLatLng(root = {}, derived = (root && typeof root.derived === "object" && root.derived) || {}) {
+  const num = (v) => { if (v === null || v === undefined || v === "") return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+  const r = root || {};
+  const d = derived || {};
+  return {
+    lat: num(r.lat) ?? num(r.latitude) ?? num(r.surfaceLat) ?? num(d.lat) ?? null,
+    lng: num(r.lng) ?? num(r.lon) ?? num(r.longitude) ?? num(r.surfaceLng) ?? num(d.lng) ?? num(d.lon) ?? null,
+  };
 }

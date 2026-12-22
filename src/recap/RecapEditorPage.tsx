@@ -11,6 +11,7 @@ import { BrandLoader } from "../core/loaders";
 import RecapChat from "./RecapChat";
 import RecapDocument from "./RecapDocument";
 import { listDrafts, loadDraft, newDraftId, saveDraft } from "./draftsStore";
+import { base64ToBlob, blobToBase64, uploadRecapImage } from "./imageStore";
 import { loadTemplate } from "./templatesStore";
 import {
   createBlankDocState,
@@ -234,6 +235,29 @@ export default function RecapEditorPage() {
     scheduleSave(next, messagesRef.current, memoryRef.current);
   };
 
+  // Keyboard shortcuts: Cmd/Ctrl+Z = undo, Cmd/Ctrl+Shift+Z or Ctrl+Y = redo (document edits).
+  const undoRedoRef = useRef({ undo: handleUndo, redo: handleRedo });
+  useEffect(() => {
+    undoRedoRef.current = { undo: handleUndo, redo: handleRedo };
+  });
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      const isUndo = key === "z" && !e.shiftKey;
+      const isRedo = (key === "z" && e.shiftKey) || (key === "y" && !e.shiftKey);
+      if (!isUndo && !isRedo) return;
+      const el = (e.target as HTMLElement | null) || (document.activeElement as HTMLElement | null);
+      // Leave native text undo alone inside the Grok chat panel and inside form inputs.
+      if (el && (el.closest(".rc-chat-pane") || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
+      e.preventDefault();
+      if (isUndo) undoRedoRef.current.undo();
+      else undoRedoRef.current.redo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const handleNewDraft = () => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     queueRef.current = [];
@@ -255,15 +279,55 @@ export default function RecapEditorPage() {
     navigate("/recap/new", { replace: true });
   };
 
-  const runAgentTurn = async (prompt: string, attachments: PendingAttachment[], historyForCall: RecapMessage[]) => {
+  // Upload image attachments to Storage once so every photo gets a permanent URL Grok can place on the page.
+  const storeImageAttachments = async (attachments: PendingAttachment[]): Promise<PendingAttachment[]> => {
+    const out: PendingAttachment[] = [];
+    for (const att of attachments) {
+      if (!att.mimeType.startsWith("image/") || !att.base64 || att.storageUrl) {
+        out.push(att);
+        continue;
+      }
+      try {
+        const up = await uploadRecapImage(uid, draftIdRef.current, base64ToBlob(att.base64, att.mimeType), att.name);
+        if (up.stored) {
+          out.push({ ...att, storageUrl: up.url, base64: await blobToBase64(up.blob), mimeType: up.mimeType });
+          continue;
+        }
+      } catch {
+        // keep original attachment; Grok can still see it
+      }
+      out.push(att);
+    }
+    return out;
+  };
+
+  const runAgentTurn = async (rawPrompt: string, rawAttachments: PendingAttachment[], historyForCall: RecapMessage[], userMsgIds: string[] = []) => {
       inFlightRef.current = true;
       setBusy(true);
       setChatError("");
 
       const currentDoc = docStateRef.current;
       const currentMem = memoryRef.current;
+      const prompt = rawPrompt;
+      let attachments = rawAttachments;
 
       try {
+        attachments = await storeImageAttachments(rawAttachments);
+        if (userMsgIds.length && attachments.some((a) => a.storageUrl)) {
+          const stored = attachments.filter((a) => a.storageUrl);
+          const withThumbs = messagesRef.current.map((m) => {
+            if (!userMsgIds.includes(m.id) || !m.attachments) return m;
+            return {
+              ...m,
+              attachments: m.attachments.map((a) => {
+                const hit = stored.find((s) => s.name === a.name && s.mimeType.startsWith("image/"));
+                return hit?.storageUrl ? { ...a, storageUrl: hit.storageUrl } : a;
+              }),
+            };
+          });
+          setMessages(withThumbs);
+          messagesRef.current = withThumbs;
+        }
         const callAgent = httpsCallable<Record<string, unknown>, AgentResponse>(functions, "recapAgent", {
           timeout: 300_000,
         });
@@ -279,6 +343,7 @@ export default function RecapEditorPage() {
             ...(a.text !== undefined ? { text: a.text } : {}),
             ...(a.base64 !== undefined ? { base64: a.base64 } : {}),
             ...(a.pageImages?.length ? { pageImages: a.pageImages } : {}),
+            ...(a.storageUrl ? { storageUrl: a.storageUrl } : {}),
           })),
         });
 
@@ -340,7 +405,7 @@ export default function RecapEditorPage() {
           const combinedPrompt = drained.map((q) => q.prompt).filter(Boolean).join("\n\n");
           const combinedAtts = drained.flatMap((q) => q.attachments).slice(0, 5);
           const historyBeforeDrained = clearedMsgs.filter((m) => !drainedIds.has(m.id));
-          void runAgentTurn(combinedPrompt, combinedAtts, historyBeforeDrained);
+          void runAgentTurn(combinedPrompt, combinedAtts, historyBeforeDrained, drained.map((q) => q.msgId));
         } else {
           inFlightRef.current = false;
           setBusy(false);
@@ -373,7 +438,7 @@ export default function RecapEditorPage() {
       return;
     }
 
-    void runAgentTurn(prompt, attachments, historyBefore);
+    void runAgentTurn(prompt, attachments, historyBefore, [msgId]);
   };
 
   const handlePrintPdf = () => {
@@ -475,6 +540,8 @@ export default function RecapEditorPage() {
             onUndo={handleUndo}
             onRedo={handleRedo}
             onChange={handleDocChange}
+            uid={uid}
+            draftId={draftId}
           />
           <RecapChat
             messages={messages}

@@ -10,6 +10,8 @@ import {
   needsCompaction,
   extractXlsxText,
   normalizeDocState,
+  convertLsdLocations,
+  wellLatLng,
   summarizeWellDocuments,
   summarizeWellProducts,
   summarizeWellReports,
@@ -154,4 +156,25 @@ test("extractXlsxText parses CSV and XLSX buffers cleanly via SheetJS", async ()
   const out = extractXlsxText(csv);
   assert.match(out, /Barite | 10 | 325/);
   assert.match(out, /Lime | 5 | 90/);
+});
+
+test("convert_lsd_to_latlng converts 10-25-067-11W5 to valid Alberta lat/lng", () => {
+  const [hit, uwi, bad] = convertLsdLocations(["10-25-067-11W5", "100/10-25-067-11W5/00", "not a location"]);
+  assert.equal(hit.ok, true);
+  assert.equal(hit.location, "10-25-067-11W5");
+  assert.ok(hit.lat > 49 && hit.lat < 60, `lat ${hit.lat} should be in Alberta`);
+  assert.ok(hit.lng < -110 && hit.lng > -120, `lng ${hit.lng} should be west of W5`);
+  assert.equal(uwi.ok, true);
+  assert.equal(uwi.lat, hit.lat);
+  assert.equal(bad.ok, false);
+  assert.ok(bad.error);
+  const many = convertLsdLocations(Array.from({ length: 60 }, () => "10-25-067-11W5"));
+  assert.equal(many.length, 50);
+});
+
+test("get_uniq_well_detail reads longitude stored as root.lon / derived.lon", () => {
+  assert.deepEqual(wellLatLng({ lat: 54.8, lon: -115.5 }), { lat: 54.8, lng: -115.5 });
+  assert.deepEqual(wellLatLng({ derived: { lat: 53.1, lon: -114.2 } }), { lat: 53.1, lng: -114.2 });
+  assert.deepEqual(wellLatLng({ lng: -113, lon: -115 }), { lat: null, lng: -113 });
+  assert.deepEqual(wellLatLng({}), { lat: null, lng: null });
 });

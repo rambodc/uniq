@@ -62,8 +62,9 @@ export default function RecapWellbore2D({
 
   const W = 420;
   const H = 310;
-  const padL = 48;
-  const padR = 16;
+  // Wider left margin keeps the rotated "TVD (m)" title clear of the tick labels.
+  const padL = 54;
+  const padR = 22;
   const padT = 22;
   const padB = 38;
   const plotW = W - padL - padR;
@@ -83,6 +84,25 @@ export default function RecapWellbore2D({
     .join(" ");
 
   const kopPt = points.find((p) => p.tvd >= kopMd) || points[Math.floor(points.length / 3)];
+  const isEmpty = !(Number(block.mdTotal) > 0) && !(block.trajectory && block.trajectory.length >= 2);
+  if (isEmpty) {
+    return (
+      <div className="rc-wb-card">
+        <div className="rc-visual-head">
+          <div
+            className="rc-block-heading rc-editable"
+            contentEditable
+            suppressContentEditableWarning
+            onBlur={(e) => onChange({ ...block, heading: e.currentTarget.textContent?.trim() || "2D Directional & Casing Schematic" })}
+          >
+            {block.heading || "2D Directional & Casing Schematic"}
+          </div>
+        </div>
+        <div className="rc-visual-empty">No well linked yet — ask Grok to plot a well or enter details</div>
+      </div>
+    );
+  }
+
   const tdPt = points[points.length - 1];
 
   return (
@@ -108,7 +128,7 @@ export default function RecapWellbore2D({
           return (
             <g key={`t-${i}`}>
               <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="#f1f5f9" strokeWidth="1" />
-              <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="8.5" fill="#64748b">{t.toLocaleString()}</text>
+              <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="8.5" fill="#64748b" style={{ fontSize: "10px" }}>{t.toLocaleString()}</text>
             </g>
           );
         })}
@@ -117,16 +137,16 @@ export default function RecapWellbore2D({
           return (
             <g key={`d-${i}`}>
               <line x1={x} x2={x} y1={padT} y2={padT + plotH} stroke="#f1f5f9" strokeWidth="1" />
-              <text x={x} y={padT + plotH + 14} textAnchor="middle" fontSize="8.5" fill="#64748b">{d.toLocaleString()}</text>
+              <text x={x} y={padT + plotH + 14} textAnchor="middle" fontSize="8.5" fill="#64748b" style={{ fontSize: "10px" }}>{d.toLocaleString()}</text>
             </g>
           );
         })}
 
         {/* Axis labels */}
-        <text x={13} y={padT + plotH / 2} textAnchor="middle" fontSize="9" fontWeight="600" fill="#475569" transform={`rotate(-90 13 ${padT + plotH / 2})`}>
+        <text x={13} y={padT + plotH / 2} textAnchor="middle" fontSize="9" fontWeight="600" fill="#475569" transform={`rotate(-90 13 ${padT + plotH / 2})`} style={{ fontSize: "10.5px" }}>
           TVD (m)
         </text>
-        <text x={padL + plotW / 2} y={H - 6} textAnchor="middle" fontSize="9" fontWeight="600" fill="#475569">
+        <text x={padL + plotW / 2} y={H - 6} textAnchor="middle" fontSize="9" fontWeight="600" fill="#475569" style={{ fontSize: "10.5px" }}>
           Horizontal Departure (m)
         </text>
 
@@ -137,7 +157,7 @@ export default function RecapWellbore2D({
           return (
             <g key={`f-${i}`}>
               <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="#d97706" strokeOpacity="0.45" strokeWidth="1" strokeDasharray="4 3" />
-              <text x={W - padR - 4} y={y - 3} textAnchor="end" fontSize="8" fontWeight="600" fill="#b45309">{f.name}</text>
+              <text x={W - padR - 4} y={y - 3} textAnchor="end" fontSize="8" fontWeight="600" fill="#b45309" style={{ fontSize: "10px" }}>{f.name}</text>
             </g>
           );
         })}
@@ -156,7 +176,7 @@ export default function RecapWellbore2D({
             <g key={`c-${idx}`}>
               <path d={subD} fill="none" stroke={c.color} strokeWidth={idx === 0 ? 5.2 : 3.6} strokeLinecap="round" />
               <circle cx={xFor(shoe.dep)} cy={yFor(shoe.tvd)} r="3.5" fill={c.color} stroke="#ffffff" strokeWidth="1.2" />
-              <text x={xFor(shoe.dep) + 8} y={yFor(shoe.tvd) + 3} fontSize="8.2" fontWeight="600" fill={c.color}>
+              <text x={xFor(shoe.dep) + 8} y={yFor(shoe.tvd) + 3} fontSize="8.2" fontWeight="600" fill={c.color} style={{ fontSize: "10px" }}>
                 {c.name} · {Math.round(c.depthMd).toLocaleString()} m
               </text>
             </g>
@@ -164,18 +184,18 @@ export default function RecapWellbore2D({
         })}
 
         {/* Surface, KOP, and TD markers */}
-        <text x={padL + 4} y={padT - 6} fontSize="8.5" fontWeight="700" fill="#0f172a">Surface</text>
+        <text x={padL + 4} y={padT - 6} fontSize="8.5" fontWeight="700" fill="#0f172a" style={{ fontSize: "10px" }}>Surface</text>
         {kopPt && (
           <g>
             <circle cx={xFor(kopPt.dep)} cy={yFor(kopPt.tvd)} r="3.6" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
-            <text x={xFor(kopPt.dep) + 8} y={yFor(kopPt.tvd) + 3} fontSize="8.2" fontWeight="600" fill="#0369a1">
+            <text x={xFor(kopPt.dep) + 8} y={yFor(kopPt.tvd) + 3} fontSize="8.2" fontWeight="600" fill="#0369a1" style={{ fontSize: "10px" }}>
               KOP · {Math.round(kopMd).toLocaleString()} m
             </text>
           </g>
         )}
         <g>
           <circle cx={xFor(tdPt.dep)} cy={yFor(tdPt.tvd)} r="4" fill="#ea580c" stroke="#ffffff" strokeWidth="1.4" />
-          <text x={Math.min(W - padR - 4, xFor(tdPt.dep))} y={yFor(tdPt.tvd) + 14} textAnchor="end" fontSize="8.5" fontWeight="700" fill="#c2410c">
+          <text x={Math.min(W - padR - 4, xFor(tdPt.dep))} y={yFor(tdPt.tvd) + 14} textAnchor="end" fontSize="8.5" fontWeight="700" fill="#c2410c" style={{ fontSize: "10px" }}>
             TD {Math.round(mdTotal).toLocaleString()} m MD ({Math.round(tvdTotal).toLocaleString()} m TVD)
           </text>
         </g>
