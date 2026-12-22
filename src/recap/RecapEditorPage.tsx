@@ -384,18 +384,30 @@ export default function RecapEditorPage() {
   };
 
   return (
-    <div className="rc-workspace">
-      <header className="rc-topbar rc-no-print">
-        <div className="rc-top-left">
-          <Link to="/dashboard" className="rc-brand-link" aria-label="UniqEnergy Dashboard">
-            <img src="/logo-globe-centered.png" alt="UniqEnergy" className="rc-brand-globe" />
-          </Link>
-          <Link to="/dashboard" className="rc-back-pill">
-            <ArrowLeft size={14} /> Dashboard
-          </Link>
+    <div className="rc-shell" style={{ "--accent": "#0ea58a" } as React.CSSProperties}>
+      {/* Standard UniqEnergy top bar: logo + name left, theme + profile icon right */}
+      <header className="portal-bar rc-portal-bar rc-no-print">
+        <Link to="/dashboard" className="portal-brand">
+          <img src="/brand/uniqenergy-mark-64.png" alt="" width={32} height={32} />
+          <span>UniqEnergy</span>
+        </Link>
+        <div className="portal-bar-actions">
+          <ThemeToggle />
+          <BarAvatar />
+        </div>
+      </header>
+
+      {/* Back sits below the logo, like Profile / Contact Form; draft tools on the right */}
+      <div className="rc-editor-subbar rc-no-print">
+        <Link to="/recap" className="portal-back-link rc-editor-back">
+          <ArrowLeft size={18} aria-hidden="true" /> Back
+        </Link>
+        <div className="rc-editor-subbar-main">
           <span className="rc-app-badge">
-            <RecapIcon size={20} />
-            <span>Recap</span>
+            <span className="rc-app-icon-sm">
+              <RecapIcon size={16} />
+            </span>
+            <span className="rc-app-name">Recap</span>
           </span>
           <input
             type="text"
@@ -410,29 +422,26 @@ export default function RecapEditorPage() {
               <Layers size={11} aria-hidden="true" /> {templateName}
             </span>
           )}
-          <span className={`rc-save-pill is-${saveStatus}`} aria-live="polite">
+          <span className={`rc-save-badge is-${saveStatus}`} aria-live="polite">
             {saveStatus === "saving" && "Saving…"}
             {saveStatus === "saved" && <><Check size={12} /> Saved</>}
             {saveStatus === "error" && "Save failed"}
           </span>
         </div>
-
-        <div className="rc-top-right">
+        <div className="rc-top-right rc-editor-actions">
           <button type="button" className="rc-top-btn" onClick={() => navigate("/recap")}>
-            <FileText size={14} /> My Drafts{draftCount > 0 ? ` (${draftCount})` : ""}
+            <FileText size={14} /> <span>My Drafts{draftCount > 0 ? ` (${draftCount})` : ""}</span>
           </button>
           <button type="button" className="rc-top-btn" onClick={handleNewDraft}>
-            <Plus size={14} /> New
+            <Plus size={14} /> <span>New</span>
           </button>
           <button type="button" className="rc-top-btn is-primary" onClick={handlePrintPdf}>
-            <Download size={14} /> Download PDF
+            <Download size={14} /> <span>Download PDF</span>
           </button>
-          <ThemeToggle />
-          <BarAvatar />
         </div>
-      </header>
+      </div>
 
-      <div className="rc-mobile-tabs rc-no-print" role="tablist" aria-label="Recap view">
+      <div className="rc-mobile-switch rc-no-print" role="tablist" aria-label="Recap view">
         <button
           type="button"
           role="tab"
@@ -454,11 +463,11 @@ export default function RecapEditorPage() {
       </div>
 
       {loadingDraft ? (
-        <div className="rc-loading-center">
+        <div className="rc-editor-loading">
           <BrandLoader label="Loading draft…" />
         </div>
       ) : (
-        <main className={`rc-split is-mobile-${mobileTab}`}>
+        <main className={`rc-workspace is-mobile-${mobileTab}`}>
           <RecapDocument
             docState={docState}
             canUndo={undoStack.length > 0}
