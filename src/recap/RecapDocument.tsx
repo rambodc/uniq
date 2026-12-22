@@ -1,6 +1,9 @@
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Bold, Italic, Minus, Plus, Redo2, Replace, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BarChart3, Bold, Box, ChevronDown, ChevronUp, Gauge, GitBranch, Italic, MapPin, Minus, Plus, Redo2, Replace, SeparatorHorizontal, Table2, Type, Undo2, X } from "lucide-react";
 import RecapChart from "./RecapChart";
+import RecapLocationMap from "./RecapLocationMap";
+import RecapWellbore2D from "./RecapWellbore2D";
+import RecapWellbore3D from "./RecapWellbore3D";
 import { estimatePageCount, RECAP_FONT_SCALES, RECAP_FONT_STACKS, type RecapBlock, type RecapDocState, type RecapFontFamily, type RecapFontSize } from "./types";
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -28,6 +31,7 @@ export default function RecapDocument({
   onChange: (next: RecapDocState) => void;
 }) {
   const [zoom, setZoom] = useState(100);
+  const [insertOpen, setInsertOpen] = useState(false);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const [replacingBlockId, setReplacingBlockId] = useState<string | null>(null);
 
@@ -57,17 +61,106 @@ export default function RecapDocument({
     onChange({ ...docState, blocks: next });
   };
 
-  const addBlankTextBlock = () => {
-    const id = `blk_${Date.now().toString(36)}`;
+  const appendStarterBlock = (block: RecapBlock) => {
     onChange({
       ...docState,
       reportTitle: docState.reportTitle || "Post-Well Drilling Fluid Recap",
-      blocks: [
-        ...docState.blocks,
-        { id, type: "text", heading: "Executive Summary", html: "<p>Click here to start typing…</p>" },
-      ],
+      blocks: [...docState.blocks, block],
     });
   };
+
+  const insertStarter = (kind: "kpi" | "map" | "wb3d" | "wb2d" | "chart" | "table" | "text" | "page_break") => {
+    const id = `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+    if (kind === "kpi") {
+      appendStarterBlock({
+        id,
+        type: "kpi_row",
+        heading: "Key Performance Indicators",
+        items: [
+          { label: "Total Depth", value: "3,480 m MD", subtext: "1,920 m TVD" },
+          { label: "Drilling Days", value: "14.5 Days", subtext: "On schedule" },
+          { label: "Total Mud Cost", value: "$148,620", subtext: "Product + services" },
+          { label: "Cost per Metre", value: "$42.71 / m", subtext: "18.4 m³ Losses" },
+        ],
+      });
+    } else if (kind === "map") {
+      appendStarterBlock({
+        id,
+        type: "location_map",
+        heading: "Well Location Map",
+        centerLat: 55.82,
+        centerLng: -115.63,
+        zoom: 11,
+        mapStyle: "terrain",
+        targetWell: { name: docState.wellName || "Target Well", lat: 55.82, lng: -115.63 },
+        offsetWells: [],
+        caption: "Target well and offset UniqEnergy wells",
+      });
+    } else if (kind === "wb3d") {
+      appendStarterBlock({
+        id,
+        type: "wellbore_3d",
+        heading: "3D Wellbore View",
+        wellName: docState.wellName || "Wellbore",
+        mdTotal: 3480,
+        tvdTotal: 1920,
+        kopMd: 1300,
+        casingStrings: [
+          { name: "Surface Csg", depthMd: 420 },
+          { name: "Intermediate", depthMd: 1680 },
+          { name: "Production", depthMd: 3480 },
+        ],
+      });
+    } else if (kind === "wb2d") {
+      appendStarterBlock({
+        id,
+        type: "wellbore_2d",
+        heading: "2D Directional & Casing Schematic",
+        wellName: docState.wellName || "Wellbore",
+        mdTotal: 3480,
+        tvdTotal: 1920,
+        kopMd: 1300,
+        horizontalDeparture: 1850,
+        casingStrings: [
+          { name: "Surface Casing", depthMd: 420, depthTvd: 420 },
+          { name: "Intermediate Casing", depthMd: 1680, depthTvd: 1600 },
+        ],
+      });
+    } else if (kind === "chart") {
+      appendStarterBlock({
+        id,
+        type: "chart",
+        heading: "Depth vs. Days",
+        chartType: "line",
+        xLabel: "Days from Spud",
+        yLabel: "Measured Depth (m)",
+        labels: ["Day 1", "Day 3", "Day 6", "Day 9", "Day 12", "Day 15"],
+        series: [
+          { name: "Actual", values: [420, 1180, 1950, 2560, 3120, 3480] },
+          { name: "Plan", values: [400, 1050, 1800, 2400, 2950, 3400], dashed: true },
+        ],
+      });
+    } else if (kind === "table") {
+      appendStarterBlock({
+        id,
+        type: "table",
+        heading: "Summary Table",
+        columns: ["Interval", "Mud System", "Density (kg/m³)", "Cost"],
+        rows: [
+          ["Surface", "Gel-Chem", "1,040", "$19,250"],
+          ["Intermediate", "Invert Emulsion", "1,140", "$46,970"],
+          ["Main Hole", "Invert Emulsion", "1,180", "$82,400"],
+        ],
+        totalRow: ["Total", "—", "—", "$148,620"],
+      });
+    } else if (kind === "page_break") {
+      appendStarterBlock({ id, type: "page_break" });
+    } else {
+      appendStarterBlock({ id, type: "text", heading: "Executive Summary", html: "<p>Click here to start typing…</p>" });
+    }
+  };
+
+  const addBlankTextBlock = () => insertStarter("text");
 
   const execFormat = (cmd: "bold" | "italic") => {
     if (typeof document !== "undefined") {
@@ -140,6 +233,15 @@ export default function RecapDocument({
             <option value="normal">Normal</option>
             <option value="large">Large</option>
           </select>
+          <span className="rc-tool-sep" />
+          <button
+            type="button"
+            className={`rc-insert-toggle${insertOpen ? " is-open" : ""}`}
+            onClick={() => setInsertOpen((v) => !v)}
+            aria-expanded={insertOpen}
+          >
+            <Plus size={13} /> Insert Block {insertOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
         </div>
 
         <div className="rc-tool-group">
@@ -175,6 +277,20 @@ export default function RecapDocument({
           </span>
         </div>
       </div>
+
+      {insertOpen && (
+        <div className="rc-insert-strip rc-no-print" role="toolbar" aria-label="Insert block">
+          <span className="rc-insert-label">INSERT BLOCK</span>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("kpi")}><Gauge size={13} /> KPI Strip</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("map")}><MapPin size={13} /> Location Map</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("wb3d")}><Box size={13} /> 3D Wellbore</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("wb2d")}><GitBranch size={13} /> 2D Schematic</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("chart")}><BarChart3 size={13} /> Charts</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("table")}><Table2 size={13} /> Table</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("text")}><Type size={13} /> Text</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("page_break")}><SeparatorHorizontal size={13} /> Page Break</button>
+        </div>
+      )}
 
       <input
         ref={replaceInputRef}
@@ -525,6 +641,18 @@ export default function RecapDocument({
 
                     {block.type === "chart" && (
                       <RecapChart block={block} onChange={(nextChart) => updateBlock(block.id, nextChart)} />
+                    )}
+
+                    {block.type === "location_map" && (
+                      <RecapLocationMap block={block} onChange={(nextMap) => updateBlock(block.id, nextMap)} />
+                    )}
+
+                    {block.type === "wellbore_3d" && (
+                      <RecapWellbore3D block={block} onChange={(nextWb) => updateBlock(block.id, nextWb)} />
+                    )}
+
+                    {block.type === "wellbore_2d" && (
+                      <RecapWellbore2D block={block} onChange={(nextWb) => updateBlock(block.id, nextWb)} />
                     )}
 
                     {block.type === "image" && (

@@ -19,6 +19,8 @@ export type AuthState = {
   can: (app: MiniAppId) => boolean;
   /** Wells Inventory shows list prices next to quantities for this user (a per-user switch, off by default). */
   showPricing: boolean;
+  /** Per-super-admin Builder option: show the floating Report button at the bottom right of portal pages. */
+  showReportButton: boolean;
   /** True when signed in via a partner embed Custom Auth Token (external: true claim). */
   isExternal?: boolean;
   /** Partner app IDs granted on the external token (e.g. ["uniq-wells"] or ["inventory"]). */
@@ -123,6 +125,7 @@ function AuthProviderLive({ children }: { children: ReactNode }) {
         accessLoading: false,
         can: (app) => externalAccess.miniApps.includes(app),
         showPricing: false,
+        showReportButton: false,
         isExternal: true,
         allowedPartnerApps: externalAccess.allowedPartnerApps,
         logout: () => { clearWellsListState(); return signOut(auth); },
@@ -145,6 +148,7 @@ function AuthProviderLive({ children }: { children: ReactNode }) {
       accessLoading: Boolean(user && (!claimsReady || (verified && !ready))),
       can: (app) => miniApps.includes(app),
       showPricing: ready?.showPricing === true,
+      showReportButton: ready?.showReportButton === true,
       isExternal: false,
       allowedPartnerApps: [],
       logout: () => { clearWellsListState(); return signOut(auth); },

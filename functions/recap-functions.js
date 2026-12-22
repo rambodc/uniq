@@ -4,13 +4,13 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { applicationDefault } from "firebase-admin/app";
-import { callable, db, requireMiniApp } from "./core.js";
+import { callable, db, requireMiniApp, requireSuperAdmin } from "./core.js";
 import { readIndexBundle } from "./wells-bundles.js";
 import {
   applyDocMutation,
   CHAT_URL,
   expandOneDocWell,
-  extractPdfText,
+  extractPdfWithMeta,
   extractXlsxText,
   formatDateWithYear,
   formatRigLabel,
@@ -198,6 +198,10 @@ async function toolGetUniqWellDetail(args = {}) {
       spudDate: formatDateWithYear(derived.spudDay || root.spud_date),
       releaseDate: formatDateWithYear(derived.releasedDay || root.released_date),
       td: num(root.totalDepth) ?? (reports.length ? Math.max(...reports.map((r) => r.depthMd || 0)) || null : null),
+      tvd: reports.length ? Math.max(...reports.map((r) => r.depthTvd || 0)) || null : null,
+      lat: num(root.lat) ?? num(root.latitude) ?? num(root.surfaceLat) ?? num(derived.lat) ?? null,
+      lng: num(root.lng) ?? num(root.longitude) ?? num(root.surfaceLng) ?? num(derived.lng) ?? null,
+      surfaceLocation: root.surfaceLocation || root.surface_location || "",
       reportCount: reports.length,
       firstReportDate: reports[0]?.date || "",
       lastReportDate: reports[reports.length - 1]?.date || "",
@@ -451,7 +455,7 @@ const TOOLS = [
     type: "function",
     function: {
       name: "append_blocks",
-      description: "Add one or more sections/blocks to the PDF document (at the end, or after a specific blockId). Supported block types: well_info, text, kpi_row, table, chart, image, page_break.",
+      description: "Add one or more sections/blocks to the PDF document (at the end, or after a specific blockId). Supported block types: well_info, text, kpi_row, table, chart, location_map, wellbore_3d, wellbore_2d, image, page_break.",
       parameters: {
         type: "object",
         required: ["blocks"],
@@ -463,16 +467,17 @@ const TOOLS = [
               type: "object",
               required: ["type"],
               properties: {
-                type: { type: "string", enum: ["well_info", "text", "kpi_row", "table", "chart", "image", "page_break"] },
+                type: { type: "string", enum: ["well_info", "text", "kpi_row", "table", "chart", "location_map", "wellbore_3d", "wellbore_2d", "image", "page_break"] },
                 heading: { type: "string" },
                 html: { type: "string", description: "For text blocks: clean HTML (<p>, <ul>, <li>, <strong>, <em>)" },
                 items: { type: "array", items: { type: "object", properties: { label: { type: "string" }, value: { type: "string" }, subtext: { type: "string" } } } },
                 columns: { type: "array", items: { type: "string" } },
                 rows: { type: "array", items: { type: "array", items: { type: "string" } } },
                 totalRow: { type: "array", items: { type: "string" } },
-                chartType: { type: "string", enum: ["line", "bar"] },
+                chartType: { type: "string", enum: ["line", "bar", "stacked_bar", "combo", "horizontal_bar"] },
                 xLabel: { type: "string" },
                 yLabel: { type: "string" },
+                y2Label: { type: "string", description: "Right Y-axis label for combo charts" },
                 labels: { type: "array", items: { type: "string" } },
                 series: {
                   type: "array",
@@ -482,9 +487,24 @@ const TOOLS = [
                       name: { type: "string" },
                       values: { type: "array", items: { type: ["number", "null"] } },
                       dashed: { type: "boolean" },
+                      asLine: { type: "boolean", description: "For combo charts: render this series as a line on the right Y-axis" },
                     },
                   },
                 },
+                centerLat: { type: "number" },
+                centerLng: { type: "number" },
+                zoom: { type: "number" },
+                mapStyle: { type: "string", enum: ["terrain", "satellite"] },
+                targetWell: { type: "object", properties: { name: { type: "string" }, uwi: { type: "string" }, lat: { type: "number" }, lng: { type: "number" } } },
+                offsetWells: { type: "array", items: { type: "object", properties: { name: { type: "string" }, uwi: { type: "string" }, lat: { type: "number" }, lng: { type: "number" }, distanceKm: { type: "number" } } } },
+                wellName: { type: "string" },
+                mdTotal: { type: "number" },
+                tvdTotal: { type: "number" },
+                kopMd: { type: "number" },
+                horizontalDeparture: { type: "number" },
+                casingStrings: { type: "array", items: { type: "object", properties: { name: { type: "string" }, depthMd: { type: "number" }, depthTvd: { type: "number" }, color: { type: "string" } } } },
+                formations: { type: "array", items: { type: "object", properties: { name: { type: "string" }, tvd: { type: "number" } } } },
+                trajectory: { type: "array", items: { type: "object", properties: { md: { type: "number" }, tvd: { type: "number" }, ns: { type: "number" }, ew: { type: "number" }, dep: { type: "number" } } } },
                 src: { type: "string" },
                 caption: { type: "string" },
                 size: { type: "string", enum: ["small", "medium", "full"] },
@@ -540,7 +560,27 @@ const TOOLS = [
   },
 ];
 
-function buildSystemPrompt(docState, memorySummary) {
+function buildTemplatePromptBlock(tpl) {
+  const lines = [
+    `ACTIVE COMPANY TEMPLATE: ${tpl.name || "Untitled Template"} (Doc Type: ${tpl.docType || "recap"})`,
+  ];
+  if (tpl.description) lines.push(`Template Summary: ${tpl.description}`);
+  if (tpl.instructions) {
+    lines.push("TEMPLATE INSTRUCTIONS (FOLLOW CLOSELY):");
+    lines.push(String(tpl.instructions).slice(0, 6000));
+  }
+  const examples = Array.isArray(tpl.examples) ? tpl.examples.slice(0, 3) : [];
+  if (examples.length) {
+    lines.push("REFERENCE EXAMPLE DOCUMENTS (Mirror the section flow, visual hierarchy, and tone — NEVER copy numbers, dates, or well names from these examples; always pull fresh data for the requested well):");
+    for (const ex of examples) {
+      const snippet = String(ex.extractedText || "").trim().slice(0, 5500);
+      lines.push(`[Example: ${ex.name || "example.pdf"}${ex.pageCount ? ` · ${ex.pageCount} pages` : ""}]\n${snippet || "(No text extracted)"}`);
+    }
+  }
+  return lines.join("\n") + "\n";
+}
+
+function buildSystemPrompt(docState, memorySummary, templateDoc = null) {
   const blockSummary = docState.blocks.map((b, i) => ({
     index: i,
     id: b.id,
@@ -559,7 +599,13 @@ function buildSystemPrompt(docState, memorySummary) {
     "- Start with search_uniq_wells to find wellIds, then call get_uniq_well_detail with only the sections you need.",
     "- When the user asks to add, build, update, compare, or fix anything for the report, call the document editing tools (set_document_header, append_blocks, update_block, delete_blocks, reorder_blocks) directly so the PDF updates live.",
     "- You can answer questions in chat without modifying the PDF if the user is just asking a question, or both answer and add clean sections when they ask for report content.",
-    "- Keep PDF sections crisp, executive-ready, and information-dense (concise tables, KPI rows, clean SVG line/bar charts, tight bullet points).",
+    "- Keep PDF sections crisp, executive-ready, and information-dense (concise tables, KPI rows, location maps, 3D & 2D wellbore schematics, expanded charts, manual page breaks, tight bullet points).",
+    "- VISUAL BLOCKS YOU CAN INSERT:",
+    "  * location_map: real printable well location map (targetWell + offsetWells with lat/lng). Pull real coordinates from get_uniq_well_detail or AER BigQuery aer.aer_st37_surface_hole (sh_actual_latitude, sh_actual_longitude).",
+    "  * wellbore_3d: interactive 3D wellbore view (mdTotal, tvdTotal, kopMd, casingStrings, optional survey trajectory).",
+    "  * wellbore_2d: 2D TVD vs. Horizontal Departure & casing schematic (mdTotal, tvdTotal, kopMd, horizontalDeparture, casingStrings, formations).",
+    "  * chart: supports line (multi-series e.g. Depth vs. Days with dashed plan/offset), bar, stacked_bar (e.g. Cost by Interval & Product Category), combo (bars on left Y-axis + asLine:true on right Y-axis, e.g. Daily vs. Cumulative Cost), and horizontal_bar (ranked Top Products by Spend).",
+    "  * page_break: inserts a clean manual PDF page break between major sections.",
     "",
     "STRICT CUSTOMER-FACING PDF RULES (NEVER VIOLATE IN ANY PDF BLOCK):",
     "1. NEVER mention Grok, AI, assistant, database, Firestore, BigQuery, or where information came from inside any PDF block.",
@@ -579,6 +625,7 @@ function buildSystemPrompt(docState, memorySummary) {
     "- aer.aer_oil_pressure_tests: uwi_key, test_date, test_type_desc, mpp_pressure_kpa, mid_point_perf_depth_m",
     "- ags.gfa_v4_picks: geological formation tops",
     "",
+    templateDoc ? buildTemplatePromptBlock(templateDoc) : "",
     memorySummary ? `CONVERSATION MEMORY SUMMARY (older turns compacted):\n${memorySummary}\n` : "",
     `CURRENT PDF DOCUMENT STATE:\n${JSON.stringify({ header: { title: docState.title, reportTitle: docState.reportTitle, wellName: docState.wellName, subtitle: docState.subtitle, dateRange: docState.dateRange }, blocks: blockSummary })}`,
   ].filter(Boolean).join("\n");
@@ -635,32 +682,75 @@ async function compactSessionIfNeeded(apiKey, history, existingSummary) {
   }
 }
 
-function parseAttachments(attachments) {
+function inferImageMime(name, mime) {
+  if (mime.startsWith("image/")) return mime;
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".gif")) return "image/gif";
+  return "";
+}
+
+async function parseAttachments(attachments) {
   if (!Array.isArray(attachments) || !attachments.length) return { textBlocks: [], imageUrls: [] };
   const textBlocks = [];
   const imageUrls = [];
-  for (const att of attachments.slice(0, 4)) {
+  for (const att of attachments.slice(0, 5)) {
     if (!att || typeof att !== "object") continue;
     const name = String(att.name || "attachment").slice(0, 120);
     const mime = String(att.mimeType || "").toLowerCase();
+    const lower = name.toLowerCase();
+
     if (typeof att.text === "string" && att.text.trim()) {
-      textBlocks.push(`[Attached file: ${name}]\n${att.text.trim().slice(0, 18_000)}`);
+      textBlocks.push(`[Attached file: ${name}]\n${att.text.trim().slice(0, 22_000)}`);
       continue;
     }
+
+    const imgMime = inferImageMime(name, mime);
+    if (imgMime && typeof att.base64 === "string" && att.base64) {
+      imageUrls.push({ name, url: `data:${imgMime};base64,${att.base64}` });
+      continue;
+    }
+
+    const isPdf = mime === "application/pdf" || lower.endsWith(".pdf");
+    const isSheet = mime.includes("spreadsheet") || mime.includes("excel") || lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".csv");
+
+    if (isPdf) {
+      let extractedText = "";
+      let pageCount = 0;
+      if (typeof att.base64 === "string" && att.base64) {
+        const buf = Buffer.from(att.base64, "base64");
+        const parsed = await extractPdfWithMeta(buf);
+        extractedText = parsed.text;
+        pageCount = parsed.pageCount;
+      }
+      const pageImgs = Array.isArray(att.pageImages)
+        ? att.pageImages.filter((u) => typeof u === "string" && u.startsWith("data:image/")).slice(0, 4)
+        : [];
+      if (pageImgs.length && extractedText.length < 400) {
+        for (let i = 0; i < pageImgs.length; i++) {
+          imageUrls.push({ name: `${name} (page ${i + 1})`, url: pageImgs[i] });
+        }
+      }
+      const pageLabel = pageCount ? ` (${pageCount} ${pageCount === 1 ? "page" : "pages"})` : "";
+      if (extractedText) {
+        textBlocks.push(`[Attached PDF: ${name}${pageLabel}]\n${extractedText}`);
+      } else if (pageImgs.length) {
+        textBlocks.push(`[Attached PDF: ${name}${pageLabel}] (Scanned/visual PDF — ${pageImgs.length} rendered page image(s) attached for vision reading.)`);
+      } else {
+        textBlocks.push(`[Attached PDF: ${name}${pageLabel}] (PDF contained no extractable text — may be a scanned image.)`);
+      }
+      continue;
+    }
+
     if (typeof att.base64 !== "string" || !att.base64) continue;
-    if (mime.startsWith("image/")) {
-      imageUrls.push({ name, url: `data:${mime};base64,${att.base64}` });
-      continue;
-    }
     const buf = Buffer.from(att.base64, "base64");
-    if (mime.includes("spreadsheet") || name.toLowerCase().endsWith(".xlsx")) {
+    if (isSheet) {
       const extracted = extractXlsxText(buf);
-      textBlocks.push(`[Attached Excel: ${name}]\n${extracted || "(No readable worksheet cells extracted.)"}`);
-    } else if (mime === "application/pdf" || name.toLowerCase().endsWith(".pdf")) {
-      const extracted = extractPdfText(buf);
-      textBlocks.push(`[Attached PDF: ${name}]\n${extracted || "(PDF contained no extractable text — may be scanned image.)"}`);
+      textBlocks.push(`[Attached Spreadsheet: ${name}]\n${extracted || "(No readable worksheet cells extracted.)"}`);
     } else {
-      textBlocks.push(`[Attached file: ${name}]\n${buf.toString("utf8").slice(0, 18_000)}`);
+      textBlocks.push(`[Attached file: ${name}]\n${buf.toString("utf8").slice(0, 22_000)}`);
     }
   }
   return { textBlocks, imageUrls };
@@ -738,8 +828,15 @@ export const recapAgent = onCall(
       : [];
     const existingSummary = typeof request.data?.memorySummary === "string" ? request.data.memorySummary.slice(0, 2500) : "";
 
+    const templateId = typeof request.data?.templateId === "string" ? request.data.templateId.trim().slice(0, 120) : "";
+    let templateDoc = null;
+    if (templateId) {
+      const tplSnap = await db.collection("recapApp").doc("main").collection("templates").doc(templateId).get().catch(() => null);
+      if (tplSnap?.exists) templateDoc = tplSnap.data();
+    }
+
     const { memorySummary, trimmedMessages, compacted } = await compactSessionIfNeeded(apiKey, rawHistory, existingSummary);
-    const { textBlocks, imageUrls } = parseAttachments(attachments);
+    const { textBlocks, imageUrls } = await parseAttachments(attachments);
 
     const userText = [prompt || "Please review the attached file(s).", ...textBlocks].join("\n\n");
     const userMsgContent = imageUrls.length
@@ -750,7 +847,7 @@ export const recapAgent = onCall(
       : userText;
 
     const llmMessages = [
-      { role: "system", content: buildSystemPrompt(docState, memorySummary) },
+      { role: "system", content: buildSystemPrompt(docState, memorySummary, templateDoc) },
       ...trimmedMessages,
       { role: "user", content: userMsgContent },
     ];
@@ -781,7 +878,7 @@ export const recapAgent = onCall(
       llmMessages.push(...toolResults);
 
       // Refresh system prompt with updated docState block IDs for subsequent rounds
-      llmMessages[0] = { role: "system", content: buildSystemPrompt(docState, memorySummary) };
+      llmMessages[0] = { role: "system", content: buildSystemPrompt(docState, memorySummary, templateDoc) };
     }
 
     if (!finalReply) {
@@ -799,5 +896,19 @@ export const recapAgent = onCall(
       memorySummary,
       ...(compacted ? { trimmedMessages } : {}),
     };
+  }
+);
+
+/** Admin-only callable: extracts text & page count from an uploaded reference example PDF for a Recap template. */
+export const recapExtractTemplatePdf = onCall(
+  { ...callable, timeoutSeconds: 60, memory: "512MiB" },
+  async (request) => {
+    await requireSuperAdmin(request);
+    const base64 = typeof request.data?.base64 === "string" ? request.data.base64 : "";
+    if (!base64) throw new HttpsError("invalid-argument", "Missing PDF data.");
+    if (base64.length > 28_000_000) throw new HttpsError("invalid-argument", "PDF is too large (max ~20 MB).");
+    const buf = Buffer.from(base64, "base64");
+    const { text, pageCount } = await extractPdfWithMeta(buf, 28_000);
+    return { text, pageCount };
   }
 );

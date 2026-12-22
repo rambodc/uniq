@@ -69,6 +69,23 @@ service firebase.storage {
         && user.email == request.auth.token.email.lower()
         && user.type == "super_admin";
     }
+    // Recap admin reference example PDFs: readable by anyone with Recap access, writable only by super admins (<= 25 MB).
+    function canOpenRecap() {
+      let user = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && user.disabled != true
+        && user.email == request.auth.token.email.lower()
+        && (user.type == "super_admin" || (user.miniApps is list && user.miniApps.hasAny(["recap"])));
+    }
+    match /recapApp/templates/{templateId}/{allPaths=**} {
+      allow read: if canOpenRecap();
+      allow create, update: if isSuperAdmin() && request.resource.size < 25 * 1024 * 1024;
+      allow delete: if isSuperAdmin();
+    }
+
     match /builder/{uid}/{allPaths=**} {
       allow read: if request.auth != null
         && request.auth.uid == uid

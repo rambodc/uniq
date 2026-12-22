@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { httpsCallable } from "firebase/functions";
-import { ArrowLeft, Check, Download, FileText, Plus, Sparkles } from "lucide-react";
+import { ArrowLeft, Check, Download, FileText, Layers, Plus, Sparkles } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import BarAvatar from "../auth/BarAvatar";
 import RecapIcon from "../auth/RecapIcon";
@@ -11,6 +11,7 @@ import { BrandLoader } from "../core/loaders";
 import RecapChat from "./RecapChat";
 import RecapDocument from "./RecapDocument";
 import { listDrafts, loadDraft, newDraftId, saveDraft } from "./draftsStore";
+import { loadTemplate } from "./templatesStore";
 import {
   createBlankDocState,
   type PendingAttachment,
@@ -27,6 +28,12 @@ type AgentResponse = {
   trimmedMessages?: { role: "user" | "assistant"; content: string }[];
 };
 
+type QueuedTurn = {
+  msgId: string;
+  prompt: string;
+  attachments: PendingAttachment[];
+};
+
 const MAX_UNDO = 30;
 
 export default function RecapEditorPage() {
@@ -34,11 +41,16 @@ export default function RecapEditorPage() {
   const uid = user?.uid || "";
   const navigate = useNavigate();
   const draftParam = useParams().draftId || "";
+  const [searchParams] = useSearchParams();
+  const templateParam = searchParams.get("template") || "";
 
   const [draftId, setDraftId] = useState<string>(() => draftParam || newDraftId());
   const [persisted, setPersisted] = useState<boolean>(Boolean(draftParam));
   const [createdAt, setCreatedAt] = useState<string>("");
   const [draftCount, setDraftCount] = useState<number>(0);
+
+  const [templateId, setTemplateId] = useState<string>(templateParam);
+  const [templateName, setTemplateName] = useState<string>("");
 
   const [docState, setDocState] = useState<RecapDocState>(createBlankDocState);
   const [undoStack, setUndoStack] = useState<RecapDocState[]>([]);
@@ -50,12 +62,34 @@ export default function RecapEditorPage() {
   const [loadedDraftParam, setLoadedDraftParam] = useState<string>("");
   const loadingDraft = Boolean(draftParam && loadedDraftParam !== draftParam);
   const [busy, setBusy] = useState<boolean>(false);
+  const [queuedCount, setQueuedCount] = useState<number>(0);
   const [chatError, setChatError] = useState<string>("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [mobileTab, setMobileTab] = useState<"doc" | "grok">("doc");
 
   const saveTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef<boolean>(false);
+
+  // Refs for sequential queued chat turns so 2+ rapid messages never drop or use stale state
+  const inFlightRef = useRef<boolean>(false);
+  const queueRef = useRef<QueuedTurn[]>([]);
+  const docStateRef = useRef<RecapDocState>(docState);
+  const messagesRef = useRef<RecapMessage[]>(messages);
+  const memoryRef = useRef<string>(memorySummary);
+  const draftIdRef = useRef<string>(draftId);
+  const persistedRef = useRef<boolean>(persisted);
+  const createdAtRef = useRef<string>(createdAt);
+  const templateRef = useRef<{ id: string; name: string }>({ id: templateId, name: templateName });
+
+  useEffect(() => {
+    docStateRef.current = docState;
+    messagesRef.current = messages;
+    memoryRef.current = memorySummary;
+    draftIdRef.current = draftId;
+    persistedRef.current = persisted;
+    createdAtRef.current = createdAt;
+    templateRef.current = { id: templateId, name: templateName };
+  }, [docState, messages, memorySummary, draftId, persisted, createdAt, templateId, templateName]);
 
   // Load draft count for the top bar button
   useEffect(() => {
@@ -67,7 +101,21 @@ export default function RecapEditorPage() {
     return () => { cancelled = true; };
   }, [uid, persisted]);
 
-  // Load specific draft if ?draft=<id> is in the URL
+  // Load template metadata when starting /recap/new?template=<id>
+  useEffect(() => {
+    if (draftParam || !templateParam) return;
+    let cancelled = false;
+    loadTemplate(templateParam)
+      .then((tpl) => {
+        if (cancelled || !tpl) return;
+        setTemplateId(tpl.id);
+        setTemplateName(tpl.name);
+      })
+      .catch(() => { /* non-fatal */ });
+    return () => { cancelled = true; };
+  }, [draftParam, templateParam]);
+
+  // Load specific draft if /recap/draft/:draftId is in the URL
   useEffect(() => {
     if (!uid || !draftParam) return;
     let cancelled = false;
@@ -78,6 +126,8 @@ export default function RecapEditorPage() {
           setDraftId(found.id);
           setPersisted(true);
           setCreatedAt(found.createdAt || "");
+          setTemplateId(found.templateId || "");
+          setTemplateName(found.templateName || "");
           setDocState(found.docState);
           setMessages(found.messages);
           setMemorySummary(found.memorySummary);
@@ -87,6 +137,8 @@ export default function RecapEditorPage() {
         } else {
           setDraftId(newDraftId());
           setPersisted(false);
+          setTemplateId("");
+          setTemplateName("");
           setDocState(createBlankDocState());
           setMessages([]);
           setMemorySummary("");
@@ -105,7 +157,8 @@ export default function RecapEditorPage() {
       nextMsgs: RecapMessage[],
       nextMem: string,
       wasPersisted: boolean,
-      existingCreatedAt: string
+      existingCreatedAt: string,
+      tpl?: { id: string; name: string }
     ) => {
       if (!uid) return;
       setSaveStatus("saving");
@@ -114,11 +167,17 @@ export default function RecapEditorPage() {
           docState: nextDoc,
           messages: nextMsgs,
           memorySummary: nextMem,
+          templateId: tpl?.id || undefined,
+          templateName: tpl?.name || undefined,
           createdAt: existingCreatedAt || undefined,
         });
-        if (!existingCreatedAt) setCreatedAt(ts);
+        if (!existingCreatedAt) {
+          setCreatedAt(ts);
+          createdAtRef.current = ts;
+        }
         if (!wasPersisted) {
           setPersisted(true);
+          persistedRef.current = true;
           setDraftCount((c) => c + 1);
           navigate(`/recap/draft/${encodeURIComponent(idToSave)}`, { replace: true });
         }
@@ -135,10 +194,10 @@ export default function RecapEditorPage() {
       dirtyRef.current = true;
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {
-        void persistNow(draftId, nextDoc, nextMsgs, nextMem, persisted, createdAt);
+        void persistNow(draftIdRef.current, nextDoc, nextMsgs, nextMem, persistedRef.current, createdAtRef.current, templateRef.current);
       }, 650);
     },
-    [draftId, persisted, createdAt, persistNow]
+    [persistNow]
   );
 
   useEffect(() => {
@@ -151,7 +210,8 @@ export default function RecapEditorPage() {
     setUndoStack((prev) => [...prev.slice(-(MAX_UNDO - 1)), docState]);
     setRedoStack([]);
     setDocState(next);
-    scheduleSave(next, messages, memorySummary);
+    docStateRef.current = next;
+    scheduleSave(next, messagesRef.current, memoryRef.current);
   };
 
   const handleUndo = () => {
@@ -160,7 +220,8 @@ export default function RecapEditorPage() {
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((s) => [...s, docState]);
     setDocState(prev);
-    scheduleSave(prev, messages, memorySummary);
+    docStateRef.current = prev;
+    scheduleSave(prev, messagesRef.current, memoryRef.current);
   };
 
   const handleRedo = () => {
@@ -169,15 +230,20 @@ export default function RecapEditorPage() {
     setRedoStack((s) => s.slice(0, -1));
     setUndoStack((s) => [...s, docState]);
     setDocState(next);
-    scheduleSave(next, messages, memorySummary);
+    docStateRef.current = next;
+    scheduleSave(next, messagesRef.current, memoryRef.current);
   };
 
   const handleNewDraft = () => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    queueRef.current = [];
+    setQueuedCount(0);
     const freshId = newDraftId();
     setDraftId(freshId);
     setPersisted(false);
     setCreatedAt("");
+    setTemplateId("");
+    setTemplateName("");
     setDocState(createBlankDocState());
     setUndoStack([]);
     setRedoStack([]);
@@ -189,149 +255,184 @@ export default function RecapEditorPage() {
     navigate("/recap/new", { replace: true });
   };
 
-  const handleSend = async (prompt: string, attachments: PendingAttachment[]) => {
+  const runAgentTurn = async (prompt: string, attachments: PendingAttachment[], historyForCall: RecapMessage[]) => {
+      inFlightRef.current = true;
+      setBusy(true);
+      setChatError("");
+
+      const currentDoc = docStateRef.current;
+      const currentMem = memoryRef.current;
+
+      try {
+        const callAgent = httpsCallable<Record<string, unknown>, AgentResponse>(functions, "recapAgent", {
+          timeout: 300_000,
+        });
+        const res = await callAgent({
+          prompt,
+          docState: currentDoc,
+          templateId: templateRef.current.id || undefined,
+          messages: historyForCall.map((m) => ({ role: m.role, content: m.content })),
+          memorySummary: currentMem,
+          attachments: attachments.map((a) => ({
+            name: a.name,
+            mimeType: a.mimeType,
+            ...(a.text !== undefined ? { text: a.text } : {}),
+            ...(a.base64 !== undefined ? { base64: a.base64 } : {}),
+            ...(a.pageImages?.length ? { pageImages: a.pageImages } : {}),
+          })),
+        });
+
+        const data = res.data;
+        const updatedDoc = data.docState || currentDoc;
+        const updatedMemory = data.memorySummary ?? currentMem;
+
+        const assistantMsg: RecapMessage = {
+          id: `m_${Date.now().toString(36)}_a`,
+          role: "assistant",
+          content: data.reply || "Updated the document.",
+          at: new Date().toISOString(),
+          toolTrace: data.toolTrace,
+        };
+
+        if (JSON.stringify(updatedDoc) !== JSON.stringify(currentDoc)) {
+          setUndoStack((prev) => [...prev.slice(-(MAX_UNDO - 1)), currentDoc]);
+          setRedoStack([]);
+        }
+
+        // Insert assistant reply BEFORE any messages that were queued while this turn ran
+        const queuedIds = new Set(queueRef.current.map((q) => q.msgId));
+        const liveMsgs = messagesRef.current;
+        const firstQueuedIdx = liveMsgs.findIndex((m) => queuedIds.has(m.id));
+        const mergedMessages =
+          firstQueuedIdx >= 0
+            ? [...liveMsgs.slice(0, firstQueuedIdx), assistantMsg, ...liveMsgs.slice(firstQueuedIdx)]
+            : [...liveMsgs, assistantMsg];
+
+        setDocState(updatedDoc);
+        docStateRef.current = updatedDoc;
+        setMessages(mergedMessages);
+        messagesRef.current = mergedMessages;
+        setMemorySummary(updatedMemory);
+        memoryRef.current = updatedMemory;
+
+        if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+        await persistNow(
+          draftIdRef.current,
+          updatedDoc,
+          mergedMessages,
+          updatedMemory,
+          persistedRef.current,
+          createdAtRef.current,
+          templateRef.current
+        );
+      } catch (err) {
+        setChatError(err instanceof Error ? err.message : "Grok could not complete that request.");
+      } finally {
+        // Drain any follow-up messages queued while Grok was working
+        if (queueRef.current.length > 0) {
+          const drained = queueRef.current.splice(0);
+          setQueuedCount(0);
+          const drainedIds = new Set(drained.map((q) => q.msgId));
+          const clearedMsgs = messagesRef.current.map((m) => (drainedIds.has(m.id) ? { ...m, queued: false } : m));
+          setMessages(clearedMsgs);
+          messagesRef.current = clearedMsgs;
+
+          const combinedPrompt = drained.map((q) => q.prompt).filter(Boolean).join("\n\n");
+          const combinedAtts = drained.flatMap((q) => q.attachments).slice(0, 5);
+          const historyBeforeDrained = clearedMsgs.filter((m) => !drainedIds.has(m.id));
+          void runAgentTurn(combinedPrompt, combinedAtts, historyBeforeDrained);
+        } else {
+          inFlightRef.current = false;
+          setBusy(false);
+        }
+      }
+    };
+
+  const handleSend = (prompt: string, attachments: PendingAttachment[]) => {
     setChatError("");
+    const msgId = `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}_u`;
+    const isQueued = inFlightRef.current;
+
     const userMsg: RecapMessage = {
-      id: `m_${Date.now().toString(36)}_u`,
+      id: msgId,
       role: "user",
       content: prompt || `Attached ${attachments.map((a) => a.name).join(", ")}`,
       at: new Date().toISOString(),
-      attachments: attachments.map((a) => ({ name: a.name, mimeType: a.mimeType })),
+      ...(isQueued ? { queued: true } : {}),
+      attachments: attachments.map((a) => ({ name: a.name, mimeType: a.mimeType, size: a.size })),
     };
 
-    const nextMessages = [...messages, userMsg];
+    const historyBefore = messagesRef.current;
+    const nextMessages = [...historyBefore, userMsg];
     setMessages(nextMessages);
-    setBusy(true);
+    messagesRef.current = nextMessages;
 
-    try {
-      const callAgent = httpsCallable<Record<string, unknown>, AgentResponse>(functions, "recapAgent", {
-        timeout: 300_000,
-      });
-      const res = await callAgent({
-        prompt,
-        docState,
-        messages: messages.map((m) => ({ role: m.role, content: m.content })),
-        memorySummary,
-        attachments: attachments.map((a) => ({
-          name: a.name,
-          mimeType: a.mimeType,
-          ...(a.text !== undefined ? { text: a.text } : {}),
-          ...(a.base64 !== undefined ? { base64: a.base64 } : {}),
-        })),
-      });
-
-      const data = res.data;
-      const updatedDoc = data.docState || docState;
-      const updatedMemory = data.memorySummary ?? memorySummary;
-
-      const assistantMsg: RecapMessage = {
-        id: `m_${Date.now().toString(36)}_a`,
-        role: "assistant",
-        content: data.reply || "Updated the document.",
-        at: new Date().toISOString(),
-        toolTrace: Array.isArray(data.toolTrace) ? data.toolTrace : [],
-      };
-
-      const baseMsgs = Array.isArray(data.trimmedMessages)
-        ? [
-            ...data.trimmedMessages.map((m, idx) => ({
-              id: `m_c_${idx}_${Date.now().toString(36)}`,
-              role: m.role,
-              content: m.content,
-              at: new Date().toISOString(),
-            })),
-            userMsg,
-          ]
-        : nextMessages;
-
-      const finalMessages = [...baseMsgs, assistantMsg];
-
-      setUndoStack((prev) => [...prev.slice(-(MAX_UNDO - 1)), docState]);
-      setRedoStack([]);
-      setDocState(updatedDoc);
-      setMessages(finalMessages);
-      setMemorySummary(updatedMemory);
-
-      await persistNow(draftId, updatedDoc, finalMessages, updatedMemory, persisted, createdAt);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not reach Grok. Please try again.";
-      setChatError(msg);
-    } finally {
-      setBusy(false);
+    if (isQueued) {
+      queueRef.current.push({ msgId, prompt, attachments });
+      setQueuedCount(queueRef.current.length);
+      return;
     }
+
+    void runAgentTurn(prompt, attachments, historyBefore);
   };
 
-  const handleDownloadPdf = () => {
+  const handlePrintPdf = () => {
     const prevTitle = document.title;
-    document.title = (docState.title || "UniqEnergy Recap").replace(/[\\/:*?"<>|]/g, "-");
+    document.title = docState.title || "UniqEnergy Recap";
     window.print();
-    window.setTimeout(() => {
-      document.title = prevTitle;
-    }, 300);
+    window.setTimeout(() => { document.title = prevTitle; }, 400);
   };
-
-  if (loadingDraft) {
-    return <BrandLoader page label="Opening recap draft…" />;
-  }
 
   return (
-    <div className="rc-shell" style={{ "--accent": "#0ea58a" } as React.CSSProperties}>
+    <div className="rc-workspace">
       <header className="rc-topbar rc-no-print">
         <div className="rc-top-left">
-          <Link to="/dashboard" className="rc-brand-link" title="Back to Dashboard">
-            <img src="/brand/uniqenergy-mark-64.png" alt="" width={28} height={28} />
-            <span className="rc-back-chip">
-              <ArrowLeft size={14} /> Dashboard
-            </span>
+          <Link to="/dashboard" className="rc-brand-link" aria-label="UniqEnergy Dashboard">
+            <img src="/logo-globe-centered.png" alt="UniqEnergy" className="rc-brand-globe" />
           </Link>
-          <span className="rc-top-divider" />
-          <div className="rc-app-badge">
-            <span className="rc-app-icon-sm">
-              <RecapIcon size={16} />
-            </span>
-            <span className="rc-app-name">Recap</span>
-          </div>
+          <Link to="/dashboard" className="rc-back-pill">
+            <ArrowLeft size={14} /> Dashboard
+          </Link>
+          <span className="rc-app-badge">
+            <RecapIcon size={20} />
+            <span>Recap</span>
+          </span>
           <input
             type="text"
             className="rc-title-input"
             value={docState.title}
+            onChange={(e) => handleDocChange({ ...docState, title: e.target.value })}
             aria-label="Draft title"
             placeholder="Untitled Recap"
-            onChange={(e) => handleDocChange({ ...docState, title: e.target.value })}
           />
-          {saveStatus === "saving" && <span className="rc-save-badge">Saving…</span>}
-          {saveStatus === "saved" && (
-            <span className="rc-save-badge is-saved">
-              <Check size={12} /> Saved
+          {templateName && (
+            <span className="rc-tpl-active-pill" title={`Using company template: ${templateName}`}>
+              <Layers size={11} aria-hidden="true" /> {templateName}
             </span>
           )}
-          {saveStatus === "error" && <span className="rc-save-badge is-err">Save failed</span>}
+          <span className={`rc-save-pill is-${saveStatus}`} aria-live="polite">
+            {saveStatus === "saving" && "Saving…"}
+            {saveStatus === "saved" && <><Check size={12} /> Saved</>}
+            {saveStatus === "error" && "Save failed"}
+          </span>
         </div>
 
         <div className="rc-top-right">
-          <button
-            type="button"
-            className="rc-top-btn"
-            onClick={() => navigate("/recap")}
-          >
-            <ArrowLeft size={14} />
-            <span>My Drafts{draftCount > 0 ? ` (${draftCount})` : ""}</span>
+          <button type="button" className="rc-top-btn" onClick={() => navigate("/recap")}>
+            <FileText size={14} /> My Drafts{draftCount > 0 ? ` (${draftCount})` : ""}
           </button>
           <button type="button" className="rc-top-btn" onClick={handleNewDraft}>
-            <Plus size={14} />
-            <span>New</span>
+            <Plus size={14} /> New
           </button>
-          <button type="button" className="rc-top-btn is-primary" onClick={handleDownloadPdf}>
-            <Download size={14} />
-            <span>Download PDF</span>
+          <button type="button" className="rc-top-btn is-primary" onClick={handlePrintPdf}>
+            <Download size={14} /> Download PDF
           </button>
           <ThemeToggle />
           <BarAvatar />
         </div>
       </header>
 
-      {/* Mobile Document | Grok segmented switcher */}
-      <div className="rc-mobile-switch rc-no-print" role="tablist" aria-label="Editor view">
+      <div className="rc-mobile-tabs rc-no-print" role="tablist" aria-label="Recap view">
         <button
           type="button"
           role="tab"
@@ -348,26 +449,33 @@ export default function RecapEditorPage() {
           className={mobileTab === "grok" ? "is-active" : ""}
           onClick={() => setMobileTab("grok")}
         >
-          <Sparkles size={14} /> Grok
+          <Sparkles size={14} /> Grok Chat
         </button>
       </div>
 
-      <main className={`rc-workspace is-mobile-${mobileTab}`}>
-        <RecapDocument
-          docState={docState}
-          canUndo={undoStack.length > 0}
-          canRedo={redoStack.length > 0}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onChange={handleDocChange}
-        />
-        <RecapChat
-          messages={messages}
-          busy={busy}
-          error={chatError}
-          onSend={handleSend}
-        />
-      </main>
+      {loadingDraft ? (
+        <div className="rc-loading-center">
+          <BrandLoader label="Loading draft…" />
+        </div>
+      ) : (
+        <main className={`rc-split is-mobile-${mobileTab}`}>
+          <RecapDocument
+            docState={docState}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onChange={handleDocChange}
+          />
+          <RecapChat
+            messages={messages}
+            busy={busy}
+            queuedCount={queuedCount}
+            error={chatError}
+            onSend={handleSend}
+          />
+        </main>
+      )}
     </div>
   );
 }

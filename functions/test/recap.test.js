@@ -8,6 +8,7 @@ import {
   formatRigLabel,
   guardReadOnlySql,
   needsCompaction,
+  extractXlsxText,
   normalizeDocState,
   summarizeWellDocuments,
   summarizeWellProducts,
@@ -122,4 +123,35 @@ test("summarizeWellReports/Products read real Uniq Wells onedoc field names", ()
   assert.equal(products.byReport[0].productsUsed.length, 1);
   assert.deepEqual(summarizeWellTickets(exp).map((t) => t.name), ["Delivery ticket", "NK-1"]);
   assert.deepEqual(summarizeWellDocuments(exp).map((d) => d.name), ["Report #1"]);
+});
+
+test("normalizeDocState supports location_map, wellbore_3d, wellbore_2d, and expanded chart types", () => {
+  const doc = normalizeDocState({
+    title: "Recap v2 Test",
+    blocks: [
+      { id: "m1", type: "location_map", heading: "Map", centerLat: 55.82, centerLng: -115.63, zoom: 11, mapStyle: "satellite", targetWell: { name: "14-26", lat: 55.82, lng: -115.63 }, offsetWells: [{ name: "12-23", lat: 55.84, lng: -115.68, distanceKm: 3.1 }] },
+      { id: "w3", type: "wellbore_3d", heading: "3D", wellName: "14-26", mdTotal: 3480, tvdTotal: 1920, kopMd: 1300, casingStrings: [{ name: "Surface", depthMd: 420 }] },
+      { id: "w2", type: "wellbore_2d", heading: "2D", wellName: "14-26", mdTotal: 3480, tvdTotal: 1920, kopMd: 1300, horizontalDeparture: 1850, formations: [{ name: "Dunvegan", tvd: 1200 }] },
+      { id: "c1", type: "chart", heading: "Stacked", chartType: "stacked_bar", labels: ["Surface", "Main"], series: [{ name: "Barite", values: [1000, 5000] }] },
+      { id: "c2", type: "chart", heading: "Combo", chartType: "combo", y2Label: "Cumulative ($)", labels: ["D1", "D2"], series: [{ name: "Daily", values: [100, 200] }, { name: "Cum", values: [100, 300], asLine: true }] },
+      { id: "c3", type: "chart", heading: "Top", chartType: "horizontal_bar", labels: ["Barite"], series: [{ name: "Spend", values: [32800] }] },
+    ],
+  });
+  assert.equal(doc.blocks.length, 6);
+  assert.equal(doc.blocks[0].type, "location_map");
+  assert.equal(doc.blocks[0].mapStyle, "satellite");
+  assert.equal(doc.blocks[0].offsetWells.length, 1);
+  assert.equal(doc.blocks[1].type, "wellbore_3d");
+  assert.equal(doc.blocks[2].type, "wellbore_2d");
+  assert.equal(doc.blocks[3].chartType, "stacked_bar");
+  assert.equal(doc.blocks[4].chartType, "combo");
+  assert.equal(doc.blocks[4].y2Label, "Cumulative ($)");
+  assert.equal(doc.blocks[5].chartType, "horizontal_bar");
+});
+
+test("extractXlsxText parses CSV and XLSX buffers cleanly via SheetJS", async () => {
+  const csv = Buffer.from("Product,Used,Cost\nBarite,10,325\nLime,5,90\n", "utf8");
+  const out = extractXlsxText(csv);
+  assert.match(out, /Barite | 10 | 325/);
+  assert.match(out, /Lime | 5 | 90/);
 });

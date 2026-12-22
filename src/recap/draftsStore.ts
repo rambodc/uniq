@@ -5,10 +5,6 @@ import { createBlankDocState, estimatePageCount, type RecapDocState, type RecapD
 const draftsCol = (uid: string) => collection(db, "recapApp", "main", "users", uid, "drafts");
 const draftRef = (uid: string, draftId: string) => doc(db, "recapApp", "main", "users", uid, "drafts", draftId);
 
-/**
- * Firestore rejects nested arrays (e.g. table rows are string[][]). Store every array that sits
- * directly inside another array as { cells: [...] }, and drop undefined values recursively.
- */
 export function toFirestoreSafe(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => (Array.isArray(item) ? { cells: toFirestoreSafe(item) } : toFirestoreSafe(item))).filter((item) => item !== undefined);
@@ -24,7 +20,6 @@ export function toFirestoreSafe(value: unknown): unknown {
   return value;
 }
 
-/** Reverse of toFirestoreSafe: unwrap { cells: [...] } back into plain arrays. */
 export function fromFirestoreSafe(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => {
@@ -49,6 +44,8 @@ function draftFromData(id: string, raw: Record<string, unknown>): RecapDraft {
   return {
     id,
     title: String(data.title || docState.title || "Untitled Recap"),
+    ...(typeof data.templateId === "string" && data.templateId ? { templateId: data.templateId } : {}),
+    ...(typeof data.templateName === "string" && data.templateName ? { templateName: data.templateName } : {}),
     docState,
     messages: Array.isArray(data.messages) ? (data.messages as RecapMessage[]) : [],
     memorySummary: String(data.memorySummary || ""),
@@ -81,16 +78,26 @@ export async function loadDraft(uid: string, draftId: string): Promise<RecapDraf
 export async function saveDraft(
   uid: string,
   draftId: string,
-  payload: { docState: RecapDocState; messages: RecapMessage[]; memorySummary: string; createdAt?: string }
+  payload: {
+    docState: RecapDocState;
+    messages: RecapMessage[];
+    memorySummary: string;
+    templateId?: string;
+    templateName?: string;
+    createdAt?: string;
+  }
 ): Promise<string> {
   const now = new Date().toISOString();
   const title = payload.docState.title?.trim() || "Untitled Recap";
+  const cleanMsgs = payload.messages.map((m) => { const copy = { ...m }; delete copy.queued; return copy; });
   await setDoc(
     draftRef(uid, draftId),
     {
       title,
+      ...(payload.templateId ? { templateId: payload.templateId } : {}),
+      ...(payload.templateName ? { templateName: payload.templateName } : {}),
       docState: toFirestoreSafe(payload.docState),
-      messages: toFirestoreSafe(payload.messages),
+      messages: toFirestoreSafe(cleanMsgs),
       memorySummary: payload.memorySummary || "",
       pageCount: estimatePageCount(payload.docState.blocks),
       blockCount: payload.docState.blocks.length,

@@ -144,8 +144,15 @@ service cloud.firestore {
         && wellsUser().lastName is string
         && (wellsUser().type == "super_admin" || (wellsUser().miniApps is list && wellsUser().miniApps.hasAny(["recap"])));
     }
+    function isRecapAdmin() {
+      return canOpenRecap() && wellsUser().type == "super_admin";
+    }
     match /recapApp/main/users/{userId}/drafts/{draftId} {
       allow read, write: if request.auth != null && request.auth.uid == userId && canOpenRecap();
+    }
+    match /recapApp/main/templates/{templateId} {
+      allow read: if canOpenRecap();
+      allow create, update, delete: if isRecapAdmin();
     }
 
     // Everything else stays closed. Callables enforce requireMiniApp / requireSuperAdmin.

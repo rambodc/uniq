@@ -3,7 +3,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
 import { Ban, Check, ChevronDown, ChevronRight, CircleUser, Clock, KeyRound, Pencil, RotateCcw, ScanFace, ScrollText, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 import { ICONS, PHOTO_CHECK_APP_IDS, USER_TYPE_LABELS, findMiniApp, miniAppById, type MiniAppId } from "../auth/miniApps";
-import { approveFaceRequest, getUser, messageOf, sendUserInvite, setPhotoCheckFrequency, setWellsPricing, setUserDisabled, updateUser, type ActivityRow, type PhotoCheckFrequency, type UserRecord } from "../core/api";
+import { approveFaceRequest, getUser, messageOf, sendUserInvite, setPhotoCheckFrequency, setBuilderReportButton, setWellsPricing, setUserDisabled, updateUser, type ActivityRow, type PhotoCheckFrequency, type UserRecord } from "../core/api";
+import { useAuth } from "../auth/AuthContext";
 import { PageShell } from "../auth/Shell";
 import Avatar from "../auth/Avatar";
 import ConfirmDialog from "../auth/ConfirmDialog";
@@ -128,7 +129,8 @@ function AppChip({ id }: { id: MiniAppId }) {
 }
 
 function Access({ user, toast, base, reload }: { user: UserRecord; toast: Props["toast"]; base: string; reload: () => Promise<void> }) {
-  const initial = (): AppAccessValue => ({ apps: [...user.miniApps], checks: Object.fromEntries(PHOTO_CHECK_APP_IDS.map((id) => [id, user.photoCheck?.[id]?.frequency ?? "daily"])) as Record<MiniAppId, PhotoCheckFrequency>, pricing: user.wellsPricing === true });
+  const { refreshAccess } = useAuth();
+  const initial = (): AppAccessValue => ({ apps: [...user.miniApps], checks: Object.fromEntries(PHOTO_CHECK_APP_IDS.map((id) => [id, user.photoCheck?.[id]?.frequency ?? "daily"])) as Record<MiniAppId, PhotoCheckFrequency>, pricing: user.wellsPricing === true, reportButton: user.builderReportButton === true });
   const [value, setValue] = useState<AppAccessValue>(initial);
   const [busy, setBusy] = useState(false);
   const start = initial();
@@ -136,13 +138,16 @@ function Access({ user, toast, base, reload }: { user: UserRecord; toast: Props[
   const appsChanged = JSON.stringify([...value.apps].sort()) !== JSON.stringify([...start.apps].sort());
   const checksChanged = (PHOTO_CHECK_APP_IDS as readonly MiniAppId[]).filter((id) => value.checks[id] !== start.checks[id]);
   const pricingChanged = value.pricing !== start.pricing;
-  const dirty = appsChanged || checksChanged.length > 0 || pricingChanged;
+  const reportBtnChanged = admin && (value.reportButton === true) !== (start.reportButton === true);
+  const dirty = appsChanged || checksChanged.length > 0 || pricingChanged || reportBtnChanged;
   async function save() {
     setBusy(true);
     try {
       if (appsChanged) await updateUser(user.uid, { firstName: user.firstName, lastName: user.lastName, email: user.email, type: user.type, miniApps: value.apps });
       for (const app of checksChanged) await setPhotoCheckFrequency({ uid: user.uid, app, frequency: value.checks[app] });
       if (pricingChanged) await setWellsPricing({ uid: user.uid, on: value.pricing });
+      if (reportBtnChanged) await setBuilderReportButton({ uid: user.uid, on: value.reportButton === true });
+      if (user.you && (pricingChanged || reportBtnChanged)) await refreshAccess();
       toast("success", `Access saved for ${fullName(user)}.`);
       await reload();
     } catch (cause) { toast("error", messageOf(cause, "Access could not be saved.")); } finally { setBusy(false); }

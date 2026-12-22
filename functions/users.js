@@ -62,6 +62,7 @@ export function userView(uid, data, lastSignInAt) {
     miniApps: Array.isArray(data.miniApps) ? data.miniApps.filter((id) => MINI_APP_IDS.includes(id)) : [],
     disabled: data.disabled === true,
     wellsPricing: data.wellsPricing === true,
+    builderReportButton: data.builderReportButton === true,
     createdAt: data.createdAt?.toDate?.().toISOString() ?? null,
     updatedAt: data.updatedAt?.toDate?.().toISOString() ?? null,
     createdBy: data.createdBy,
