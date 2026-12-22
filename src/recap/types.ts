@@ -20,7 +20,20 @@ export type RecapBlock =
   | { id: string; type: "image"; heading?: string; src: string; caption?: string; size: "small" | "medium" | "full" }
   | { id: string; type: "page_break" };
 
+export type RecapFontFamily = "sans" | "serif" | "geometric" | "mono";
+export type RecapFontSize = "small" | "normal" | "large";
+
+export const RECAP_FONT_STACKS: Record<RecapFontFamily, string> = {
+  sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif',
+  serif: 'Georgia, "Times New Roman", Times, serif',
+  geometric: 'Century Gothic, "Avenir Next", Avenir, "Trebuchet MS", sans-serif',
+  mono: 'ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
+};
+export const RECAP_FONT_SCALES: Record<RecapFontSize, number> = { small: 0.88, normal: 1, large: 1.15 };
+
 export type RecapDocState = {
+  fontFamily?: RecapFontFamily;
+  fontSize?: RecapFontSize;
   title: string;
   reportTitle: string;
   wellName: string;

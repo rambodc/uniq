@@ -69,7 +69,7 @@ export default function RecapDraftsPage() {
             aria-label="Search drafts"
           />
         </div>
-        <button type="button" className="rc-top-btn is-primary rc-new-draft-btn" onClick={() => navigate("/recap")}>
+        <button type="button" className="rc-top-btn is-primary rc-new-draft-btn" onClick={() => navigate("/recap/new")}>
           <Plus size={15} /> New Recap
         </button>
       </div>
@@ -81,7 +81,7 @@ export default function RecapDraftsPage() {
       ) : filtered.length === 0 ? (
         <div className="portal-panel rc-drafts-empty">
           <p>{query ? "No drafts match your search." : "You don't have any saved recap drafts yet."}</p>
-          <button type="button" className="rc-top-btn is-primary" onClick={() => navigate("/recap")}>
+          <button type="button" className="rc-top-btn is-primary" onClick={() => navigate("/recap/new")}>
             <Plus size={15} /> Start a blank Recap
           </button>
         </div>
@@ -93,11 +93,11 @@ export default function RecapDraftsPage() {
                 className="rc-draft-row-main"
                 role="button"
                 tabIndex={0}
-                onClick={() => navigate(`/recap?draft=${encodeURIComponent(draft.id)}`)}
+                onClick={() => navigate(`/recap/draft/${encodeURIComponent(draft.id)}`)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    navigate(`/recap?draft=${encodeURIComponent(draft.id)}`);
+                    navigate(`/recap/draft/${encodeURIComponent(draft.id)}`);
                   }
                 }}
               >

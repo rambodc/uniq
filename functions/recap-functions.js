@@ -20,6 +20,10 @@ import {
   MODEL,
   needsCompaction,
   normalizeDocState,
+  summarizeWellDocuments,
+  summarizeWellProducts,
+  summarizeWellReports,
+  summarizeWellTickets,
 } from "./recap.js";
 
 const XAI_API_KEY = defineSecret("XAI_API_KEY");
@@ -97,86 +101,9 @@ async function loadWellExpanded(wellId) {
 }
 
 function num(v) {
+  if (v == null || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
-}
-
-function summarizeWellReports(reportsMap) {
-  const entries = Object.entries(reportsMap || {}).map(([rid, r]) => ({ rid, ...(r || {}) }));
-  entries.sort((a, b) => {
-    const na = Number(a.reportNumber ?? a.report_number ?? a.number ?? 0);
-    const nb = Number(b.reportNumber ?? b.report_number ?? b.number ?? 0);
-    if (na && nb && na !== nb) return na - nb;
-    return String(a.date || a.reportDate || "").localeCompare(String(b.date || b.reportDate || ""));
-  });
-  return entries.map((r) => {
-    const mud = r.mudProperties || r.properties || r.mud || {};
-    const vol = r.volumes || r.volume || {};
-    const cost = r.costs || r.cost || {};
-    return {
-      reportNumber: r.reportNumber ?? r.report_number ?? r.number ?? null,
-      date: formatDateWithYear(r.date || r.reportDate || r.createdAt),
-      depthMd: num(r.depth ?? r.md ?? r.depthMd ?? r.measuredDepth ?? mud.depth),
-      depthTvd: num(r.tvd ?? r.depthTvd ?? mud.tvd),
-      mudType: r.mudType || r.fluidType || mud.mudType || mud.type || "",
-      density: num(r.density ?? r.mudWeight ?? mud.density ?? mud.mudWeight),
-      viscosity: num(r.viscosity ?? r.funnelViscosity ?? mud.viscosity ?? mud.funnelViscosity),
-      pv: num(r.pv ?? mud.pv ?? mud.plasticViscosity),
-      yp: num(r.yp ?? mud.yp ?? mud.yieldPoint),
-      apiFluidLoss: num(r.fluidLoss ?? r.apiFluidLoss ?? mud.fluidLoss ?? mud.apiFluidLoss),
-      ph: num(r.ph ?? mud.ph),
-      solids: num(r.solids ?? mud.solids ?? mud.totalSolids),
-      activeVolume: num(vol.active ?? vol.activeVolume ?? r.activeVolume),
-      losses: num(vol.losses ?? vol.lost ?? vol.downholeLosses ?? r.losses),
-      dailyCost: num(r.dailyCost ?? r.totalDailyCost ?? cost.daily ?? cost.total),
-      cumCost: num(r.cumulativeCost ?? r.cumCost ?? cost.cumulative),
-      remarks: String(r.remarks || r.comments || r.summary || r.notes || "").trim().slice(0, 400),
-    };
-  });
-}
-
-function summarizeWellProducts(expanded) {
-  const byName = new Map();
-  const addItem = (name, unit, qty, unitPrice, totalCost) => {
-    const key = String(name || "").trim();
-    if (!key) return;
-    const prev = byName.get(key) || { name: key, unit: unit || "", used: 0, cost: 0, unitPrice: null };
-    if (Number.isFinite(qty)) prev.used += qty;
-    if (Number.isFinite(totalCost)) prev.cost += totalCost;
-    else if (Number.isFinite(qty) && Number.isFinite(unitPrice)) prev.cost += qty * unitPrice;
-    if (!prev.unit && unit) prev.unit = unit;
-    if (prev.unitPrice == null && Number.isFinite(unitPrice)) prev.unitPrice = unitPrice;
-    byName.set(key, prev);
-  };
-
-  for (const repInv of Object.values(expanded.inventory || {})) {
-    for (const partDoc of Object.values(repInv || {})) {
-      const lines = Array.isArray(partDoc?.lines) ? partDoc.lines : [];
-      for (const line of lines) {
-        if (!line || typeof line !== "object") continue;
-        const name = line.name || line.productName || line.product || line.description || "";
-        const qty = num(line.used ?? line.dailyUsed ?? line.quantityUsed ?? line.qty ?? line.usedQty);
-        const price = num(line.price ?? line.unitPrice ?? line.cost ?? line.rate);
-        const total = num(line.totalCost ?? line.dailyCost ?? line.total);
-        if ((qty && qty > 0) || (total && total > 0)) {
-          addItem(name, line.unit || line.uom || line.size || "", qty || 0, price, total);
-        }
-      }
-    }
-  }
-
-  const products = [...byName.values()]
-    .map((p) => ({
-      name: p.name,
-      unit: p.unit,
-      used: Math.round(p.used * 100) / 100,
-      unitPrice: p.unitPrice != null ? Math.round(p.unitPrice * 100) / 100 : null,
-      totalCost: Math.round(p.cost * 100) / 100,
-    }))
-    .sort((a, b) => (b.totalCost || 0) - (a.totalCost || 0) || (b.used || 0) - (a.used || 0));
-
-  const totalCost = Math.round(products.reduce((s, p) => s + (p.totalCost || 0), 0) * 100) / 100;
-  return { totalCost, productCount: products.length, products: products.slice(0, 45) };
 }
 
 async function toolSearchUniqWells(args = {}) {
@@ -252,24 +179,25 @@ async function toolGetUniqWellDetail(args = {}) {
   );
 
   const result = { wellId: id };
-  const rigLabel = formatRigLabel(root.contractor || root.drillingContractor, root.rig || root.rigNumber);
+  const rigLabel = formatRigLabel(root.contractor_name, root.rig_name);
+  const derived = root.derived && typeof root.derived === "object" ? root.derived : {};
   const reports = summarizeWellReports(expanded.reports);
   const prodSummary = summarizeWellProducts(expanded);
 
   if (want.has("info") || want.has("summary")) {
     result.info = {
-      name: root.wellName || root.name || "",
-      uwi: root.lsd || root.uwi || root.surfaceLocation || "",
-      licence: root.licence || root.licenseNumber || root.licenceNumber || "",
-      operator: root.operator || root.company || root.client || "",
+      name: root.name || "",
+      uwi: root.location || "",
+      licence: root.license || "",
+      operator: root.operator_name || root.operator_logos_name || "",
       rig: rigLabel,
       status: root.status || "",
-      field: root.field || root.area || "",
+      field: root.fieldName || "",
       formation: root.formation || root.targetFormation || "",
       province: root.province || "",
-      spudDate: formatDateWithYear(root.spudDate || root.spud),
-      releaseDate: formatDateWithYear(root.releaseDate || root.released || root.rigReleaseDate),
-      td: num(root.td ?? root.totalDepth ?? root.finalDepth) ?? (reports.length ? Math.max(...reports.map((r) => r.depthMd || 0)) || null : null),
+      spudDate: formatDateWithYear(derived.spudDay || root.spud_date),
+      releaseDate: formatDateWithYear(derived.releasedDay || root.released_date),
+      td: num(root.totalDepth) ?? (reports.length ? Math.max(...reports.map((r) => r.depthMd || 0)) || null : null),
       reportCount: reports.length,
       firstReportDate: reports[0]?.date || "",
       lastReportDate: reports[reports.length - 1]?.date || "",
@@ -279,15 +207,17 @@ async function toolGetUniqWellDetail(args = {}) {
   if (want.has("summary")) {
     const td = result.info?.td || 0;
     const days = reports.length || 0;
-    const reportCumCost = reports.reduce((max, r) => Math.max(max, r.cumCost || 0), 0);
-    const totalCost = reportCumCost || prodSummary.totalCost || 0;
+    const totalCost = prodSummary.totalWellCost || 0;
     result.summary = {
       days,
       totalDepthMd: td || null,
       totalCost: Math.round(totalCost * 100) / 100,
+      chemicalCost: prodSummary.chemicalCost,
+      servicesCost: prodSummary.servicesCost,
       costPerDay: days && totalCost ? Math.round((totalCost / days) * 100) / 100 : null,
       costPerMeter: td && totalCost ? Math.round((totalCost / td) * 100) / 100 : null,
-      mudTypes: [...new Set(reports.map((r) => r.mudType).filter(Boolean))],
+      fluidSystems: [...new Set(reports.map((r) => r.fluidSystem).filter(Boolean))],
+      totalLosses: Math.round(reports.reduce((s, r) => s + (r.losses || 0), 0) * 100) / 100,
       topProducts: prodSummary.products.slice(0, 12),
     };
   }
@@ -298,34 +228,22 @@ async function toolGetUniqWellDetail(args = {}) {
   }
 
   if (want.has("pricing")) {
-    const pricingGroup = expanded.groups?.pricing || expanded.groups?.prices || root.pricing || null;
     result.pricing = {
-      totalChemicalCost: prodSummary.totalCost,
+      priceList: typeof root.pricelist === "string" ? root.pricelist.replace(/_/g, " ") : "",
+      chemicalCost: prodSummary.chemicalCost,
+      servicesCost: prodSummary.servicesCost,
+      totalWellCost: prodSummary.totalWellCost,
       products: prodSummary.products,
-      ...(pricingGroup && typeof pricingGroup === "object" ? { pricingDocsCount: Object.keys(pricingGroup).length } : {}),
+      byReport: prodSummary.byReport,
     };
   }
 
   if (want.has("tickets")) {
-    const tickets = expanded.groups?.tickets || expanded.groups?.xpressTickets || {};
-    result.tickets = Object.entries(tickets).slice(0, 30).map(([tid, t]) => ({
-      id: tid,
-      date: formatDateWithYear(t?.date || t?.ticketDate),
-      number: t?.ticketNumber || t?.number || tid,
-      type: t?.type || "",
-      total: num(t?.total ?? t?.amount),
-      notes: String(t?.notes || t?.description || "").slice(0, 200),
-    }));
+    result.tickets = summarizeWellTickets(expanded);
   }
 
   if (want.has("documents")) {
-    const docs = expanded.groups?.documents || expanded.groups?.files || {};
-    result.documents = Object.entries(docs).slice(0, 25).map(([did, d]) => ({
-      id: did,
-      name: d?.name || d?.title || did,
-      category: d?.category || d?.type || "",
-      date: formatDateWithYear(d?.date || d?.createdAt),
-    }));
+    result.documents = summarizeWellDocuments(expanded);
   }
 
   if (want.has("aer")) {

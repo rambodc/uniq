@@ -2,8 +2,62 @@ import { collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc } f
 import { db } from "../core/firebase";
 import { createBlankDocState, estimatePageCount, type RecapDocState, type RecapDraft, type RecapMessage } from "./types";
 
-const draftsCol = (uid: string) => collection(db, "recapApp", "users", uid, "drafts");
-const draftRef = (uid: string, draftId: string) => doc(db, "recapApp", "users", uid, "drafts", draftId);
+const draftsCol = (uid: string) => collection(db, "recapApp", "main", "users", uid, "drafts");
+const draftRef = (uid: string, draftId: string) => doc(db, "recapApp", "main", "users", uid, "drafts", draftId);
+
+/**
+ * Firestore rejects nested arrays (e.g. table rows are string[][]). Store every array that sits
+ * directly inside another array as { cells: [...] }, and drop undefined values recursively.
+ */
+export function toFirestoreSafe(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => (Array.isArray(item) ? { cells: toFirestoreSafe(item) } : toFirestoreSafe(item))).filter((item) => item !== undefined);
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue;
+      out[k] = toFirestoreSafe(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Reverse of toFirestoreSafe: unwrap { cells: [...] } back into plain arrays. */
+export function fromFirestoreSafe(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => {
+      if (item && typeof item === "object" && !Array.isArray(item) && Array.isArray((item as { cells?: unknown }).cells) && Object.keys(item).length === 1) {
+        return fromFirestoreSafe((item as { cells: unknown[] }).cells);
+      }
+      return fromFirestoreSafe(item);
+    });
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = fromFirestoreSafe(v);
+    return out;
+  }
+  return value;
+}
+
+function draftFromData(id: string, raw: Record<string, unknown>): RecapDraft {
+  const data = fromFirestoreSafe(raw) as Record<string, unknown>;
+  const stored = data.docState as Partial<RecapDocState> | undefined;
+  const docState: RecapDocState = stored ? { ...createBlankDocState(), ...stored } : createBlankDocState();
+  return {
+    id,
+    title: String(data.title || docState.title || "Untitled Recap"),
+    docState,
+    messages: Array.isArray(data.messages) ? (data.messages as RecapMessage[]) : [],
+    memorySummary: String(data.memorySummary || ""),
+    pageCount: Number(data.pageCount) || estimatePageCount(docState.blocks),
+    blockCount: Number(data.blockCount) || docState.blocks.length,
+    createdAt: String(data.createdAt || ""),
+    updatedAt: String(data.updatedAt || ""),
+  };
+}
 
 export function newDraftId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -15,39 +69,13 @@ export function newDraftId(): string {
 export async function listDrafts(uid: string): Promise<RecapDraft[]> {
   const q = query(draftsCol(uid), orderBy("updatedAt", "desc"));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => {
-    const data = d.data() || {};
-    const docState: RecapDocState = data.docState ? { ...createBlankDocState(), ...data.docState } : createBlankDocState();
-    return {
-      id: d.id,
-      title: String(data.title || docState.title || "Untitled Recap"),
-      docState,
-      messages: Array.isArray(data.messages) ? (data.messages as RecapMessage[]) : [],
-      memorySummary: String(data.memorySummary || ""),
-      pageCount: Number(data.pageCount) || estimatePageCount(docState.blocks),
-      blockCount: Number(data.blockCount) || docState.blocks.length,
-      createdAt: String(data.createdAt || ""),
-      updatedAt: String(data.updatedAt || ""),
-    };
-  });
+  return snap.docs.map((d) => draftFromData(d.id, d.data() || {}));
 }
 
 export async function loadDraft(uid: string, draftId: string): Promise<RecapDraft | null> {
   const snap = await getDoc(draftRef(uid, draftId));
   if (!snap.exists()) return null;
-  const data = snap.data() || {};
-  const docState: RecapDocState = data.docState ? { ...createBlankDocState(), ...data.docState } : createBlankDocState();
-  return {
-    id: snap.id,
-    title: String(data.title || docState.title || "Untitled Recap"),
-    docState,
-    messages: Array.isArray(data.messages) ? (data.messages as RecapMessage[]) : [],
-    memorySummary: String(data.memorySummary || ""),
-    pageCount: Number(data.pageCount) || estimatePageCount(docState.blocks),
-    blockCount: Number(data.blockCount) || docState.blocks.length,
-    createdAt: String(data.createdAt || ""),
-    updatedAt: String(data.updatedAt || ""),
-  };
+  return draftFromData(snap.id, snap.data() || {});
 }
 
 export async function saveDraft(
@@ -61,8 +89,8 @@ export async function saveDraft(
     draftRef(uid, draftId),
     {
       title,
-      docState: payload.docState,
-      messages: payload.messages,
+      docState: toFirestoreSafe(payload.docState),
+      messages: toFirestoreSafe(payload.messages),
       memorySummary: payload.memorySummary || "",
       pageCount: estimatePageCount(payload.docState.blocks),
       blockCount: payload.docState.blocks.length,

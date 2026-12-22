@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   applyDocMutation,
@@ -8,6 +9,10 @@ import {
   guardReadOnlySql,
   needsCompaction,
   normalizeDocState,
+  summarizeWellDocuments,
+  summarizeWellProducts,
+  summarizeWellReports,
+  summarizeWellTickets,
 } from "../recap.js";
 
 test("formatRigLabel formats <Short Drilling Co> <Rig #>", () => {
@@ -70,4 +75,51 @@ test("needsCompaction triggers after 14 messages", () => {
   const large = Array.from({ length: 15 }, (_, i) => ({ role: "user", content: `msg ${i}` }));
   assert.equal(needsCompaction(small), false);
   assert.equal(needsCompaction(large), true);
+});
+
+test("summarizeWellReports/Products read real Uniq Wells onedoc field names", () => {
+  const fixture = JSON.parse(readFileSync(new URL("../../src/wells/onedoc.fixture.json", import.meta.url), "utf8"));
+  const fx = expandOneDocWell(fixture.main);
+  const fxReports = summarizeWellReports(fx.reports);
+  assert.equal(fxReports.length, 2);
+  assert.equal(fxReports[0].date, "Jan 1, 2026");
+  const fxProducts = summarizeWellProducts(fx);
+  assert.equal(fxProducts.products.find((p) => p.name === "Gel")?.used, 6);
+
+  // Same packed onedoc-v1 layout as real wells, with the real report / inventory / document field names.
+  const mud = { density: 1120, funnelViscosity: 45, plasticVis: 14, yieldPoint: 8, fluidLoss: 6, phStripMeter: 9.5, temprature: 30, depthTVD: 1800, time: "08:00" };
+  const main = {
+    name: "Summerland HZ Gift 14-26-79-12",
+    layout: "onedoc-v1",
+    pricingVersion: "indoc-1.0.0",
+    x: {
+      reports: JSON.stringify({
+        sec: [{ waterbasedunweighted: { density: 0 }, oilbased: mud }, { summary: "Drilled ahead.", recommendation: "Keep density." }],
+        r: [
+          ["r1", { reportNumber: 1, reportDay: "2026-11-05", propertyType: "OilBased", holeSectionType: "Main", drilling: { drillinginfo: { depthMD: 2100, inclination: 88, activity: "Drilling" } }, volumes: { totalLosses: 12.5, totalTankVol: 60, downhole: 4 }, costs: { dailyProductCost: 1000, dailyServiceCost: 750, dailyTotalCost: 1750, totalProductCost: 1000, totalServiceCost: 750, totalDailyCosts: 1750 }, services: { price: 750, priceConsultant: 500 } }, { mudProperties: 0, notes: 1 }],
+        ],
+      }),
+      inv: JSON.stringify({ rows: [], r: [["r1", [["used", { raw: { part: "used", value: { 0: { productname: "Barite", unit: "40 kg", used: 10 }, 1: { productname: "Lime", unit: "22 kg", used: 0 } } } }], ["initials", { raw: { part: "initials", lines: [{ productname: "Barite", unit: "40 kg", price: 32.5 }] } }]]]] }),
+      "g.documents": JSON.stringify([["page-000", { entries: [{ source: "pdfs", key: "a", name: "Report #1", date: "2026-11-05_10-00-00" }, { source: "tickets", key: "b", name: "Delivery ticket", date: "2026-11-05_11-00-00" }] }]]),
+      "g.inventory": JSON.stringify([["received", { entries: [{ ticket: "NK-1", kind: "received", date: "2026-11-04", reportNumber: 1, products: [{ name: "Barite", qty: 100, unit: "40 kg" }] }] }]]),
+    },
+  };
+  const exp = expandOneDocWell(main);
+  const reports = summarizeWellReports(exp.reports);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].depthMd, 2100);
+  assert.equal(reports[0].density, 1120);
+  assert.equal(reports[0].losses, 12.5);
+  assert.equal(reports[0].activeVolume, 60);
+  assert.equal(reports[0].dailyTotalCost, 1750);
+  assert.equal(reports[0].cumTotalCost, 1750);
+  assert.equal(reports[0].dailyService.price, 750);
+  const products = summarizeWellProducts(exp);
+  assert.deepEqual(products.products, [{ name: "Barite", unit: "40 kg", used: 10, unitPrice: 32.5, totalCost: 325 }]);
+  assert.equal(products.chemicalCost, 1000);
+  assert.equal(products.servicesCost, 750);
+  assert.equal(products.totalWellCost, 1750);
+  assert.equal(products.byReport[0].productsUsed.length, 1);
+  assert.deepEqual(summarizeWellTickets(exp).map((t) => t.name), ["Delivery ticket", "NK-1"]);
+  assert.deepEqual(summarizeWellDocuments(exp).map((d) => d.name), ["Report #1"]);
 });
