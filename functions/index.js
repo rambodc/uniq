@@ -99,7 +99,7 @@ export const restoreContactInquiry = onCall(callable, async (request) => {
  * type is null and profile is null without access. */
 export const getAccess = onCall(callable, async (request) => {
   const access = await resolveAccess(request);
-  return { type: access?.type ?? null, miniApps: access?.miniApps ?? [], profile: access?.profile ?? null, showPricing: access?.showPricing === true };
+  return { type: access?.type ?? null, miniApps: access?.miniApps ?? [], profile: access?.profile ?? null, showPricing: access?.showPricing === true, showReportButton: access?.showReportButton === true };
 });
 
 export * from "./profile-functions.js";
@@ -116,4 +116,4 @@ export * from "./photo-check-functions.js";
 export * from "./account-functions.js";
 export * from "./wellplanner-wellview.js";
 export * from "./partner-embed-functions.js";
-export { recapAgent } from "./recap-functions.js";
+export { recapAgent, recapExtractTemplatePdf } from "./recap-functions.js";

@@ -174,6 +174,17 @@ export const setWellsPricing = onCall(callable, async (request) => {
   return { ok: true };
 });
 
+/** User Access → Builder options: show the floating Report button at the bottom right of portal pages for a super admin. Off by default. */
+export const setBuilderReportButton = onCall(callable, async (request) => {
+  const actor = await requireSuperAdmin(request);
+  const uid = text(request.data?.uid, "user", 128);
+  if (typeof request.data?.on !== "boolean") throw new HttpsError("invalid-argument", "Choose whether to show the Report button.");
+  const ref = users().doc(uid);
+  if (!(await ref.get()).exists) throw notFound();
+  await ref.update({ builderReportButton: request.data.on, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.email });
+  return { ok: true };
+});
+
 /** Emails a fresh invite (a new one-time link to choose a password) to an existing user. */
 export const sendUserInvite = onCall(withEmail, async (request) => {
   const actor = await requireSuperAdmin(request);

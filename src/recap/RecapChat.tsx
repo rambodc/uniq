@@ -2,123 +2,184 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, FileSpreadsheet, FileText, Image as ImageIcon, Paperclip, SendHorizontal, Sparkles, X } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
 import RecapMarkdown from "./RecapMarkdown";
-import type { PendingAttachment, RecapMessage } from "./types";
+import { formatBytes, formatDateTimeWithYear, type PendingAttachment, type RecapMessage } from "./types";
 
-const STARTER_PROMPTS = [
-  "Recap a finished well",
-  "Compare 2–3 wells",
-  "Compare against a mud program PDF",
-  "Pull AER offsets & production",
-];
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_IMG_DIM = 1400;
+const COMPRESS_IMG_BYTES = 1.2 * 1024 * 1024;
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-
-function readAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const str = String(reader.result || "");
-      const idx = str.indexOf(",");
-      resolve(idx >= 0 ? str.slice(idx + 1) : str);
-    };
-    reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
-    reader.readAsDataURL(file);
-  });
+function inferMimeFromName(name: string, rawMime: string): string {
+  if (rawMime) return rawMime;
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (lower.endsWith(".xls")) return "application/vnd.ms-excel";
+  if (lower.endsWith(".csv")) return "text/csv";
+  if (lower.endsWith(".txt")) return "text/plain";
+  return "application/octet-stream";
 }
 
 function readAsText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
-    reader.readAsText(file);
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ""));
+    r.onerror = () => reject(new Error("Could not read file."));
+    r.readAsText(file);
   });
+}
+
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const s = String(r.result || "");
+      const idx = s.indexOf(",");
+      resolve(idx >= 0 ? s.slice(idx + 1) : s);
+    };
+    r.onerror = () => reject(new Error("Could not read file."));
+    r.readAsDataURL(file);
+  });
+}
+
+/** Auto-resizes/compresses large images onto an offscreen canvas so Grok vision uploads never fail size limits. */
+function readImageBase64(file: File, mime: string): Promise<{ base64: string; mimeType: string }> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const needsResize = img.width > MAX_IMG_DIM || img.height > MAX_IMG_DIM || file.size > COMPRESS_IMG_BYTES;
+      if (!needsResize) {
+        readAsBase64(file).then((base64) => resolve({ base64, mimeType: mime })).catch(reject);
+        return;
+      }
+      const scale = Math.min(1, MAX_IMG_DIM / Math.max(img.width, img.height, 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        readAsBase64(file).then((base64) => resolve({ base64, mimeType: mime })).catch(reject);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+      const idx = dataUrl.indexOf(",");
+      resolve({ base64: idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl, mimeType: "image/jpeg" });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      readAsBase64(file).then((base64) => resolve({ base64, mimeType: mime })).catch(reject);
+    };
+    img.src = url;
+  });
+}
+
+const STARTER_PROMPTS = [
+  "Build a post-well drilling fluid recap with KPIs, location map, and 3D & 2D wellbore views",
+  "Compare our last 3 UniqEnergy wells side-by-side with Depth vs. Days and cost charts",
+  "Summarize mud costs, top products, and daily vs. cumulative spend for a well",
+];
+
+function iconForFile(name: string, mime: string) {
+  const lower = name.toLowerCase();
+  if (mime.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/.test(lower)) return <ImageIcon size={13} />;
+  if (lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".csv")) return <FileSpreadsheet size={13} />;
+  return <FileText size={13} />;
 }
 
 export default function RecapChat({
   messages,
   busy,
+  queuedCount,
   error,
   onSend,
 }: {
   messages: RecapMessage[];
   busy: boolean;
+  queuedCount: number;
   error: string;
-  onSend: (prompt: string, attachments: PendingAttachment[]) => Promise<void>;
+  onSend: (prompt: string, attachments: PendingAttachment[]) => void;
 }) {
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
-  const [fileError, setFileError] = useState("");
-  const [expandedTrace, setExpandedTrace] = useState<Record<string, boolean>>({});
+  const [attError, setAttError] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [expandedTrace, setExpandedTrace] = useState<Record<string, boolean>>({});
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, busy]);
 
-  const ingestFiles = async (fileList: FileList | File[]) => {
-    setFileError("");
-    const files = Array.from(fileList).slice(0, 4);
+  const ingestFiles = async (files: FileList | File[]) => {
+    setAttError("");
+    const list = Array.from(files).slice(0, 4);
     const added: PendingAttachment[] = [];
-    for (const file of files) {
+    for (const file of list) {
       if (file.size > MAX_FILE_BYTES) {
-        setFileError(`${file.name} is larger than 10 MB.`);
+        setAttError(`"${file.name}" is over 15 MB.`);
         continue;
       }
+      const mime = inferMimeFromName(file.name, file.type);
       const lower = file.name.toLowerCase();
-      const id = `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      if (lower.endsWith(".csv") || lower.endsWith(".txt")) {
-        const text = await readAsText(file);
-        added.push({ id, name: file.name, mimeType: file.type || "text/csv", size: file.size, text });
-      } else {
-        const base64 = await readAsBase64(file);
-        added.push({ id, name: file.name, mimeType: file.type || "application/octet-stream", size: file.size, base64 });
+      try {
+        if (lower.endsWith(".csv") || lower.endsWith(".txt") || mime === "text/plain" || mime === "text/csv") {
+          const text = await readAsText(file);
+          added.push({ id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, name: file.name, mimeType: mime, size: file.size, text });
+        } else if (mime.startsWith("image/")) {
+          const { base64, mimeType } = await readImageBase64(file, mime);
+          added.push({ id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, name: file.name, mimeType, size: file.size, base64 });
+        } else {
+          const base64 = await readAsBase64(file);
+          added.push({ id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, name: file.name, mimeType: mime, size: file.size, base64 });
+        }
+      } catch {
+        setAttError(`Could not read "${file.name}".`);
       }
     }
     if (added.length) setAttachments((prev) => [...prev, ...added].slice(0, 4));
+    requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
-  const handleSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (busy) return;
-    const text = input.trim();
-    if (!text && !attachments.length) return;
-    const toSend = [...attachments];
+  const submit = () => {
+    const trimmed = input.trim();
+    if (!trimmed && !attachments.length) return;
+    const toSendAtts = attachments;
     setInput("");
     setAttachments([]);
-    setFileError("");
-    await onSend(text, toSend);
+    setAttError("");
+    onSend(trimmed, toSendAtts);
+    // Keep cursor focused in the chat box so the user can immediately type a follow-up message
+    requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      void handleSubmit();
+      submit();
     }
   };
 
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = Array.from(e.clipboardData.files || []);
-    if (files.length) {
+    const files = e.clipboardData?.files;
+    if (files && files.length > 0) {
       e.preventDefault();
       void ingestFiles(files);
     }
   };
 
-  const iconForFile = (name: string, mime: string) => {
-    if (mime.startsWith("image/")) return <ImageIcon size={13} />;
-    if (/\.(xlsx|xls|csv)$/i.test(name) || mime.includes("spreadsheet")) return <FileSpreadsheet size={13} />;
-    return <FileText size={13} />;
-  };
-
   return (
     <aside
       className={`rc-chat-pane${dragOver ? " is-drag" : ""}`}
-      aria-label="Grok assistant"
+      aria-label="Grok Recap assistant"
       onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
       onDragLeave={() => setDragOver(false)}
       onDrop={(e) => {
@@ -132,27 +193,17 @@ export default function RecapChat({
           <Sparkles size={15} />
           <span>Grok</span>
         </div>
-        <span className="rc-chat-sub">Queries Uniq Wells, Inventory &amp; AER on demand</span>
+        <p className="rc-chat-sub">Ask for edits, charts, maps, or a full recap from your template.</p>
       </div>
 
-      <div className="rc-chat-scroll" ref={scrollRef}>
+      <div className="rc-chat-body">
         {messages.length === 0 ? (
-          <div className="rc-chat-empty">
-            <p className="rc-chat-welcome">
-              Tell me which well, comparison, or AER offset data you want on the PDF — or drop a mud program PDF or Excel sheet to compare.
-            </p>
+          <div className="rc-chat-welcome">
+            <p>Tell Grok which well(s) to recap, or drop a PDF, Excel sheet, or screenshot here.</p>
             <div className="rc-starters">
-              {STARTER_PROMPTS.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  className="rc-starter-pill"
-                  disabled={busy}
-                  onClick={() => {
-                    setInput(prompt + ": ");
-                  }}
-                >
-                  {prompt}
+              {STARTER_PROMPTS.map((p) => (
+                <button key={p} type="button" className="rc-starter-btn" onClick={() => onSend(p, [])}>
+                  {p}
                 </button>
               ))}
             </div>
@@ -164,6 +215,11 @@ export default function RecapChat({
               const traceOpen = Boolean(expandedTrace[m.id]);
               return (
                 <div key={m.id} className={`rc-msg is-${m.role}`}>
+                  <div className="rc-msg-meta">
+                    <span>{m.role === "user" ? "You" : "Grok"}</span>
+                    {m.at && <span> · {formatDateTimeWithYear(m.at)}</span>}
+                    {m.queued && <span className="rc-queued-pill">Queued</span>}
+                  </div>
                   {hasTrace && (
                     <div className="rc-trace-wrap">
                       <button
@@ -173,6 +229,7 @@ export default function RecapChat({
                       >
                         {traceOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                         <span>
+                          Used {m.toolTrace!.length} {m.toolTrace!.length === 1 ? "tool" : "tools"}:{" "}
                           {m.toolTrace!.slice(0, 2).map((t) => t.summary).join(" · ")}
                           {m.toolTrace!.length > 2 ? ` (+${m.toolTrace!.length - 2} more)` : ""}
                         </span>
@@ -191,7 +248,9 @@ export default function RecapChat({
                       <div className="rc-msg-atts">
                         {m.attachments.map((a, i) => (
                           <span key={i} className="rc-att-chip">
-                            {iconForFile(a.name, a.mimeType)} {a.name}
+                            {iconForFile(a.name, a.mimeType)}
+                            <span className="rc-att-name">{a.name}</span>
+                            {a.size ? <span className="rc-att-size">{formatBytes(a.size)}</span> : null}
                           </span>
                         ))}
                       </div>
@@ -201,29 +260,37 @@ export default function RecapChat({
                 </div>
               );
             })}
-          </div>
-        )}
-
-        {busy && (
-          <div className="rc-chat-loading">
-            <BrandLoader small label="Querying data & updating PDF…" />
+            {busy && (
+              <div className="rc-msg is-assistant">
+                <div className="rc-msg-bubble rc-thinking">
+                  <BrandLoader
+                    small
+                    label={queuedCount > 0 ? `Working… (${queuedCount} follow-up queued)` : "Querying data & updating PDF…"}
+                  />
+                </div>
+              </div>
+            )}
+            <div ref={bottomRef} />
           </div>
         )}
       </div>
 
-      {(error || fileError) && (
-        <div className="rc-chat-error" role="alert">
-          {error || fileError}
-        </div>
-      )}
+      {(error || attError) && <div className="rc-chat-err">{error || attError}</div>}
 
-      <form className="rc-chat-composer" onSubmit={handleSubmit}>
+      <form
+        className="rc-chat-composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
         {attachments.length > 0 && (
           <div className="rc-pending-atts">
             {attachments.map((a) => (
               <span key={a.id} className="rc-att-chip">
                 {iconForFile(a.name, a.mimeType)}
                 <span className="rc-att-name">{a.name}</span>
+                {a.size ? <span className="rc-att-size">{formatBytes(a.size)}</span> : null}
                 <button
                   type="button"
                   aria-label={`Remove ${a.name}`}
@@ -252,26 +319,25 @@ export default function RecapChat({
             type="button"
             className="rc-attach-btn"
             onClick={() => fileInputRef.current?.click()}
-            disabled={busy}
             title="Attach PDF, Excel, CSV, or image"
             aria-label="Attach file"
           >
             <Paperclip size={16} />
           </button>
           <textarea
+            ref={textareaRef}
             rows={2}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
-            placeholder="Ask Grok to pull well data, compare wells, or edit the PDF…"
-            disabled={busy}
+            placeholder={busy ? "Type a follow-up message (Enter to queue)…" : "Message Grok, or attach a PDF, Excel or image…"}
           />
           <button
             type="submit"
             className="rc-send-btn"
-            disabled={busy || (!input.trim() && !attachments.length)}
-            title="Send to Grok"
+            disabled={!input.trim() && !attachments.length}
+            title={busy ? "Queue follow-up message" : "Send to Grok (Enter)"}
             aria-label="Send"
           >
             <SendHorizontal size={16} />

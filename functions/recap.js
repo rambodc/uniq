@@ -1,6 +1,6 @@
-// Pure helpers for the Recap mini app backend (functions/recap-functions.js).
-// Zero external dependencies — uses only Node 22 built-ins (zlib).
-import zlib from "node:zlib";
+// Helpers for the Recap mini app backend (functions/recap-functions.js).
+import * as XLSX from "xlsx";
+import { extractText, getDocumentProxy } from "unpdf";
 
 export const MODEL = "grok-4.3";
 export const CHAT_URL = "https://api.x.ai/v1/chat/completions";
@@ -147,154 +147,63 @@ export function guardReadOnlySql(rawSql) {
   return cleanSql;
 }
 
-/** Extracts compact text from a .xlsx buffer using pure Node zlib (no external packages). */
-export function extractXlsxText(buffer, maxRowsPerSheet = 120) {
+/** Extracts compact text from .xlsx, .xls, or .csv buffers using SheetJS (xlsx). */
+export function extractXlsxText(buffer, maxRowsPerSheet = 140) {
   const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-  const files = unzipEntries(buf);
-  const sharedStringsXml = files.get("xl/sharedStrings.xml") || "";
-  const sharedStrings = [];
-  if (sharedStringsXml) {
-    const siMatches = sharedStringsXml.match(/<si[\s\S]*?<\/si>/g) || [];
-    for (const si of siMatches) {
-      const texts = [...si.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => decodeXml(m[1]));
-      sharedStrings.push(texts.join(""));
-    }
-  }
-
-  const sheetNames = [...files.keys()]
-    .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-
-  if (!sheetNames.length) return "";
-  const out = [];
-  for (const sheetPath of sheetNames.slice(0, 6)) {
-    const xml = files.get(sheetPath) || "";
-    const rows = [];
-    const rowMatches = xml.match(/<row\b[\s\S]*?<\/row>/g) || [];
-    for (const rowXml of rowMatches.slice(0, maxRowsPerSheet)) {
-      const cells = [];
-      const cellMatches = rowXml.match(/<c\b[\s\S]*?(?:<\/c>|\/>)/g) || [];
-      for (const cellXml of cellMatches) {
-        const typeMatch = cellXml.match(/\bt="([^"]+)"/);
-        const cellType = typeMatch ? typeMatch[1] : "";
-        if (cellType === "inlineStr") {
-          const t = cellXml.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/);
-          cells.push(t ? decodeXml(t[1]) : "");
-        } else {
-          const v = cellXml.match(/<v>([\s\S]*?)<\/v>/);
-          if (!v) { cells.push(""); continue; }
-          if (cellType === "s") {
-            const idx = Number(v[1]);
-            cells.push(Number.isFinite(idx) ? (sharedStrings[idx] ?? "") : "");
-          } else {
-            cells.push(decodeXml(v[1]));
-          }
-        }
+  if (!buf.length) return "";
+  try {
+    const wb = XLSX.read(buf, { type: "buffer", cellDates: true });
+    const names = Array.isArray(wb.SheetNames) ? wb.SheetNames : [];
+    if (!names.length) return "";
+    const out = [];
+    for (const sheetName of names.slice(0, 8)) {
+      const sheet = wb.Sheets[sheetName];
+      if (!sheet) continue;
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+      const lines = [];
+      for (const row of rows.slice(0, maxRowsPerSheet)) {
+        if (!Array.isArray(row)) continue;
+        const cells = row.map((c) => clean(c));
+        if (cells.some((c) => c !== "")) lines.push(cells.join(" | "));
       }
-      if (cells.some((c) => c.trim() !== "")) rows.push(cells.join(" | "));
+      if (lines.length) out.push(`[Sheet: ${sheetName}]\n${lines.join("\n")}`);
     }
-    if (rows.length) {
-      const label = sheetPath.split("/").pop().replace(/\.xml$/i, "");
-      out.push(`[Sheet: ${label}]\n${rows.join("\n")}`);
-    }
+    return out.join("\n\n").slice(0, 24_000);
+  } catch {
+    return "";
   }
-  return out.join("\n\n").slice(0, 18_000);
 }
 
-function decodeXml(s) {
-  return String(s || "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
-}
-
-/** Minimal ZIP reader for XLSX files (supports stored=0 and deflate=8). */
-function unzipEntries(buf) {
-  const map = new Map();
-  // Find End of Central Directory signature 0x06054b50
-  let eocd = -1;
-  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
-    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
-  }
-  if (eocd < 0) return map;
-  const cdOffset = buf.readUInt32LE(eocd + 16);
-  const cdEntries = buf.readUInt16LE(eocd + 10);
-  let pos = cdOffset;
-  for (let i = 0; i < cdEntries && pos + 46 <= buf.length; i++) {
-    if (buf.readUInt32LE(pos) !== 0x02014b50) break;
-    const method = buf.readUInt16LE(pos + 10);
-    const compSize = buf.readUInt32LE(pos + 20);
-    const nameLen = buf.readUInt16LE(pos + 28);
-    const extraLen = buf.readUInt16LE(pos + 30);
-    const commentLen = buf.readUInt16LE(pos + 32);
-    const localOffset = buf.readUInt32LE(pos + 42);
-    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
-    pos += 46 + nameLen + extraLen + commentLen;
-    if (!name.endsWith(".xml")) continue;
-    if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== 0x04034b50) continue;
-    const lNameLen = buf.readUInt16LE(localOffset + 26);
-    const lExtraLen = buf.readUInt16LE(localOffset + 28);
-    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
-    const slice = buf.subarray(dataStart, dataStart + compSize);
-    try {
-      const raw = method === 0 ? slice : method === 8 ? zlib.inflateRawSync(slice) : null;
-      if (raw) map.set(name, raw.toString("utf8"));
-    } catch { /* skip unreadable entry */ }
-  }
-  return map;
-}
-
-/** Lightweight text extraction from PDF buffers (uncompressed & FlateDecode streams). */
-export function extractPdfText(buffer) {
+/** Extracts text and page count from a PDF buffer using unpdf (PDF.js). Handles CID/ToUnicode fonts & compressed streams. */
+export async function extractPdfWithMeta(buffer, maxChars = 28_000) {
   const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-  const latin = buf.toString("latin1");
-  const chunks = [];
-  const collectTextOps = (str) => {
-    // Match (...) Tj and [...] TJ PDF text operators
-    for (const m of str.matchAll(/\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj/g)) {
-      const t = unescapePdfString(m[1]).trim();
-      if (t) chunks.push(t);
-    }
-    for (const m of str.matchAll(/\[([^\]]+)\]\s*TJ/g)) {
-      const parts = [...m[1].matchAll(/\(([^()\\]*(?:\\.[^()\\]*)*)\)/g)]
-        .map((p) => unescapePdfString(p[1]))
-        .join("");
-      if (parts.trim()) chunks.push(parts.trim());
-    }
-  };
-  collectTextOps(latin);
-  // Also inflate FlateDecode streams
-  let idx = 0;
-  let streamsChecked = 0;
-  while (streamsChecked < 60) {
-    const sStart = latin.indexOf("stream", idx);
-    if (sStart < 0) break;
-    const sEnd = latin.indexOf("endstream", sStart + 6);
-    if (sEnd < 0) break;
-    streamsChecked++;
-    let bodyStart = sStart + 6;
-    if (buf[bodyStart] === 0x0d && buf[bodyStart + 1] === 0x0a) bodyStart += 2;
-    else if (buf[bodyStart] === 0x0a || buf[bodyStart] === 0x0d) bodyStart += 1;
-    const slice = buf.subarray(bodyStart, sEnd);
-    try {
-      const inflated = zlib.inflateSync(slice).toString("latin1");
-      if (inflated.includes("Tj") || inflated.includes("TJ")) collectTextOps(inflated);
-    } catch { /* not zlib or non-text stream */ }
-    idx = sEnd + 9;
+  if (!buf.length) return { text: "", pageCount: 0 };
+  try {
+    const pdf = await getDocumentProxy(new Uint8Array(buf));
+    const pageCount = Number(pdf.numPages) || 0;
+    const extracted = await extractText(pdf, { mergePages: false });
+    const pages = Array.isArray(extracted?.text)
+      ? extracted.text
+      : typeof extracted?.text === "string"
+        ? [extracted.text]
+        : [];
+    const formatted = pages
+      .map((p, idx) => {
+        const cleaned = String(p || "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+        return cleaned ? `--- Page ${idx + 1} ---\n${cleaned}` : "";
+      })
+      .filter(Boolean)
+      .join("\n\n");
+    return { text: formatted.slice(0, maxChars), pageCount };
+  } catch {
+    return { text: "", pageCount: 0 };
   }
-  return chunks.join(" ").replace(/\s+/g, " ").trim().slice(0, 18_000);
 }
 
-function unescapePdfString(s) {
-  return s
-    .replace(/\\n/g, "\n")
-    .replace(/\\r/g, " ")
-    .replace(/\\t/g, " ")
-    .replace(/\\([()\\])/g, "$1")
-    .replace(/\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)));
+/** Backwards-compatible wrapper returning extracted PDF text string. */
+export async function extractPdfText(buffer) {
+  const { text } = await extractPdfWithMeta(buffer);
+  return text;
 }
 
 /** Normalizes and validates a Recap docState object. */
@@ -362,13 +271,15 @@ export function normalizeBlock(b) {
     return out;
   }
   if (type === "chart") {
-    const chartType = b.chartType === "bar" ? "bar" : "line";
+    const validTypes = ["line", "bar", "stacked_bar", "combo", "horizontal_bar"];
+    const chartType = validTypes.includes(b.chartType) ? b.chartType : "line";
     const labels = Array.isArray(b.labels) ? b.labels.map((l) => clean(l)) : [];
     const series = Array.isArray(b.series)
       ? b.series.map((s) => ({
           name: clean(s?.name) || "Series",
           values: Array.isArray(s?.values) ? s.values.map((v) => (v === null || v === "" ? null : Number(v))) : [],
           ...(s?.dashed ? { dashed: true } : {}),
+          ...(s?.asLine ? { asLine: true } : {}),
         }))
       : [];
     return {
@@ -378,8 +289,119 @@ export function normalizeBlock(b) {
       chartType,
       xLabel: clean(b.xLabel),
       yLabel: clean(b.yLabel),
+      ...(clean(b.y2Label) ? { y2Label: clean(b.y2Label) } : {}),
       labels,
       series,
+    };
+  }
+  if (type === "location_map") {
+    const toNum = (v, fb = null) => { const n = Number(v); return Number.isFinite(n) ? n : fb; };
+    const target = b.targetWell && typeof b.targetWell === "object"
+      ? {
+          name: clean(b.targetWell.name) || "Target Well",
+          uwi: clean(b.targetWell.uwi),
+          lat: toNum(b.targetWell.lat, 55.82),
+          lng: toNum(b.targetWell.lng, -115.63),
+        }
+      : undefined;
+    const offsetWells = Array.isArray(b.offsetWells)
+      ? b.offsetWells.slice(0, 12).map((w) => ({
+          name: clean(w?.name) || "Offset Well",
+          uwi: clean(w?.uwi),
+          lat: toNum(w?.lat, null),
+          lng: toNum(w?.lng, null),
+          ...(toNum(w?.distanceKm, null) !== null ? { distanceKm: toNum(w.distanceKm) } : {}),
+        })).filter((w) => w.lat !== null && w.lng !== null)
+      : [];
+    const centerLat = toNum(b.centerLat, target?.lat ?? offsetWells[0]?.lat ?? 55.82);
+    const centerLng = toNum(b.centerLng, target?.lng ?? offsetWells[0]?.lng ?? -115.63);
+    const zoom = Math.max(5, Math.min(15, Math.round(toNum(b.zoom, 11))));
+    const mapStyle = b.mapStyle === "satellite" ? "satellite" : "terrain";
+    return {
+      id,
+      type: "location_map",
+      heading: clean(b.heading) || "Well Location Map",
+      centerLat,
+      centerLng,
+      zoom,
+      mapStyle,
+      ...(target ? { targetWell: target } : {}),
+      offsetWells,
+      ...(clean(b.caption) ? { caption: clean(b.caption) } : {}),
+    };
+  }
+  if (type === "wellbore_3d") {
+    const toNum = (v, fb = null) => { const n = Number(v); return Number.isFinite(n) ? n : fb; };
+    const mdTotal = Math.max(100, toNum(b.mdTotal, 3200));
+    const tvdTotal = Math.max(100, Math.min(mdTotal, toNum(b.tvdTotal, Math.round(mdTotal * 0.58))));
+    const kopMd = toNum(b.kopMd, null);
+    const casingStrings = Array.isArray(b.casingStrings)
+      ? b.casingStrings.slice(0, 8).map((c) => ({
+          name: clean(c?.name) || "Casing",
+          depthMd: toNum(c?.depthMd, 0),
+          ...(clean(c?.color) ? { color: clean(c.color) } : {}),
+        })).filter((c) => c.depthMd > 0)
+      : [];
+    const trajectory = Array.isArray(b.trajectory)
+      ? b.trajectory.slice(0, 120).map((p) => ({
+          md: toNum(p?.md, 0),
+          tvd: toNum(p?.tvd, 0),
+          ns: toNum(p?.ns, 0),
+          ew: toNum(p?.ew, 0),
+        }))
+      : undefined;
+    return {
+      id,
+      type: "wellbore_3d",
+      heading: clean(b.heading) || "3D Wellbore View",
+      wellName: clean(b.wellName),
+      mdTotal,
+      tvdTotal,
+      ...(kopMd !== null && kopMd > 0 ? { kopMd } : {}),
+      casingStrings,
+      ...(trajectory && trajectory.length >= 2 ? { trajectory } : {}),
+      ...(clean(b.caption) ? { caption: clean(b.caption) } : {}),
+    };
+  }
+  if (type === "wellbore_2d") {
+    const toNum = (v, fb = null) => { const n = Number(v); return Number.isFinite(n) ? n : fb; };
+    const mdTotal = Math.max(100, toNum(b.mdTotal, 3200));
+    const tvdTotal = Math.max(100, Math.min(mdTotal, toNum(b.tvdTotal, Math.round(mdTotal * 0.58))));
+    const kopMd = toNum(b.kopMd, null);
+    const horizontalDeparture = toNum(b.horizontalDeparture, null);
+    const casingStrings = Array.isArray(b.casingStrings)
+      ? b.casingStrings.slice(0, 8).map((c) => ({
+          name: clean(c?.name) || "Casing",
+          depthMd: toNum(c?.depthMd, 0),
+          ...(toNum(c?.depthTvd, null) !== null ? { depthTvd: toNum(c.depthTvd) } : {}),
+          ...(clean(c?.color) ? { color: clean(c.color) } : {}),
+        })).filter((c) => c.depthMd > 0)
+      : [];
+    const formations = Array.isArray(b.formations)
+      ? b.formations.slice(0, 10).map((f) => ({
+          name: clean(f?.name),
+          tvd: toNum(f?.tvd, null),
+        })).filter((f) => f.name && f.tvd !== null && f.tvd > 0)
+      : undefined;
+    const trajectory = Array.isArray(b.trajectory)
+      ? b.trajectory.slice(0, 120).map((p) => ({
+          tvd: toNum(p?.tvd, 0),
+          dep: toNum(p?.dep, 0),
+        }))
+      : undefined;
+    return {
+      id,
+      type: "wellbore_2d",
+      heading: clean(b.heading) || "2D Directional & Casing Schematic",
+      wellName: clean(b.wellName),
+      mdTotal,
+      tvdTotal,
+      ...(kopMd !== null && kopMd > 0 ? { kopMd } : {}),
+      ...(horizontalDeparture !== null && horizontalDeparture >= 0 ? { horizontalDeparture } : {}),
+      casingStrings,
+      ...(formations && formations.length ? { formations } : {}),
+      ...(trajectory && trajectory.length >= 2 ? { trajectory } : {}),
+      ...(clean(b.caption) ? { caption: clean(b.caption) } : {}),
     };
   }
   if (type === "image") {

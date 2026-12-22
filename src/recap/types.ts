@@ -1,6 +1,26 @@
 export type WellInfoItem = { label: string; value: string };
 export type KpiItem = { label: string; value: string; subtext?: string };
-export type ChartSeries = { name: string; values: (number | null)[]; dashed?: boolean };
+export type ChartType = "line" | "bar" | "stacked_bar" | "combo" | "horizontal_bar";
+export type ChartSeries = { name: string; values: (number | null)[]; dashed?: boolean; asLine?: boolean };
+
+export type LocationMapWell = {
+  name: string;
+  uwi?: string;
+  lat: number;
+  lng: number;
+  distanceKm?: number;
+};
+
+export type WellboreCasingString = {
+  name: string;
+  depthMd: number;
+  depthTvd?: number;
+  color?: string;
+};
+
+export type Wellbore3DPoint = { md: number; tvd: number; ns: number; ew: number };
+export type Wellbore2DPoint = { tvd: number; dep: number };
+export type Wellbore2DFormation = { name: string; tvd: number };
 
 export type RecapBlock =
   | { id: string; type: "well_info"; heading: string; items: WellInfoItem[] }
@@ -11,11 +31,50 @@ export type RecapBlock =
       id: string;
       type: "chart";
       heading: string;
-      chartType: "line" | "bar";
+      chartType: ChartType;
       xLabel?: string;
       yLabel?: string;
+      y2Label?: string;
       labels: string[];
       series: ChartSeries[];
+    }
+  | {
+      id: string;
+      type: "location_map";
+      heading: string;
+      centerLat: number;
+      centerLng: number;
+      zoom: number;
+      mapStyle: "terrain" | "satellite";
+      targetWell?: LocationMapWell;
+      offsetWells: LocationMapWell[];
+      caption?: string;
+    }
+  | {
+      id: string;
+      type: "wellbore_3d";
+      heading: string;
+      wellName: string;
+      mdTotal: number;
+      tvdTotal: number;
+      kopMd?: number;
+      casingStrings: WellboreCasingString[];
+      trajectory?: Wellbore3DPoint[];
+      caption?: string;
+    }
+  | {
+      id: string;
+      type: "wellbore_2d";
+      heading: string;
+      wellName: string;
+      mdTotal: number;
+      tvdTotal: number;
+      kopMd?: number;
+      horizontalDeparture?: number;
+      casingStrings: WellboreCasingString[];
+      formations?: Wellbore2DFormation[];
+      trajectory?: Wellbore2DPoint[];
+      caption?: string;
     }
   | { id: string; type: "image"; heading?: string; src: string; caption?: string; size: "small" | "medium" | "full" }
   | { id: string; type: "page_break" };
@@ -49,13 +108,40 @@ export type RecapMessage = {
   role: "user" | "assistant";
   content: string;
   at: string;
-  attachments?: { name: string; mimeType: string }[];
+  queued?: boolean;
+  attachments?: { name: string; mimeType: string; size?: number; pageCount?: number }[];
   toolTrace?: ToolTraceItem[];
+};
+
+export type RecapDocType = "recap";
+
+export type RecapTemplateExample = {
+  id: string;
+  name: string;
+  storagePath: string;
+  sizeBytes?: number;
+  pageCount: number;
+  extractedText: string;
+  uploadedAt: string;
+};
+
+export type RecapTemplate = {
+  id: string;
+  docType: RecapDocType;
+  name: string;
+  description: string;
+  instructions: string;
+  examples: RecapTemplateExample[];
+  createdAt: string;
+  updatedAt: string;
+  updatedBy: string;
 };
 
 export type RecapDraft = {
   id: string;
   title: string;
+  templateId?: string;
+  templateName?: string;
   docState: RecapDocState;
   messages: RecapMessage[];
   memorySummary: string;
@@ -72,6 +158,7 @@ export type PendingAttachment = {
   size: number;
   text?: string;
   base64?: string;
+  pageImages?: string[];
 };
 
 export function createBlankDocState(): RecapDocState {
@@ -97,6 +184,8 @@ export function estimatePageCount(blocks: RecapBlock[]): number {
     }
     const w =
       b.type === "chart" ? 0.36
+      : b.type === "location_map" ? 0.38
+      : b.type === "wellbore_3d" || b.type === "wellbore_2d" ? 0.34
       : b.type === "table" ? Math.min(0.65, 0.14 + (b.rows?.length || 0) * 0.025)
       : b.type === "image" ? (b.size === "full" ? 0.45 : b.size === "medium" ? 0.3 : 0.2)
       : b.type === "well_info" ? 0.18
@@ -117,4 +206,20 @@ export function formatDateWithYear(iso?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+export function formatDateTimeWithYear(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    + " · "
+    + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
+export function formatBytes(bytes?: number): string {
+  if (!bytes || !Number.isFinite(bytes)) return "";
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
 }

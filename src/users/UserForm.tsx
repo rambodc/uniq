@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { RefreshCw, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
 import { PHOTO_CHECK_APP_IDS, USER_TYPE_LABELS, type MiniAppId, type UserType } from "../auth/miniApps";
-import { createUser, messageOf, setPhotoCheckFrequency, setWellsPricing, updateUser, type PhotoCheckFrequency, type UserInput, type UserRecord } from "../core/api";
+import { createUser, messageOf, setPhotoCheckFrequency, setBuilderReportButton, setWellsPricing, updateUser, type PhotoCheckFrequency, type UserInput, type UserRecord } from "../core/api";
 import AppAccessList from "./AppAccessList";
 import { PageShell } from "../auth/Shell";
 import Avatar from "../auth/Avatar";
@@ -49,10 +49,12 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
   const initialChecks = Object.fromEntries(PHOTO_CHECK_APP_IDS.map((id) => [id, record?.photoCheck?.[id]?.frequency ?? "daily"])) as Record<MiniAppId, PhotoCheckFrequency>;
   const [checks, setChecks] = useState(initialChecks);
   const [pricing, setPricing] = useState(record?.wellsPricing === true);
+  const [reportButton, setReportButton] = useState(record?.builderReportButton === true);
   const pricingChanged = pricing !== (record?.wellsPricing === true);
+  const reportBtnChanged = draft.type === "super_admin" && reportButton !== (record?.builderReportButton === true);
   const checksChanged = (PHOTO_CHECK_APP_IDS as readonly MiniAppId[]).filter((id) => checks[id] !== initialChecks[id]);
   const userDirty = JSON.stringify(cleanInput(draft)) !== JSON.stringify(cleanInput(initial));
-  const dirty = userDirty || checksChanged.length > 0 || pricingChanged;
+  const dirty = userDirty || checksChanged.length > 0 || pricingChanged || reportBtnChanged;
 
   function change(patch: Partial<UserInput>) {
     const next = { ...draft, ...patch };
@@ -74,11 +76,13 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
         if (userDirty) await updateUser(record.uid, input);
         for (const app of checksChanged) await setPhotoCheckFrequency({ uid: record.uid, app, frequency: checks[app] });
         if (pricingChanged) await setWellsPricing({ uid: record.uid, on: pricing });
+        if (reportBtnChanged) await setBuilderReportButton({ uid: record.uid, on: reportButton });
         toast("success", `Saved ${fullName(input)}.`);
       } else {
         const { uid: created, invite } = await createUser(input);
         for (const app of checksChanged) await setPhotoCheckFrequency({ uid: created, app, frequency: checks[app] });
         if (pricing) await setWellsPricing({ uid: created, on: true });
+        if (input.type === "super_admin" && reportButton) await setBuilderReportButton({ uid: created, on: true });
         toast(invite.sent ? "success" : "error", invite.sent ? `Invite sent to ${input.email}.` : `${fullName(input)} was added, but the invite was not sent. ${invite.reason}`);
       }
       await reload();
@@ -142,8 +146,8 @@ export function UserForm({ record, reload, toast }: Props & { record?: UserRecor
             <span><strong>{USER_TYPE_LABELS[type]}</strong><small>{type === "staff" ? "Only the mini apps you pick, plus Profile." : "Every mini app, including User Access and Builder."}</small></span>
           </label>)}
         </fieldset>
-        <AppAccessList key={draft.type} admin={draft.type === "super_admin"} value={{ apps: draft.miniApps, checks, pricing }} disabled={you || busy} photoCheck={record?.photoCheck} faceHref={record ? `/users/${encodeURIComponent(record.uid)}/face` : undefined}
-          onChange={(next) => { if (next.apps !== draft.miniApps) change({ miniApps: next.apps }); if (next.checks !== checks) setChecks(next.checks); if (next.pricing !== pricing) setPricing(next.pricing); }} />
+        <AppAccessList key={draft.type} admin={draft.type === "super_admin"} value={{ apps: draft.miniApps, checks, pricing, reportButton }} disabled={you || busy} photoCheck={record?.photoCheck} faceHref={record ? `/users/${encodeURIComponent(record.uid)}/face` : undefined}
+          onChange={(next) => { if (next.apps !== draft.miniApps) change({ miniApps: next.apps }); if (next.checks !== checks) setChecks(next.checks); if (next.pricing !== pricing) setPricing(next.pricing); if ((next.reportButton === true) !== reportButton) setReportButton(next.reportButton === true); }} />
         {draft.type === "staff" && draft.miniApps.length === 0 && <p className="users-field-hint">No mini apps picked: they will only see Profile.</p>}
       </section>
 

@@ -11,7 +11,7 @@ const ignore = { [IGNORE_ATTR]: "" };
 
 /** Floating "Report" camera button on every portal page. Super admins only: the same check as the Builder route. */
 export default function ReportButton() {
-  const { user, loading, accessLoading, can } = useAuth();
+  const { user, loading, accessLoading, can, showReportButton } = useAuth();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [capturing, setCapturing] = useState(false);
@@ -24,7 +24,7 @@ export default function ReportButton() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  if (loading || accessLoading || !user?.emailVerified || !can("builder") || !isReportablePath(pathname)) return null;
+  if (loading || accessLoading || !user?.emailVerified || !can("builder") || !showReportButton || !isReportablePath(pathname)) return null;
 
   async function capture() {
     if (capturing || shot) return;

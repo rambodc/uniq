@@ -222,7 +222,7 @@ test("every callable except the public inquiry and getAccess is guarded, and rem
       assert.match(body, guard, `${name} in ${file}`);
     }
   }
-  assert.deepEqual(names.sort(), ["archiveContactInquiry", "createUser", "getAccess", "getBuilderArtifact", "getBuilderConversation", "getContactInquiry", "getMyPhoto", "listBuilderConversations", "listContactInquiries", "listUsers", "notifyBuilderAdmin", "removeMyPhoto", "renameBuilderConversation", "restoreContactInquiry", "searchContactInquiries", "sendBuilderMessage", "sendUserInvite", "setMyPhoto", "setUserDisabled", "setWellsPricing", "startBuilderConversation", "submitContactInquiry", "updateUser", "watchBuilderRun"]);
+  assert.deepEqual(names.sort(), ["archiveContactInquiry", "createUser", "getAccess", "getBuilderArtifact", "getBuilderConversation", "getContactInquiry", "getMyPhoto", "listBuilderConversations", "listContactInquiries", "listUsers", "notifyBuilderAdmin", "removeMyPhoto", "renameBuilderConversation", "restoreContactInquiry", "searchContactInquiries", "sendBuilderMessage", "sendUserInvite", "setBuilderReportButton", "setMyPhoto", "setUserDisabled", "setWellsPricing", "startBuilderConversation", "submitContactInquiry", "updateUser", "watchBuilderRun"]);
   const tree = readdirSync(new URL("..", import.meta.url));
   assert.equal(tree.includes("apps"), false);
   const bundle = names.join("\n") + read("../index.js");
