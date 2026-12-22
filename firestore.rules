@@ -131,6 +131,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+
+    // Recap mini app: per-user private drafts (each draft holds its own editable PDF doc and Grok chat session).
+    function canOpenRecap() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && wellsUser().disabled != true
+        && wellsUser().email == request.auth.token.email.lower()
+        && wellsUser().firstName is string
+        && wellsUser().lastName is string
+        && (wellsUser().type == "super_admin" || (wellsUser().miniApps is list && wellsUser().miniApps.hasAny(["recap"])));
+    }
+    match /recapApp/users/{userId}/drafts/{draftId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId && canOpenRecap();
+    }
+
     // Everything else stays closed. Callables enforce requireMiniApp / requireSuperAdmin.
     match /{document=**} {
       allow read, write: if false;

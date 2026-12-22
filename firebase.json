@@ -94,6 +94,14 @@
         "destination": "/private.html"
       },
       {
+        "source": "/recap",
+        "destination": "/private.html"
+      },
+      {
+        "source": "/recap/**",
+        "destination": "/private.html"
+      },
+      {
         "source": "/users",
         "destination": "/private.html"
       },
@@ -228,6 +236,24 @@
       },
       {
         "source": "/well-planner/**",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "/recap",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "/recap/**",
         "headers": [
           {
             "key": "X-Robots-Tag",
