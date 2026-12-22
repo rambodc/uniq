@@ -116,3 +116,4 @@ export * from "./photo-check-functions.js";
 export * from "./account-functions.js";
 export * from "./wellplanner-wellview.js";
 export * from "./partner-embed-functions.js";
+export { recapAgent } from "./recap-functions.js";

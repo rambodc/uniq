@@ -17,6 +17,7 @@ import { EmbedProvider } from "./embed/EmbedContext";
 import EmbedEntry from "./embed/EmbedEntry";
 const Viewer3DApp = lazy(() => import("./viewer3d/Viewer3DApp"));
 const WellPlannerApp = lazy(() => import("./wellplanner/WellPlannerApp"));
+const RecapApp = lazy(() => import("./recap/RecapApp"));
 const BuilderApp = lazy(() => import("./builder/BuilderApp"));
 import { isPrivatePage } from "./auth/privatePaths";
 import { ThemeProvider } from "./auth/Theme";
@@ -57,6 +58,7 @@ export default function App() {
     <Route element={<RequireMiniApp app="inventoryBot" />}><Route path="/inventory-bot/*" element={<InventoryApp />} /></Route>
     <Route element={<RequireMiniApp app="wells" />}><Route path="/wells/*" element={<PhotoGate app="wells"><WellsApp /></PhotoGate>} /></Route>
     <Route element={<RequireMiniApp app="wellPlanner" />}><Route path="/well-planner/*" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><WellPlannerApp /></Suspense>} /></Route>
+    <Route element={<RequireMiniApp app="recap" />}><Route path="/recap/*" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><RecapApp /></Suspense>} /></Route>
     <Route element={<RequireMiniApp app="viewer3d" />}><Route path="/3d" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><Viewer3DApp /></Suspense>} /></Route>
     <Route element={<RequireMiniApp app="users" />}><Route path="/users/*" element={<UsersApp />} /></Route>
     <Route element={<RequireMiniApp app="builder" />}><Route path="/builder" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><BuilderApp /></Suspense>} /><Route path="/builder/:conversationId" element={<Suspense fallback={<BrandLoader page label="Opening…" />}><BuilderApp /></Suspense>} /></Route>
