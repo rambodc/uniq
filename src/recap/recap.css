@@ -1307,9 +1307,6 @@
     max-width: none;
   }
 
-  .rc-top-btn span {
-    display: none;
-  }
 
   .rc-mobile-switch {
     display: grid;
@@ -2408,5 +2405,217 @@
   .rc-table-wrap {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+}
+
+/* ---------- Editor chrome: standard UniqEnergy top bar + Back below the logo ---------- */
+.rc-shell > .rc-portal-bar {
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 12px 20px 4px;
+  flex: none;
+}
+
+.rc-editor-subbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 20px 10px;
+  border-bottom: 1px solid var(--portal-line);
+  flex: none;
+  min-width: 0;
+}
+
+.rc-editor-subbar .rc-editor-back {
+  margin: 0;
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 13.5px;
+  flex: none;
+}
+
+.rc-editor-subbar-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+  border-left: 1px solid var(--portal-line);
+  margin-left: 2px;
+}
+
+.rc-editor-subbar-main .rc-app-badge {
+  padding-left: 8px;
+}
+
+.rc-editor-actions {
+  flex: none;
+}
+
+.rc-save-badge.is-error {
+  color: #e05252;
+}
+
+.rc-editor-loading {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+
+/* Desktop split: ~61% document / ~39% Grok chat, full remaining height */
+@media (min-width: 961px) {
+  .rc-workspace {
+    grid-template-columns: minmax(0, 61fr) minmax(340px, 39fr);
+  }
+}
+
+/* Chat: thinking bubble + markdown heading */
+.rc-thinking {
+  padding: 6px 10px;
+}
+
+.rc-msg-text {
+  min-width: 0;
+}
+
+.rc-md-heading {
+  font-size: 13.5px;
+  margin-top: 4px;
+}
+
+/* PDF header brand wrapper */
+.rc-pdf-brand {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.rc-dot {
+  color: #64748b;
+}
+
+/* Template manager */
+.rc-tpl-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 260px;
+  text-align: center;
+  color: var(--portal-muted);
+}
+
+.rc-tpl-empty p {
+  margin: 0;
+}
+
+.rc-tpl-field.is-sm {
+  flex: 0 0 150px;
+}
+
+.rc-tpl-field.is-wide {
+  flex: 2 1 260px;
+}
+
+@media (max-width: 960px) {
+  .rc-shell > .rc-portal-bar {
+    padding: 10px 12px 2px;
+  }
+
+  .rc-editor-subbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 12px 8px;
+  }
+
+  .rc-editor-subbar-main {
+    border-left: 0;
+    padding-left: 0;
+    flex: 1 1 180px;
+  }
+
+  .rc-editor-actions .rc-top-btn span {
+    display: none;
+  }
+
+  .rc-editor-actions .rc-top-btn {
+    padding: 0 10px;
+  }
+}
+
+@media print {
+  .rc-portal-bar,
+  .rc-editor-subbar {
+    display: none !important;
+  }
+}
+
+/* Mobile: keep the document pane inside the viewport (grid/flex min-content was widening it to ~685px) */
+.rc-workspace,
+.rc-workspace > *,
+.rc-doc-pane,
+.rc-chat-pane {
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .rc-doc-toolbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 6px 10px;
+  }
+
+  .rc-doc-toolbar .rc-tool-group {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .rc-canvas-scroll {
+    padding: 12px 10px 28px;
+  }
+
+  .rc-paper {
+    padding: 22px 18px;
+  }
+}
+
+@media (max-width: 640px) {
+  .rc-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .rc-editor-subbar-main {
+    flex-wrap: wrap;
+  }
+
+  .rc-editor-subbar-main .rc-title-input {
+    flex: 1 1 120px;
+    min-width: 90px;
+  }
+
+  .rc-tpl-active-pill {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 640px) {
+  .rc-tpl-card-foot {
+    flex-wrap: wrap;
+  }
+
+  .rc-tpl-cta,
+  .rc-tpl-badge {
+    white-space: nowrap;
+  }
+
+  .rc-page-actions-row .rc-top-btn {
+    height: 38px;
   }
 }

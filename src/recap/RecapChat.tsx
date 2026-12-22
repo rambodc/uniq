@@ -196,13 +196,13 @@ export default function RecapChat({
         <p className="rc-chat-sub">Ask for edits, charts, maps, or a full recap from your template.</p>
       </div>
 
-      <div className="rc-chat-body">
+      <div className="rc-chat-scroll">
         {messages.length === 0 ? (
           <div className="rc-chat-welcome">
             <p>Tell Grok which well(s) to recap, or drop a PDF, Excel sheet, or screenshot here.</p>
             <div className="rc-starters">
               {STARTER_PROMPTS.map((p) => (
-                <button key={p} type="button" className="rc-starter-btn" onClick={() => onSend(p, [])}>
+                <button key={p} type="button" className="rc-starter-pill" onClick={() => onSend(p, [])}>
                   {p}
                 </button>
               ))}
@@ -275,7 +275,7 @@ export default function RecapChat({
         )}
       </div>
 
-      {(error || attError) && <div className="rc-chat-err">{error || attError}</div>}
+      {(error || attError) && <div className="rc-chat-error">{error || attError}</div>}
 
       <form
         className="rc-chat-composer"
