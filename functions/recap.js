@@ -306,6 +306,8 @@ export function normalizeDocState(raw) {
     wellName: typeof s.wellName === "string" ? s.wellName.slice(0, 180) : "",
     subtitle: typeof s.subtitle === "string" ? s.subtitle.slice(0, 220) : "",
     dateRange: typeof s.dateRange === "string" ? s.dateRange.slice(0, 120) : "",
+    ...(["sans", "serif", "geometric", "mono"].includes(s.fontFamily) ? { fontFamily: s.fontFamily } : {}),
+    ...(["small", "normal", "large"].includes(s.fontSize) ? { fontSize: s.fontSize } : {}),
     blocks: Array.isArray(s.blocks) ? s.blocks.map(normalizeBlock).filter(Boolean) : [],
   };
 }
@@ -468,4 +470,218 @@ export function needsCompaction(messages) {
     return chars > COMPACT_CHAR_THRESHOLD && (messages || []).length > KEEP_RECENT_MESSAGES;
   }
   return true;
+}
+
+// ---------- Uniq Wells readers (field names match src/wells/reports/model.ts, pricingFromDoc.ts, fluids/docsModel.ts) ----------
+const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+const numOrNull = (v) => { if (v == null || v === "") return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+const posOrNull = (v) => { const n = numOrNull(v); return n != null && n > 0 ? n : null; };
+const round2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
+const listOf = (v) => {
+  if (Array.isArray(v)) return v.filter(Boolean);
+  if (v && typeof v === "object") return Object.keys(v).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((k) => v[k]).filter(Boolean);
+  return [];
+};
+/** Inventory part lines: stored either as lines: [...] or as a value: { key: line } map. */
+const invLines = (d) => (Array.isArray(d?.lines) ? d.lines : Object.values(obj(d?.value))).filter((x) => x && typeof x === "object");
+
+/** The mud check that matches the report's fluid system (falls back to the first filled one). Same as mudOf() in src/wells/reports/model.ts. */
+function mudOf(report) {
+  const map = obj(report?.mudProperties);
+  const t = String(report?.propertyType || "").toLowerCase();
+  const key = t.includes("brine") ? "brine" : t.includes("oil") ? "oilbased" : t.includes("weight") && !t.includes("unweight") ? "waterbasedweighted" : "waterbasedunweighted";
+  return obj(map[key] && Object.keys(map[key]).length > 2 ? map[key] : Object.values(map).find((m) => m && Object.keys(m).length > 2));
+}
+const mudTaken = (m) => !!(m.time || numOrNull(m.phStripMeter) != null || numOrNull(m.ph) != null || posOrNull(m.temprature));
+
+/** "2026-09-16_13-31-44" / ISO / JS date strings -> "Sep 16, 2026". */
+function dayWithYear(v) {
+  const s = String(v || "");
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return formatDateWithYear(m ? m[1] : v);
+}
+
+function sortedReportEntries(reportsMap) {
+  return Object.entries(reportsMap || {})
+    .map(([rid, r]) => ({ rid, ...obj(r) }))
+    .sort((a, b) => (numOrNull(a.reportNumber) ?? 0) - (numOrNull(b.reportNumber) ?? 0)
+      || String(a.reportDay || "").localeCompare(String(b.reportDay || "")) || a.rid.localeCompare(b.rid));
+}
+
+const VOLUME_KEYS = ["downhole", "cuttings", "shakersCentrifuge", "holeEnlargement", "other", "totalVol", "totalStorageVol"];
+
+/** One clean row per daily mud report. */
+export function summarizeWellReports(reportsMap) {
+  return sortedReportEntries(reportsMap).map((r) => {
+    const info = obj(obj(r.drilling).drillinginfo);
+    const m = mudOf(r);
+    const taken = mudTaken(m);
+    const v = obj(r.volumes);
+    const c = obj(r.costs);
+    const md = posOrNull(info.depthMD);
+    let tvd = posOrNull(m.depthTVD);
+    if (tvd != null && md != null && tvd > md + 1) tvd = null;
+    const volumes = {};
+    for (const k of VOLUME_KEYS) { const n = numOrNull(v[k]); if (n) volumes[k] = n; }
+    const notes = obj(r.notes);
+    const summary = String(notes.summary || "").trim();
+    const recommendation = String(notes.recommendation || notes.recommendations || "").trim();
+    const services = obj(r.services);
+    const otherServices = (Array.isArray(r.otherServices) ? r.otherServices : []).filter((o) => o && typeof o === "object")
+      .map((o) => ({ description: String(o.description || o.name || ""), quantity: o.quantity ?? null, ticketNumber: String(o.ticketNumber || ""), price: numOrNull(o.price) }));
+    return {
+      reportId: r.rid,
+      reportNumber: numOrNull(r.reportNumber),
+      date: dayWithYear(r.reportDay || r.date),
+      section: String(r.holeSectionType || ""),
+      fluidSystem: String(r.propertyType || ""),
+      activity: String(info.activity || ""),
+      depthMd: md,
+      depthTvd: tvd,
+      inclination: numOrNull(info.inclination),
+      density: posOrNull(m.density),
+      funnelViscosity: posOrNull(m.funnelViscosity),
+      pv: taken ? numOrNull(m.plasticVis) : null,
+      yp: taken ? numOrNull(m.yieldPoint) : null,
+      fluidLoss: taken ? numOrNull(m.fluidLoss) : null,
+      ph: taken ? (numOrNull(m.phStripMeter) ?? numOrNull(m.ph)) : null,
+      temp: taken ? posOrNull(m.temprature) : null,
+      losses: numOrNull(v.totalLosses),
+      activeVolume: numOrNull(v.totalTankVol),
+      ...(Object.keys(volumes).length ? { volumes } : {}),
+      dailyProductCost: numOrNull(c.dailyProductCost),
+      dailyServiceCost: numOrNull(c.dailyServiceCost),
+      dailyTotalCost: numOrNull(c.dailyTotalCost),
+      cumProductCost: numOrNull(c.totalProductCost),
+      cumServiceCost: numOrNull(c.totalServiceCost),
+      cumTotalCost: numOrNull(c.totalDailyCosts),
+      ...(services.description || numOrNull(services.price) != null ? { dailyService: { description: String(services.description || ""), price: numOrNull(services.price) } } : {}),
+      ...(otherServices.length ? { otherServices } : {}),
+      notes: summary.slice(0, 600),
+      ...(recommendation ? { recommendations: recommendation.slice(0, 600) } : {}),
+    };
+  });
+}
+
+/** Chemical usage + pricing across the well, plus well cost totals and a per-report cost breakdown. */
+export function summarizeWellProducts(expanded) {
+  const reports = sortedReportEntries(expanded?.reports);
+  const inventory = obj(expanded?.inventory);
+  const priceKey = (name, unit) => String(name || "").trim().toLowerCase() + "|" + String(unit || "").trim().toLowerCase();
+  const prices = new Map();
+  const remember = (l) => {
+    const p = numOrNull(l?.price);
+    if (!l?.productname || p == null || !(p > 0)) return;
+    prices.set(priceKey(l.productname, l.unit), p);
+    if (!prices.has(priceKey(l.productname, ""))) prices.set(priceKey(l.productname, ""), p);
+  };
+  for (const inv of Object.values(inventory)) {
+    for (const part of ["initials", "used", "remainingInventoryAfterReport"]) for (const l of invLines(obj(inv)[part])) remember(l);
+  }
+  for (const l of invLines(obj(expanded?.groups?.inventory).remainingAtEnd)) remember(l);
+
+  const byName = new Map();
+  const byReport = [];
+  for (const r of reports) {
+    const used = [];
+    for (const l of invLines(obj(inventory[r.rid]).used)) {
+      const qty = numOrNull(l.used) || 0;
+      if (!(qty > 0)) continue;
+      const name = String(l.productname || l.name || l.productName || "").trim();
+      if (!name) continue;
+      const unit = String(l.unit || "").trim();
+      const price = numOrNull(l.price) ?? prices.get(priceKey(name, unit)) ?? prices.get(priceKey(name, "")) ?? null;
+      const key = priceKey(name, unit);
+      const prev = byName.get(key) || { name, unit, used: 0, unitPrice: null };
+      prev.used += qty;
+      if (prev.unitPrice == null && price != null && price > 0) prev.unitPrice = price;
+      byName.set(key, prev);
+      used.push({ name, unit, used: qty });
+    }
+    const c = obj(r.costs);
+    if (used.length || Object.keys(c).length) {
+      byReport.push({
+        reportNumber: numOrNull(r.reportNumber),
+        date: dayWithYear(r.reportDay || r.date),
+        dailyProductCost: numOrNull(c.dailyProductCost),
+        dailyServiceCost: numOrNull(c.dailyServiceCost),
+        dailyTotalCost: numOrNull(c.dailyTotalCost),
+        cumTotalCost: numOrNull(c.totalDailyCosts),
+        productsUsed: used,
+      });
+    }
+  }
+
+  // Fall back to the well's derived products totals if no per-report used lines were stored.
+  if (!byName.size) {
+    for (const p of Object.values(obj(expanded?.groups?.products))) {
+      const used = numOrNull(p?.totalUsed) || 0;
+      if (!(used > 0) || !p?.name) continue;
+      const unit = String(p.unit || "").trim();
+      byName.set(priceKey(p.name, unit), { name: String(p.name), unit, used, unitPrice: prices.get(priceKey(p.name, unit)) ?? prices.get(priceKey(p.name, "")) ?? null });
+    }
+  }
+
+  const products = [...byName.values()]
+    .map((p) => ({ name: p.name, unit: p.unit, used: round2(p.used), unitPrice: round2(p.unitPrice), totalCost: p.unitPrice != null ? round2(p.used * p.unitPrice) : null }))
+    .sort((a, b) => (b.totalCost || 0) - (a.totalCost || 0) || (b.used || 0) - (a.used || 0));
+
+  const withCosts = reports.filter((r) => Object.keys(obj(r.costs)).length);
+  const last = obj(withCosts[withCosts.length - 1]?.costs);
+  const lineTotal = products.reduce((s, p) => s + (p.totalCost || 0), 0);
+  const chemicalCost = numOrNull(last.totalProductCost) ?? (lineTotal ? lineTotal : null);
+  const servicesCost = numOrNull(last.totalServiceCost);
+  const totalWellCost = numOrNull(last.totalDailyCosts) ?? (chemicalCost != null || servicesCost != null ? (chemicalCost || 0) + (servicesCost || 0) : null);
+  return {
+    chemicalCost: round2(chemicalCost),
+    servicesCost: round2(servicesCost),
+    totalWellCost: round2(totalWellCost),
+    productCount: products.length,
+    products: products.slice(0, 45),
+    byReport: byReport.slice(0, 60),
+  };
+}
+
+/** Every PDF/photo entry stored on the well (groups.documents pages -> entries). */
+function documentEntries(expanded) {
+  return Object.values(obj(expanded?.groups?.documents)).flatMap((page) => listOf(obj(page).entries)).filter((e) => e && typeof e === "object");
+}
+const docCategory = (e) => {
+  const s = String(e.source || "");
+  if (s === "pdfs" || s === "pdfsAutoReportSubmitted") return "mudReport";
+  if (s === "tickets") return "ticket";
+  if (s === "wellphotos") return "photo";
+  return "file";
+};
+
+/** Tickets: ticket PDFs in groups.documents plus received / returned / transfer tickets in groups.inventory. */
+export function summarizeWellTickets(expanded) {
+  const out = [];
+  for (const e of documentEntries(expanded)) {
+    if (docCategory(e) !== "ticket") continue;
+    out.push({ name: String(e.name || e.key || ""), date: dayWithYear(e.date), kind: e.money ? "costSummary" : "ticketPdf", pdfUrl: e.pdfUrl || "" });
+  }
+  const inv = obj(expanded?.groups?.inventory);
+  for (const kind of ["received", "returned", "transfers"]) {
+    for (const t of listOf(obj(inv[kind]).entries)) {
+      if (!t || typeof t !== "object") continue;
+      out.push({
+        name: String(t.ticket || t.description || ""),
+        date: dayWithYear(t.date),
+        kind: String(t.kind || kind),
+        reportNumber: numOrNull(t.reportNumber),
+        description: String(t.description || "").slice(0, 200),
+        products: listOf(t.products).map((p) => ({ name: String(p.name || ""), qty: numOrNull(p.qty), unit: String(p.unit || "").trim() })),
+      });
+    }
+  }
+  return out.slice(0, 60);
+}
+
+/** Documents: mud report PDFs, files and photos (tickets are listed by summarizeWellTickets). */
+export function summarizeWellDocuments(expanded) {
+  return documentEntries(expanded)
+    .filter((e) => docCategory(e) !== "ticket")
+    .map((e) => ({ name: String(e.name || e.key || ""), category: e.money ? "costSummary" : docCategory(e), date: dayWithYear(e.date), pdfUrl: e.pdfUrl || "" }))
+    .slice(0, 80);
 }

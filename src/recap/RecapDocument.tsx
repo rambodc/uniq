@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Bold, Italic, Minus, Plus, Redo2, Replace, Undo2, X } from "lucide-react";
 import RecapChart from "./RecapChart";
-import { estimatePageCount, type RecapBlock, type RecapDocState } from "./types";
+import { estimatePageCount, RECAP_FONT_SCALES, RECAP_FONT_STACKS, type RecapBlock, type RecapDocState, type RecapFontFamily, type RecapFontSize } from "./types";
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -116,6 +116,30 @@ export default function RecapDocument({
           >
             <Italic size={14} />
           </button>
+          <span className="rc-tool-sep" />
+          <select
+            className="rc-tool-select"
+            value={docState.fontFamily || "sans"}
+            onChange={(e) => onChange({ ...docState, fontFamily: e.target.value as RecapFontFamily })}
+            title="Font"
+            aria-label="Font"
+          >
+            <option value="sans">Sans</option>
+            <option value="serif">Serif</option>
+            <option value="geometric">Geometric</option>
+            <option value="mono">Mono</option>
+          </select>
+          <select
+            className="rc-tool-select"
+            value={docState.fontSize || "normal"}
+            onChange={(e) => onChange({ ...docState, fontSize: e.target.value as RecapFontSize })}
+            title="Font size"
+            aria-label="Font size"
+          >
+            <option value="small">Small</option>
+            <option value="normal">Normal</option>
+            <option value="large">Large</option>
+          </select>
         </div>
 
         <div className="rc-tool-group">
@@ -165,7 +189,13 @@ export default function RecapDocument({
           className="rc-paper-scaler"
           style={zoom !== 100 ? { transform: `scale(${zoom / 100})`, transformOrigin: "top center" } : undefined}
         >
-          <article className="rc-paper">
+          <article
+            className="rc-paper"
+            style={{
+              fontFamily: RECAP_FONT_STACKS[docState.fontFamily || "sans"],
+              "--rc-fs": RECAP_FONT_SCALES[docState.fontSize || "normal"],
+            } as React.CSSProperties}
+          >
             {/* Customer-facing PDF Header with real UniqEnergy logo */}
             <header className="rc-pdf-header">
               <div className="rc-pdf-brand">

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { httpsCallable } from "firebase/functions";
-import { ArrowLeft, Check, Download, FileText, FolderOpen, Plus, Sparkles } from "lucide-react";
+import { ArrowLeft, Check, Download, FileText, Plus, Sparkles } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import BarAvatar from "../auth/BarAvatar";
 import RecapIcon from "../auth/RecapIcon";
@@ -33,8 +33,7 @@ export default function RecapEditorPage() {
   const { user } = useAuth();
   const uid = user?.uid || "";
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const draftParam = searchParams.get("draft") || "";
+  const draftParam = useParams().draftId || "";
 
   const [draftId, setDraftId] = useState<string>(() => draftParam || newDraftId());
   const [persisted, setPersisted] = useState<boolean>(Boolean(draftParam));
@@ -91,13 +90,13 @@ export default function RecapEditorPage() {
           setDocState(createBlankDocState());
           setMessages([]);
           setMemorySummary("");
-          setSearchParams({}, { replace: true });
+          navigate("/recap/new", { replace: true });
         }
       })
       .catch(() => { if (!cancelled) setChatError("Could not load that draft."); })
       .finally(() => { if (!cancelled) setLoadedDraftParam(draftParam); });
     return () => { cancelled = true; };
-  }, [uid, draftParam, setSearchParams]);
+  }, [uid, draftParam, navigate]);
 
   const persistNow = useCallback(
     async (
@@ -121,14 +120,14 @@ export default function RecapEditorPage() {
         if (!wasPersisted) {
           setPersisted(true);
           setDraftCount((c) => c + 1);
-          setSearchParams({ draft: idToSave }, { replace: true });
+          navigate(`/recap/draft/${encodeURIComponent(idToSave)}`, { replace: true });
         }
         setSaveStatus("saved");
       } catch {
         setSaveStatus("error");
       }
     },
-    [uid, setSearchParams]
+    [uid, navigate]
   );
 
   const scheduleSave = useCallback(
@@ -187,7 +186,7 @@ export default function RecapEditorPage() {
     setChatError("");
     setSaveStatus("idle");
     dirtyRef.current = false;
-    setSearchParams({}, { replace: true });
+    navigate("/recap/new", { replace: true });
   };
 
   const handleSend = async (prompt: string, attachments: PendingAttachment[]) => {
@@ -313,9 +312,9 @@ export default function RecapEditorPage() {
           <button
             type="button"
             className="rc-top-btn"
-            onClick={() => navigate("/recap/drafts")}
+            onClick={() => navigate("/recap")}
           >
-            <FolderOpen size={14} />
+            <ArrowLeft size={14} />
             <span>My Drafts{draftCount > 0 ? ` (${draftCount})` : ""}</span>
           </button>
           <button type="button" className="rc-top-btn" onClick={handleNewDraft}>

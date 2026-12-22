@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, FileSpreadsheet, FileText, Image as ImageIcon, Paperclip, SendHorizontal, Sparkles, X } from "lucide-react";
 import { BrandLoader } from "../core/loaders";
+import RecapMarkdown from "./RecapMarkdown";
 import type { PendingAttachment, RecapMessage } from "./types";
 
 const STARTER_PROMPTS = [
@@ -195,7 +196,7 @@ export default function RecapChat({
                         ))}
                       </div>
                     )}
-                    <div className="rc-msg-text">{m.content}</div>
+                    <div className="rc-msg-text">{m.role === "assistant" ? <RecapMarkdown text={m.content} /> : m.content}</div>
                   </div>
                 </div>
               );
