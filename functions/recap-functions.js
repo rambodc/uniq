@@ -8,6 +8,8 @@ import { callable, db, requireMiniApp, requireSuperAdmin } from "./core.js";
 import { readIndexBundle } from "./wells-bundles.js";
 import {
   applyDocMutation,
+  convertLsdLocations,
+  wellLatLng,
   CHAT_URL,
   expandOneDocWell,
   extractPdfWithMeta,
@@ -199,8 +201,8 @@ async function toolGetUniqWellDetail(args = {}) {
       releaseDate: formatDateWithYear(derived.releasedDay || root.released_date),
       td: num(root.totalDepth) ?? (reports.length ? Math.max(...reports.map((r) => r.depthMd || 0)) || null : null),
       tvd: reports.length ? Math.max(...reports.map((r) => r.depthTvd || 0)) || null : null,
-      lat: num(root.lat) ?? num(root.latitude) ?? num(root.surfaceLat) ?? num(derived.lat) ?? null,
-      lng: num(root.lng) ?? num(root.longitude) ?? num(root.surfaceLng) ?? num(derived.lng) ?? null,
+      lat: wellLatLng(root, derived).lat,
+      lng: wellLatLng(root, derived).lng,
       surfaceLocation: root.surfaceLocation || root.surface_location || "",
       reportCount: reports.length,
       firstReportDate: reports[0]?.date || "",
@@ -474,7 +476,7 @@ const TOOLS = [
                 columns: { type: "array", items: { type: "string" } },
                 rows: { type: "array", items: { type: "array", items: { type: "string" } } },
                 totalRow: { type: "array", items: { type: "string" } },
-                chartType: { type: "string", enum: ["line", "bar", "stacked_bar", "combo", "horizontal_bar"] },
+                chartType: { type: "string", enum: ["line", "bar", "stacked_bar", "combo", "horizontal_bar", "area", "pie", "donut"] },
                 xLabel: { type: "string" },
                 yLabel: { type: "string" },
                 y2Label: { type: "string", description: "Right Y-axis label for combo charts" },
@@ -508,6 +510,9 @@ const TOOLS = [
                 src: { type: "string" },
                 caption: { type: "string" },
                 size: { type: "string", enum: ["small", "medium", "full"] },
+                width: { type: "string", enum: ["full", "half"], description: "Block width on the page. Two consecutive 'half' blocks sit side by side. Default full." },
+                height: { type: "string", enum: ["sm", "md", "lg"], description: "Visual blocks only (image, chart, location_map, wellbore_3d, wellbore_2d): S ~180px, M ~260px, L ~365px. Default md." },
+                align: { type: "string", enum: ["left", "center", "right"], description: "Image blocks only: horizontal alignment of the photo. Default center." },
               },
             },
           },
@@ -525,7 +530,16 @@ const TOOLS = [
         required: ["blockId", "patch"],
         properties: {
           blockId: { type: "string" },
-          patch: { type: "object", description: "Fields to update on that block" },
+          patch: {
+            type: "object",
+            description: "Fields to update on that block. Layout fields: width ('full'|'half'), height ('sm'|'md'|'lg', visual blocks), align ('left'|'center'|'right', image blocks). Image blocks use src for the photo URL.",
+            properties: {
+              width: { type: "string", enum: ["full", "half"] },
+              height: { type: "string", enum: ["sm", "md", "lg"] },
+              align: { type: "string", enum: ["left", "center", "right"] },
+              src: { type: "string", description: "Image blocks: the photo URL (use the REAL URL from [Attached image: ...])." },
+            },
+          },
         },
       },
     },
@@ -554,6 +568,20 @@ const TOOLS = [
         required: ["blockIds"],
         properties: {
           blockIds: { type: "array", items: { type: "string" } },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "convert_lsd_to_latlng",
+      description: "Convert up to 50 Alberta LSD/UWI legal land locations (e.g. '10-25-067-11W5' or '100/10-25-067-11W5/00') to approximate latitude/longitude. Use when a well (e.g. a brand-new AER ST1 licence) has an LSD/UWI but no published coordinates, so a location_map can still be built. Returns { location, lat, lng, ok, error? } for each.",
+      parameters: {
+        type: "object",
+        required: ["locations"],
+        properties: {
+          locations: { type: "array", items: { type: "string" }, description: "Up to 50 LSD/UWI strings" },
         },
       },
     },
@@ -602,10 +630,14 @@ function buildSystemPrompt(docState, memorySummary, templateDoc = null) {
     "- Keep PDF sections crisp, executive-ready, and information-dense (concise tables, KPI rows, location maps, 3D & 2D wellbore schematics, expanded charts, manual page breaks, tight bullet points).",
     "- VISUAL BLOCKS YOU CAN INSERT:",
     "  * location_map: real printable well location map (targetWell + offsetWells with lat/lng). Pull real coordinates from get_uniq_well_detail or AER BigQuery aer.aer_st37_surface_hole (sh_actual_latitude, sh_actual_longitude).",
+    "  * Whenever a well (such as a brand-new AER ST1 licence) has an LSD/UWI but no published ST37 coordinates yet, call convert_lsd_to_latlng on the fly with those LSD/UWI strings (up to 50 per call) and use the returned lat/lng so you can still build a location_map.",
     "  * wellbore_3d: interactive 3D wellbore view (mdTotal, tvdTotal, kopMd, casingStrings, optional survey trajectory).",
     "  * wellbore_2d: 2D TVD vs. Horizontal Departure & casing schematic (mdTotal, tvdTotal, kopMd, horizontalDeparture, casingStrings, formations).",
-    "  * chart: supports line (multi-series e.g. Depth vs. Days with dashed plan/offset), bar, stacked_bar (e.g. Cost by Interval & Product Category), combo (bars on left Y-axis + asLine:true on right Y-axis, e.g. Daily vs. Cumulative Cost), and horizontal_bar (ranked Top Products by Spend).",
+    "  * chart: supports line (multi-series e.g. Depth vs. Days with dashed plan/offset), bar, stacked_bar (e.g. Cost by Interval & Product Category), combo (bars on left Y-axis + asLine:true on right Y-axis, e.g. Daily vs. Cumulative Cost), horizontal_bar (ranked Top Products by Spend), area (filled trend over days/depth), pie, and donut (share of a total, e.g. Cost by Product Category; labels = slice names, first series = slice values).",
+    "  * image: a photo on the page (src = photo URL, optional caption/heading).",
     "  * page_break: inserts a clean manual PDF page break between major sections.",
+    "- BLOCK LAYOUT: every block except page_break accepts width 'full' (default) or 'half' (two consecutive half blocks sit side by side). Visual blocks (image, chart, location_map, wellbore_3d, wellbore_2d) accept height 'sm', 'md' (default) or 'lg'. Image blocks accept align 'left', 'center' (default) or 'right'. Set these when the user asks to resize, pair side by side, or align.",
+    "- PHOTOS: When the user asks to put an attached photo/image onto the PDF page, ALWAYS use the exact REAL URL provided in `[Attached image: ...]` for the image block's `src` field. NEVER invent or guess an image URL.",
     "",
     "STRICT CUSTOMER-FACING PDF RULES (NEVER VIOLATE IN ANY PDF BLOCK):",
     "1. NEVER mention Grok, AI, assistant, database, Firestore, BigQuery, or where information came from inside any PDF block.",
@@ -710,6 +742,12 @@ async function parseAttachments(attachments) {
     const imgMime = inferImageMime(name, mime);
     if (imgMime && typeof att.base64 === "string" && att.base64) {
       imageUrls.push({ name, url: `data:${imgMime};base64,${att.base64}` });
+      const stored = [att.storageUrl, att.url].find((u) => typeof u === "string" && /^https:\/\//i.test(u));
+      if (stored) {
+        textBlocks.push(`[Attached image: ${name} — REAL URL to use if placing this photo on the PDF page: ${stored}]`);
+      } else {
+        textBlocks.push(`[Attached image: ${name}] (No stored URL is available for this photo, so it cannot be placed on the PDF page. Tell the user to use Insert Block → Image → Upload photo instead.)`);
+      }
       continue;
     }
 
@@ -785,6 +823,11 @@ async function executeTool(name, rawArgs, docState, trace) {
     if (name === "search_well_planner") {
       addTrace(`Checked Well Planner${args.licence ? ` (${args.licence})` : ""}`);
       return await toolSearchWellPlanner(args);
+    }
+    if (name === "convert_lsd_to_latlng") {
+      const results = convertLsdLocations(args.locations);
+      addTrace(`Converted ${results.filter((r) => r.ok).length} of ${results.length} LSD/UWI location(s) to lat/long`);
+      return { results };
     }
     if (name === "search_inventory") {
       addTrace(`Checked Inventory (${args.view || "xpressInventory"})`);

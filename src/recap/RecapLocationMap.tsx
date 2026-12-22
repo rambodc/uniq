@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RecapBlock } from "./types";
 
 type LocationMapBlock = Extract<RecapBlock, { type: "location_map" }>;
 
 const TILE_SIZE = 256;
-const W = 640;
-const H = 290;
+const BASE_W = 640;
+const BASE_H = 290;
 
 function lonToWorldX(lon: number, zoom: number): number {
   return ((lon + 180) / 360) * TILE_SIZE * Math.pow(2, zoom);
@@ -28,6 +28,27 @@ export default function RecapLocationMap({
   onChange: (next: LocationMapBlock) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Logical drawing size follows the rendered frame so Full/Half width and S/M/L height never distort the map.
+  const [dims, setDims] = useState({ w: BASE_W, h: BASE_H });
+  const W = dims.w;
+  const H = dims.h;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const cw = canvas.clientWidth;
+      const ch = canvas.clientHeight;
+      if (!cw || !ch) return;
+      const w = BASE_W;
+      const h = Math.max(120, Math.round((BASE_W * ch) / cw));
+      setDims((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, []);
 
   const centerLat = Number.isFinite(block.centerLat) ? block.centerLat : block.targetWell?.lat ?? 55.82;
   const centerLng = Number.isFinite(block.centerLng) ? block.centerLng : block.targetWell?.lng ?? -115.63;
@@ -113,19 +134,41 @@ export default function RecapLocationMap({
     }
 
     return () => { cancelled = true; };
-  }, [centerWX, centerWY, zoom, mapStyle]);
+  }, [centerWX, centerWY, zoom, mapStyle, W, H]);
 
   const targetPos = block.targetWell ? project(block.targetWell.lat, block.targetWell.lng) : null;
   const offsetPositions = useMemo(
     () => (block.offsetWells || []).map((w) => ({ well: w, ...project(w.lat, w.lng) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [block.offsetWells, centerWX, centerWY, zoom]
+    [block.offsetWells, centerWX, centerWY, zoom, W, H]
   );
 
   // Compute crisp scale bar (1 km, 2 km, 5 km, 10 km, or 20 km)
   const mpp = metersPerPixel(centerLat, zoom);
   const targetKm = [1, 2, 5, 10, 20, 50].find((km) => (km * 1000) / mpp >= 42) || 5;
   const scalePx = Math.max(36, Math.min(110, Math.round((targetKm * 1000) / mpp)));
+
+  const hasCoords =
+    Boolean(block.targetWell && Number.isFinite(block.targetWell.lat) && Number.isFinite(block.targetWell.lng) && (block.targetWell.lat !== 0 || block.targetWell.lng !== 0)) ||
+    (block.offsetWells || []).length > 0 ||
+    (Number.isFinite(block.centerLat) && Number.isFinite(block.centerLng) && (block.centerLat !== 0 || block.centerLng !== 0));
+  if (!hasCoords) {
+    return (
+      <div className="rc-map-wrap">
+        <div className="rc-visual-head">
+          <div
+            className="rc-block-heading rc-editable"
+            contentEditable
+            suppressContentEditableWarning
+            onBlur={(e) => onChange({ ...block, heading: e.currentTarget.textContent?.trim() || "Well Location Map" })}
+          >
+            {block.heading || "Well Location Map"}
+          </div>
+        </div>
+        <div className="rc-visual-empty">No well linked yet — ask Grok to plot a well or enter details</div>
+      </div>
+    );
+  }
 
   return (
     <div className="rc-map-wrap">

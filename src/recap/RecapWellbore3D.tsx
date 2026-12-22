@@ -48,6 +48,15 @@ export default function RecapWellbore3D({
   onChange: (next: Wellbore3DBlock) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [sizeTick, setSizeTick] = useState(0);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setSizeTick((t) => t + 1));
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, []);
   const [rot, setRot] = useState({ yaw: -0.62, pitch: 0.34 });
   const dragRef = useRef<{ x: number; y: number; yaw: number; pitch: number } | null>(null);
 
@@ -81,10 +90,22 @@ export default function RecapWellbore3D({
 
     const W = 420;
     const H = 310;
+    // Match the canvas backing store to its displayed box so resizing (Full/Half, S/M/L) stays sharp and undistorted.
+    const cssW = canvas.clientWidth || W;
+    const cssH = canvas.clientHeight || H;
+    const fit = Math.min(cssW / W, cssH / H) || 1;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.width = Math.max(1, Math.round(cssW * dpr));
+    canvas.height = Math.max(1, Math.round(cssH * dpr));
+    ctx.setTransform(dpr * fit, 0, 0, dpr * fit, ((cssW - W * fit) / 2) * dpr, ((cssH - H * fit) / 2) * dpr);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const bgFill = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    bgFill.addColorStop(0, "#0b1a2a");
+    bgFill.addColorStop(1, "#07121e");
+    ctx.fillStyle = bgFill;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
 
     // Dark navy technical background
     const bg = ctx.createLinearGradient(0, 0, 0, H);
@@ -219,7 +240,28 @@ export default function RecapWellbore3D({
       ctx.font = "600 9px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.fillText(`${c.name} · ${Math.round(c.depthMd).toLocaleString()} m`, 40, y);
     });
-  }, [points, casings, rot, mdTotal, tvdTotal, kopMd]);
+      void sizeTick;
+  }, [points, casings, rot, mdTotal, tvdTotal, kopMd, sizeTick]);
+
+
+  const isEmpty = !(Number(block.mdTotal) > 0) && !(block.trajectory && block.trajectory.length >= 2);
+  if (isEmpty) {
+    return (
+      <div className="rc-wb-card">
+        <div className="rc-visual-head">
+          <div
+            className="rc-block-heading rc-editable"
+            contentEditable
+            suppressContentEditableWarning
+            onBlur={(e) => onChange({ ...block, heading: e.currentTarget.textContent?.trim() || "3D Wellbore View" })}
+          >
+            {block.heading || "3D Wellbore View"}
+          </div>
+        </div>
+        <div className="rc-visual-empty">No well linked yet — ask Grok to plot a well or enter details</div>
+      </div>
+    );
+  }
 
   return (
     <div className="rc-wb-card">

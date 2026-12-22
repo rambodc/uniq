@@ -86,6 +86,17 @@ service firebase.storage {
       allow delete: if isSuperAdmin();
     }
 
+    // Recap photos placed on a draft's PDF page (chat attachments or direct uploads).
+    // Only the signed-in owner with Recap access may read/write their own draft images, images only, <= 15 MB.
+    match /recapApp/users/{uid}/drafts/{draftId}/images/{fileName} {
+      allow read: if canOpenRecap() && request.auth.uid == uid;
+      allow create, update: if canOpenRecap()
+        && request.auth.uid == uid
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if canOpenRecap() && request.auth.uid == uid;
+    }
+
     match /builder/{uid}/{allPaths=**} {
       allow read: if request.auth != null
         && request.auth.uid == uid
