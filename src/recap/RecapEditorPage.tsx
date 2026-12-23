@@ -341,7 +341,12 @@ export default function RecapEditorPage() {
           draftId: draftIdRef.current,
           ...(references.length ? { references } : {}),
           templateId: templateRef.current.id || undefined,
-          messages: historyForCall.map((m) => ({ role: m.role, content: m.content })),
+          messages: historyForCall.map((m) => {
+            const storedAtts = (m.attachments || [])
+              .filter((a) => typeof a.storageUrl === "string" && a.storageUrl.startsWith("https://"))
+              .map((a) => ({ name: a.name, mimeType: a.mimeType, storageUrl: a.storageUrl }));
+            return { role: m.role, content: m.content, ...(storedAtts.length ? { attachments: storedAtts } : {}) };
+          }),
           memorySummary: currentMem,
           attachments: attachments.map((a) => ({
             name: a.name,
