@@ -11,6 +11,8 @@ import {
   extractXlsxText,
   normalizeDocState,
   convertLsdLocations,
+  formatReferencedContext,
+  sanitizeReferences,
   wellLatLng,
   summarizeWellDocuments,
   summarizeWellProducts,
@@ -177,4 +179,35 @@ test("get_uniq_well_detail reads longitude stored as root.lon / derived.lon", ()
   assert.deepEqual(wellLatLng({ derived: { lat: 53.1, lon: -114.2 } }), { lat: 53.1, lng: -114.2 });
   assert.deepEqual(wellLatLng({ lng: -113, lon: -115 }), { lat: null, lng: -113 });
   assert.deepEqual(wellLatLng({}), { lat: null, lng: null });
+});
+
+test("sanitizeReferences cleans, caps and dedupes references", () => {
+  assert.deepEqual(sanitizeReferences(undefined), []);
+  assert.deepEqual(sanitizeReferences("nope"), []);
+  const refs = sanitizeReferences([
+    { blockId: " t1 ", blockType: "table", blockLabel: "Mud Materials & Cost" },
+    { blockId: "t1", blockType: "table", blockLabel: "Mud Materials & Cost" },
+    { blockId: "w1", blockType: "well_info", blockLabel: "Well Info", quotedText: "  4,215 m\n MD " },
+    { blockId: "" },
+    null,
+  ]);
+  assert.equal(refs.length, 2);
+  assert.equal(refs[0].blockId, "t1");
+  assert.equal(refs[1].quotedText, "4,215 m MD");
+});
+
+test("formatReferencedContext lists block ids, positions and highlighted text", () => {
+  const blocks = [{ id: "a", type: "text" }, { id: "t1", type: "table", heading: "Mud Materials & Cost" }, { id: "w1", type: "well_info" }];
+  const out = formatReferencedContext(sanitizeReferences([
+    { blockId: "t1", blockType: "table", blockLabel: "Mud Materials & Cost" },
+    { blockId: "w1", blockType: "well_info", blockLabel: "Well Info", quotedText: "4,215 m MD" },
+    { blockId: "header", blockType: "header", blockLabel: "Document Header", quotedText: "Post-Well Recap" },
+    { blockId: "gone", blockType: "chart", blockLabel: "Old Chart" },
+  ]), blocks);
+  assert.ok(out.startsWith("[REFERENCED IN DOCUMENT]"));
+  assert.ok(out.includes('blockId "t1" — type: table, label: "Mud Materials & Cost", position 2 of 3 (index 1)'));
+  assert.ok(out.includes('highlighted text: "4,215 m MD"'));
+  assert.ok(out.includes("the document header"));
+  assert.ok(out.includes("no longer in the document"));
+  assert.equal(formatReferencedContext([], blocks), "");
 });

@@ -1191,6 +1191,8 @@
 
 .rc-composer-row textarea {
   flex: 1;
+  overflow-y: hidden;
+  transition: height 0.08s ease-out;
   border: 0;
   background: transparent;
   color: var(--portal-text);
@@ -1200,7 +1202,7 @@
   resize: none;
   outline: none;
   min-height: 38px;
-  max-height: 130px;
+  max-height: none;
 }
 
 .rc-attach-btn,
@@ -2920,4 +2922,588 @@
   border-color: #0ea58a;
   background: rgba(14, 165, 138, 0.08);
   color: #0c7c66;
+}
+
+/* ==========================================================================
+   True 8.5" x 11" paginated Letter sheets (screen == print, 1-for-1)
+   ========================================================================== */
+.rc-pages-column {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: none;
+  max-width: none;
+}
+
+.rc-pages-outer {
+  position: relative;
+  flex: none;
+}
+
+.rc-pages-inner.rc-paper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  height: auto;
+}
+
+.rc-page-sheet {
+  position: absolute;
+  left: 0;
+  top: var(--rc-top-screen);
+  width: 816px;
+  height: 1056px;
+  box-sizing: border-box;
+  padding: 36px 42px 0;
+  background: #ffffff;
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18), 0 10px 30px rgba(15, 23, 42, 0.22);
+  outline: 1px solid rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.rc-page-footer {
+  position: absolute;
+  /* Override the public site's global `footer { width; margin: auto }` rule so the
+     footer lines up exactly with the 42px content margins. */
+  width: auto;
+  max-width: none;
+  margin: 0;
+  box-sizing: border-box;
+  left: 42px;
+  right: 42px;
+  bottom: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid #e2e8f0;
+  color: #94a3b8;
+  font-size: 7.5pt;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+.rc-page-footer-left {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rc-page-footer-right {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rc-page-rows {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.rc-page-row {
+  position: absolute;
+  top: var(--rc-top-screen);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: start;
+  pointer-events: auto;
+}
+
+.rc-page-row > .rc-block {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.rc-page-row > .rc-block.is-half {
+  grid-column: span 1;
+}
+
+/* Manual page break pill, sitting in the desk gap between two sheets */
+.rc-manual-break {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 5;
+}
+
+.rc-manual-break-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--portal-muted) 70%, transparent);
+  background: var(--portal-panel-solid);
+  color: var(--portal-muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  white-space: nowrap;
+}
+
+.rc-manual-break-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--portal-chip);
+  color: var(--portal-text);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.rc-manual-break-remove:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+/* Insert Block strip lives on the desk below the last sheet */
+.rc-insert-below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 22px;
+  padding: 8px 10px;
+  border: 1px dashed var(--portal-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--portal-panel-solid) 70%, transparent);
+}
+
+/* ---------- Editor-only controls float: zero layout height ---------- */
+.rc-add-row-btn,
+.rc-kpi-add {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+  transition: opacity 0.12s ease;
+}
+
+.rc-add-row-btn {
+  right: 0;
+  bottom: -9px;
+}
+
+.rc-kpi-add {
+  right: 0;
+  bottom: -11px;
+}
+
+.rc-block-table,
+.rc-block-kpi_row {
+  position: relative;
+}
+
+.rc-block:hover .rc-add-row-btn,
+.rc-block:focus-within .rc-add-row-btn,
+.rc-block:hover .rc-kpi-add,
+.rc-block:focus-within .rc-kpi-add {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Row-delete column takes no width, so table columns match print exactly */
+.rc-table .rc-row-del-col {
+  position: relative;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: visible;
+}
+
+.rc-row-del-btn {
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: #ffffff;
+  z-index: 3;
+}
+
+/* Chart type / edit-data controls float over the chart's top-right on hover */
+.rc-chart-wrap {
+  position: relative;
+}
+
+.rc-chart-controls {
+  position: absolute;
+  top: 30px;
+  right: 8px;
+  z-index: 5;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.rc-block:hover .rc-chart-controls,
+.rc-block:focus-within .rc-chart-controls,
+.rc-chart-wrap:has(.rc-chart-editor) .rc-chart-controls {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Chart data editor floats over the chart instead of pushing content down */
+.rc-chart-editor {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 58px;
+  bottom: 8px;
+  z-index: 4;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+  overflow: auto;
+}
+
+
+@media print {
+  @page {
+    size: letter;
+    margin: 0;
+  }
+
+  .rc-pages-column {
+    width: 8.5in !important;
+    display: block !important;
+  }
+
+  .rc-pages-outer {
+    width: 8.5in !important;
+    height: var(--rc-stack-print-h) !important;
+  }
+
+  .rc-pages-inner.rc-paper {
+    position: relative !important;
+    transform: none !important;
+    width: 8.5in !important;
+    height: var(--rc-stack-print-h) !important;
+    background: transparent !important;
+  }
+
+  .rc-page-sheet {
+    top: var(--rc-top-print) !important;
+    width: 8.5in !important;
+    height: 11in !important;
+    padding: 36px 42px 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    outline: 0 !important;
+    overflow: hidden !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .rc-page-row {
+    top: var(--rc-top-print) !important;
+  }
+
+  .rc-page-rows {
+    break-inside: auto;
+  }
+
+  .rc-manual-break,
+  .rc-insert-below,
+  .rc-block-actions,
+  .rc-add-row-btn,
+  .rc-kpi-add,
+  .rc-kpi-remove,
+  .rc-row-del-col,
+  .rc-chart-controls,
+  .rc-chart-editor {
+    display: none !important;
+  }
+
+  .rc-block,
+  .rc-block:hover {
+    outline: none !important;
+  }
+}
+
+/* Phones: the sheet keeps print geometry (it is scaled down to fit instead), so screen == print */
+@media (max-width: 640px) {
+  .rc-page-row .rc-h-sm { --rc-vh: 180px; }
+  .rc-page-row .rc-h-md { --rc-vh: 260px; }
+  .rc-page-row .rc-h-lg { --rc-vh: 365px; }
+}
+
+/* Printable Letter width is 816px, so print (and phones) would otherwise hit the <=960px rules.
+   Keep the sheet content identical to the desktop screen layout everywhere. */
+.rc-page-row .rc-info-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media print {
+  .rc-page-row .rc-info-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 640px) {
+  .rc-page-row .rc-kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)) !important;
+  }
+  .rc-page-row .rc-block.is-half .rc-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* ---------- Location map: pan/zoom, draggable & hideable labels ---------- */
+.rc-map-interactive {
+  cursor: grab;
+  touch-action: none;
+}
+
+.rc-map-interactive:active {
+  cursor: grabbing;
+}
+
+.rc-map-overlay .rc-map-label {
+  pointer-events: auto;
+  cursor: move;
+}
+
+.rc-map-overlay .rc-map-label.is-dragging rect {
+  stroke: #0c9a78;
+  stroke-width: 1.4;
+}
+
+.rc-map-overlay .rc-map-label text {
+  pointer-events: none;
+  user-select: none;
+}
+
+.rc-map-overlay .rc-map-label-hide {
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 0.12s ease;
+}
+
+.rc-map-overlay .rc-map-label:hover .rc-map-label-hide {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.rc-map-overlay .rc-map-label-hide text {
+  pointer-events: none;
+}
+
+.rc-map-overlay .rc-map-dot.is-restorable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.rc-map-tools {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: column;
+  align-items: stretch;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+}
+
+.rc-map-tools button {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #334155;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rc-map-tools button.is-text {
+  font-size: 7.5pt;
+  padding: 0 7px;
+}
+
+.rc-map-tools button:hover {
+  background: #e6f7f2;
+  color: #0c7c66;
+}
+
+@media print {
+  .rc-map-tools,
+  .rc-map-label-hide {
+    display: none !important;
+  }
+}
+
+/* ---------- UniqBot references: "Add to chat" pill + reference chips ---------- */
+.rc-add-to-chat {
+  position: fixed;
+  z-index: 1200;
+  transform: translate(-50%, -100%);
+  padding: 3px;
+  border-radius: 999px;
+  background: #0f172a;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28);
+  animation: rc-add-to-chat-in 0.1s ease-out;
+}
+.rc-add-to-chat.is-below {
+  transform: translate(-50%, 0);
+}
+@keyframes rc-add-to-chat-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.rc-add-to-chat button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #f8fafc;
+  font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rc-add-to-chat button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.rc-add-to-chat button svg {
+  color: #5eead4;
+}
+
+.rc-block-actions button.rc-ai-ref-btn {
+  color: #5eead4;
+}
+.rc-block-actions button.rc-ai-ref-btn:hover {
+  background: rgba(94, 234, 212, 0.18);
+}
+
+.rc-composer-box {
+  border-radius: 14px;
+  border: 1px solid var(--portal-line);
+  background: var(--portal-input);
+}
+.rc-composer-box .rc-composer-row {
+  border: 0;
+  background: transparent;
+  border-radius: 14px;
+}
+.rc-composer-box:focus-within {
+  border-color: color-mix(in srgb, #0ea58a 55%, var(--portal-line));
+}
+.rc-ref-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px 8px 0;
+}
+.rc-ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 6px 3px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #0ea58a 35%, var(--portal-line));
+  background: color-mix(in srgb, #0ea58a 10%, var(--portal-panel-solid));
+  color: var(--portal-text, inherit);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+.rc-ref-chip svg {
+  flex: none;
+  color: #0ea58a;
+}
+.rc-ref-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.rc-ref-chip button {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+}
+.rc-ref-chip button:hover {
+  opacity: 1;
+  background: color-mix(in srgb, #0ea58a 18%, transparent);
+}
+.rc-msg-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.rc-msg-refs .rc-ref-chip {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+.rc-msg.is-user .rc-ref-chip {
+  background: rgba(3, 32, 24, 0.1);
+  border-color: rgba(3, 32, 24, 0.22);
+  color: #032018;
+}
+.rc-msg.is-user .rc-ref-chip svg {
+  color: #032018;
+}
+
+@media print {
+  .rc-add-to-chat {
+    display: none !important;
+  }
 }

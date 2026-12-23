@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, FileSpreadsheet, FileText, Image as ImageIcon, Paperclip, SendHorizontal, Sparkles, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Blocks, ChevronDown, ChevronRight, FileSpreadsheet, FileText, Image as ImageIcon, Paperclip, Quote, SendHorizontal, Sparkles, X } from "lucide-react";
+import { referenceChipText, type RecapReference } from "./references";
 import { BrandLoader } from "../core/loaders";
 import RecapMarkdown from "./RecapMarkdown";
 import { formatBytes, formatDateTimeWithYear, type PendingAttachment, type RecapMessage } from "./types";
@@ -98,12 +99,20 @@ export default function RecapChat({
   queuedCount,
   error,
   onSend,
+  references = [],
+  onRemoveReference,
+  focusSignal = 0,
 }: {
   messages: RecapMessage[];
   busy: boolean;
   queuedCount: number;
   error: string;
-  onSend: (prompt: string, attachments: PendingAttachment[]) => void;
+  onSend: (prompt: string, attachments: PendingAttachment[], references: RecapReference[]) => void;
+  /** Blocks / highlighted text the user referenced from the document. */
+  references?: RecapReference[];
+  onRemoveReference?: (index: number) => void;
+  /** Increment to move focus into the chat textarea. */
+  focusSignal?: number;
 }) {
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
@@ -114,6 +123,10 @@ export default function RecapChat({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (focusSignal > 0) textareaRef.current?.focus();
+  }, [focusSignal]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -149,14 +162,30 @@ export default function RecapChat({
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
+  // Auto-grow the composer up to 4 lines, then scroll.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const cs = getComputedStyle(el);
+    const line = parseFloat(cs.lineHeight) || 19;
+    const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const max = line * 4 + pad;
+    const base = el.scrollHeight;
+    const next = Math.min(base, max);
+    el.style.height = `${next}px`;
+    el.style.overflowY = base > max + 1 ? "auto" : "hidden";
+  }, [input]);
+
   const submit = () => {
     const trimmed = input.trim();
-    if (!trimmed && !attachments.length) return;
+    if (!trimmed && !attachments.length && !references.length) return;
     const toSendAtts = attachments;
+    const toSendRefs = references;
     setInput("");
     setAttachments([]);
     setAttError("");
-    onSend(trimmed, toSendAtts);
+    onSend(trimmed, toSendAtts, toSendRefs);
     // Keep cursor focused in the chat box so the user can immediately type a follow-up message
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
@@ -179,7 +208,7 @@ export default function RecapChat({
   return (
     <aside
       className={`rc-chat-pane${dragOver ? " is-drag" : ""}`}
-      aria-label="Grok Recap assistant"
+      aria-label="UniqBot Recap assistant"
       onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
       onDragLeave={() => setDragOver(false)}
       onDrop={(e) => {
@@ -191,7 +220,7 @@ export default function RecapChat({
       <div className="rc-chat-head">
         <div className="rc-chat-title">
           <Sparkles size={15} />
-          <span>Grok</span>
+          <span>UniqBot</span>
         </div>
         <p className="rc-chat-sub">Ask for edits, charts, maps, or a full recap from your template.</p>
       </div>
@@ -199,10 +228,10 @@ export default function RecapChat({
       <div className="rc-chat-scroll">
         {messages.length === 0 ? (
           <div className="rc-chat-welcome">
-            <p>Tell Grok which well(s) to recap, or drop a PDF, Excel sheet, or screenshot here.</p>
+            <p>Tell UniqBot which well(s) to recap, or drop a PDF, Excel sheet, or screenshot here.</p>
             <div className="rc-starters">
               {STARTER_PROMPTS.map((p) => (
-                <button key={p} type="button" className="rc-starter-pill" onClick={() => onSend(p, [])}>
+                <button key={p} type="button" className="rc-starter-pill" onClick={() => onSend(p, [], [])}>
                   {p}
                 </button>
               ))}
@@ -216,7 +245,7 @@ export default function RecapChat({
               return (
                 <div key={m.id} className={`rc-msg is-${m.role}`}>
                   <div className="rc-msg-meta">
-                    <span>{m.role === "user" ? "You" : "Grok"}</span>
+                    <span>{m.role === "user" ? "You" : "UniqBot"}</span>
                     {m.at && <span> · {formatDateTimeWithYear(m.at)}</span>}
                     {m.queued && <span className="rc-queued-pill">Queued</span>}
                   </div>
@@ -251,6 +280,16 @@ export default function RecapChat({
                             {a.storageUrl ? <img src={a.storageUrl} alt="" className="rc-att-thumb" /> : iconForFile(a.name, a.mimeType)}
                             <span className="rc-att-name">{a.name}</span>
                             {a.size ? <span className="rc-att-size">{formatBytes(a.size)}</span> : null}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {m.references && m.references.length > 0 && (
+                      <div className="rc-msg-refs">
+                        {m.references.map((r, i) => (
+                          <span key={i} className="rc-ref-chip is-readonly" title={r.quotedText ? `${r.blockLabel}: ${r.quotedText}` : r.blockLabel}>
+                            {r.quotedText ? <Quote size={10} /> : <Blocks size={10} />}
+                            <span className="rc-ref-chip-text">{referenceChipText(r)}</span>
                           </span>
                         ))}
                       </div>
@@ -303,6 +342,25 @@ export default function RecapChat({
           </div>
         )}
 
+        <div className={`rc-composer-box${references.length ? " has-refs" : ""}`}>
+        {references.length > 0 && (
+          <div className="rc-ref-chips" aria-label="Referenced in document">
+            {references.map((r, i) => (
+              <span key={`${r.blockId}-${r.quotedText || ""}-${i}`} className="rc-ref-chip" title={r.quotedText ? `${r.blockLabel}: ${r.quotedText}` : r.blockLabel}>
+                {r.quotedText ? <Quote size={11} /> : <Blocks size={11} />}
+                <span className="rc-ref-chip-text">{referenceChipText(r)}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove reference ${r.blockLabel}`}
+                  onClick={() => onRemoveReference?.(i)}
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         <div className="rc-composer-row">
           <input
             ref={fileInputRef}
@@ -331,17 +389,18 @@ export default function RecapChat({
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
-            placeholder={busy ? "Type a follow-up message (Enter to queue)…" : "Message Grok, or attach a PDF, Excel or image…"}
+            placeholder={busy ? "Type a follow-up message (Enter to queue)…" : references.length ? "Tell UniqBot what to do with this…" : "Message UniqBot, or attach a PDF, Excel or image…"}
           />
           <button
             type="submit"
             className="rc-send-btn"
-            disabled={!input.trim() && !attachments.length}
-            title={busy ? "Queue follow-up message" : "Send to Grok (Enter)"}
+            disabled={!input.trim() && !attachments.length && !references.length}
+            title={busy ? "Queue follow-up message" : "Send to UniqBot (Enter)"}
             aria-label="Send"
           >
             <SendHorizontal size={16} />
           </button>
+        </div>
         </div>
       </form>
     </aside>

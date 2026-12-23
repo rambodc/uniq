@@ -191,7 +191,7 @@ export default function RecapTemplatesPage() {
   return (
     <PageShell title="Manage Templates" eyebrow="Recap · Admin" appId="recap" back backTo="/recap">
       <div className="rc-tpl-subbar">
-        <p>Company document templates, their instructions, and the example PDFs Grok learns the style from.</p>
+        <p>Company document templates, their instructions, and the example PDFs UniqBot learns the style from.</p>
         <span className="rc-admin-pill is-lg"><Lock size={12} aria-hidden="true" /> ADMIN-ONLY</span>
       </div>
       {status && (
@@ -292,7 +292,7 @@ export default function RecapTemplatesPage() {
                 </div>
 
                 <div className="rc-tpl-label-row">
-                  <label htmlFor="rc-tpl-instructions">Template Instructions for Grok</label>
+                  <label htmlFor="rc-tpl-instructions">Template Instructions for UniqBot</label>
                   <span>Plain English · used for every new doc</span>
                 </div>
                 <textarea
@@ -301,7 +301,7 @@ export default function RecapTemplatesPage() {
                   rows={9}
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
-                  placeholder="Describe the required sections, tone, calculations, and rules Grok should follow…"
+                  placeholder="Describe the required sections, tone, calculations, and rules UniqBot should follow…"
                 />
 
                 <div className="rc-tpl-label-row">
