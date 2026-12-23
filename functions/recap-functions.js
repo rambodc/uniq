@@ -10,7 +10,15 @@ import { callable, db, requireMiniApp, requireSuperAdmin } from "./core.js";
 import { readIndexBundle } from "./wells-bundles.js";
 import {
   applyDocMutation,
+  buildHistoryLlmMessages,
+  buildUserMultimodalContent,
+  collectReferencedImageUrls,
   convertLsdLocations,
+  isSafeHttpsUrl,
+  parseWebSearchResponse,
+  RESPONSES_URL,
+  sanitizeSourceImageUrls,
+  WEB_SEARCH_MODEL,
   wellLatLng,
   CHAT_URL,
   expandOneDocWell,
@@ -594,14 +602,34 @@ const TOOLS = [
     type: "function",
     function: {
       name: "generate_image",
-      description: "Generate a new image (cover photo, rig or field scene, conceptual illustration, visual) with xAI image generation and store it in this draft's Recap Storage. Returns { ok, url, caption, prompt }. Then place the returned url on the page as an image block with append_blocks (or update_block), using src = the returned url. Do NOT use this for data charts or maps with exact numbers or coordinates; use chart / location_map blocks for those.",
+      description: "Generate a new image OR edit, fix, recreate, style-match, or combine 1 to 4 uploaded/existing images using xAI image generation, storing the result in this draft's Recap Storage. Pass source_image_urls with the exact https:// URL(s) of uploaded attachment image(s) or existing document image block src URL(s) when editing, fixing, recreating, or combining images. Returns { ok, url, caption, prompt, aspect_ratio, editedFrom? }. Then place or replace the returned url on the page as an image block with append_blocks or update_block. Do NOT use this for data charts or maps with exact numbers or coordinates; use chart / location_map blocks for those.",
       parameters: {
         type: "object",
         required: ["prompt"],
         properties: {
-          prompt: { type: "string", description: "Detailed visual description of the image to generate." },
-          aspect_ratio: { type: "string", enum: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2"], description: "Optional aspect ratio. Default 16:9 for wide page visuals." },
+          prompt: { type: "string", description: "Detailed visual description of the image to generate, OR (when source_image_urls is given) exact instructions on what to keep, fix, change, recreate, or combine from the source image(s)." },
+          source_image_urls: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional 1 to 4 exact https:// URLs of uploaded attachment images or existing PDF image block src URLs to edit, fix, recreate, or combine.",
+          },
+          aspect_ratio: { type: "string", enum: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2"], description: "Optional aspect ratio. Default 16:9 for new text-to-image visuals; omit when editing to preserve the source image proportions unless changing them." },
           caption: { type: "string", description: "Optional short caption for the image on the page." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_web",
+      description: "Search the live web in real time for up-to-date public information outside UniqEnergy's databases (operator news, formation geology, chemical product specs/SDS, drilling regulations, commodity/rig trends, general technical research). Returns { ok, query, summary, sources: [{ title, url }] }. Keep external URLs and web-source attribution out of customer-facing PDF blocks unless explicitly asked.",
+      parameters: {
+        type: "object",
+        required: ["query"],
+        properties: {
+          query: { type: "string", description: "Specific search query or research question." },
+          focus: { type: "string", description: "Optional extra context or specific facts, numbers, or dates to extract." },
         },
       },
     },
@@ -636,6 +664,7 @@ function buildSystemPrompt(docState, memorySummary, templateDoc = null) {
     heading: b.heading || "",
     ...(b.type === "table" ? { columns: b.columns, rowCount: b.rows?.length || 0 } : {}),
     ...(b.type === "chart" ? { chartType: b.chartType, series: b.series?.map((s) => s.name) } : {}),
+    ...(b.type === "image" && isSafeHttpsUrl(b.src) ? { src: b.src, caption: b.caption || "" } : {}),
   }));
 
   return [
@@ -657,10 +686,12 @@ function buildSystemPrompt(docState, memorySummary, templateDoc = null) {
     "  * image: a photo on the page (src = photo URL, optional caption/heading).",
     "  * page_break: inserts a clean manual PDF page break between major sections.",
     "- BLOCK LAYOUT: every block except page_break accepts width 'full' (default) or 'half' (two consecutive half blocks sit side by side). Visual blocks (image, chart, location_map, wellbore_3d, wellbore_2d) accept height 'sm', 'md' (default) or 'lg'. Image blocks accept align 'left', 'center' (default) or 'right'. Set these when the user asks to resize, pair side by side, or align.",
-    "- GENERATE IMAGE: When the user asks to create, generate, or make a new visual or photo (e.g. a cover photo, rig scene, field visual, or conceptual illustration), call generate_image with a detailed prompt (and optional aspect_ratio and caption). Then insert the returned url into the document with append_blocks (or update_block) as an image block: { type: 'image', src: <returned url>, caption, width/height/align as appropriate }. Only use the url returned by generate_image; never invent an image URL. If generate_image returns ok: false, tell the user briefly.",
+    "- SEARCH WEB: When the user asks for current, external, or general public information not stored in Uniq Wells, Inventory, Well Planner, or AER BigQuery (such as operator news, formation geology, chemical specs, regulations, commodity prices, or technical research), call search_web with a focused query (and optional focus). You can run multiple targeted search_web calls for thorough research. Never put external source URLs or 'found on the web' attribution inside customer-facing PDF blocks (you may share helpful sources in your chat reply).",
+    "- VISION & UPLOADED IMAGES: Whenever the user attaches an image or references an image block on the page, inspect the visual content carefully (read text, numbers, labels, layout, colors, and any issues) before answering questions or editing. You can see both newly attached images and recent images from earlier turns in this conversation.",
+    "- GENERATE, EDIT & COMBINE IMAGES: Call generate_image to create a new visual (cover photo, rig scene, field visual, conceptual illustration) OR to fix, update, recreate, style-match, or combine uploaded/existing images. When editing, fixing, recreating, or combining images, ALWAYS pass their exact https:// URL(s) from [Attached image: ...], [Previously attached image: ...], [REFERENCED IN DOCUMENT] imageSrc, or CURRENT PDF DOCUMENT STATE block src into generate_image's source_image_urls array (1 URL to edit/recreate, 2 to 4 URLs to combine), along with a detailed prompt specifying what to preserve and what to change. Then insert or update the returned url on the page as an image block ({ type: 'image', src: <returned url>, caption, width/height/align }). Only use real returned URLs; never invent an image URL. If generate_image returns ok: false, tell the user briefly.",
     "- For data charts or maps with exact numbers or coordinates, keep using structured chart / location_map blocks rather than generate_image.",
     "- REFERENCED IN DOCUMENT: When the user's message is followed by a [REFERENCED IN DOCUMENT] block, the user pointed at those exact blocks or highlighted snippets in the PDF. If they say \"this\", \"it\", \"this one\", \"here\", \"move this to the top\", \"move it down\", \"move this below the table\", \"change this value\", \"rewrite this\", \"switch this to a bar chart\", \"delete this\", \"remove this\", etc., you MUST target exactly those referenced blockId(s) with reorder_blocks, update_block, delete_blocks (or set_document_header for blockId \"header\"). Never guess or ask which block they mean. When highlighted text is given, change only that text/value inside the referenced block and keep the rest of the block unchanged. For moves, use the listed current positions to compute the new order.",
-    "- PHOTOS: When the user asks to put an attached photo/image onto the PDF page, ALWAYS use the exact REAL URL provided in `[Attached image: ...]` for the image block's `src` field. NEVER invent or guess an image URL.",
+    "- PHOTOS: When the user asks to put an attached photo/image directly onto the PDF page, ALWAYS use the exact REAL URL provided in `[Attached image: ...]` or `[Previously attached image: ...]` for the image block's `src` field. NEVER invent or guess an image URL.",
     "",
     "STRICT CUSTOMER-FACING PDF RULES (NEVER VIOLATE IN ANY PDF BLOCK):",
     "1. NEVER mention Grok, AI, assistant, database, Firestore, BigQuery, or where information came from inside any PDF block.",
@@ -763,13 +794,16 @@ async function parseAttachments(attachments) {
     }
 
     const imgMime = inferImageMime(name, mime);
-    if (imgMime && typeof att.base64 === "string" && att.base64) {
-      imageUrls.push({ name, url: `data:${imgMime};base64,${att.base64}` });
-      const stored = [att.storageUrl, att.url].find((u) => typeof u === "string" && /^https:\/\//i.test(u));
-      if (stored) {
-        textBlocks.push(`[Attached image: ${name} — REAL URL to use if placing this photo on the PDF page: ${stored}]`);
+    const storedImg = [att.storageUrl, att.url].find((u) => isSafeHttpsUrl(u));
+    if (imgMime && ((typeof att.base64 === "string" && att.base64) || storedImg)) {
+      const visionUrl = (typeof att.base64 === "string" && att.base64)
+        ? `data:${imgMime};base64,${att.base64}`
+        : storedImg;
+      imageUrls.push({ name, url: visionUrl });
+      if (storedImg) {
+        textBlocks.push(`[Attached image: ${name} — REAL URL (use for image block src or generate_image source_image_urls): ${storedImg}]`);
       } else {
-        textBlocks.push(`[Attached image: ${name}] (No stored URL is available for this photo, so it cannot be placed on the PDF page. Tell the user to use Insert Block → Image → Upload photo instead.)`);
+        textBlocks.push(`[Attached image: ${name}] (Visible for inspection, but no stored URL is available for placing on the PDF page or editing. Ask the user to re-attach or use Insert Block → Image → Upload photo.)`);
       }
       continue;
     }
@@ -832,15 +866,35 @@ async function toolGenerateImage(args, ctx) {
   const prompt = String(args.prompt || "").trim().slice(0, 4000);
   if (!prompt) return { ok: false, error: "generate_image needs a prompt." };
   if (!ctx?.apiKey) return { ok: false, error: "Image generation is not configured." };
-  const aspect = IMAGE_ASPECTS.has(String(args.aspect_ratio || "")) ? String(args.aspect_ratio) : "16:9";
+  const explicitAspect = IMAGE_ASPECTS.has(String(args.aspect_ratio || "")) ? String(args.aspect_ratio) : "";
+  const aspect = explicitAspect || "16:9";
   const caption = String(args.caption || "").trim().slice(0, 300);
+  const sourceUrls = sanitizeSourceImageUrls(args.source_image_urls, 4);
+  if (Array.isArray(args.source_image_urls) && args.source_image_urls.length && !sourceUrls.length) {
+    return { ok: false, error: "source_image_urls must contain valid public https:// image URLs." };
+  }
+
+  const isEdit = sourceUrls.length > 0;
+  const endpoint = isEdit ? "https://api.x.ai/v1/images/edits" : "https://api.x.ai/v1/images/generations";
+  const payload = isEdit
+    ? {
+        model: IMAGE_MODEL,
+        prompt,
+        ...(sourceUrls.length === 1
+          ? { image: { url: sourceUrls[0], type: "image_url" } }
+          : { images: sourceUrls.map((url) => ({ url, type: "image_url" })) }),
+        ...(explicitAspect ? { aspect_ratio: explicitAspect } : {}),
+        response_format: "b64_json",
+      }
+    : { model: IMAGE_MODEL, prompt, aspect_ratio: aspect, response_format: "b64_json", n: 1 };
 
   let res;
   try {
-    res = await fetch("https://api.x.ai/v1/images/generations", {
+    res = await fetch(endpoint, {
       method: "POST",
       headers: { Authorization: "Bearer " + ctx.apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: IMAGE_MODEL, prompt, aspect_ratio: aspect, response_format: "b64_json", n: 1 }),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(95_000),
     });
   } catch (err) {
     return { ok: false, error: "Image generation request failed: " + (err instanceof Error ? err.message : String(err)) };
@@ -885,10 +939,56 @@ async function toolGenerateImage(args, ctx) {
       },
     });
     const url = "https://firebasestorage.googleapis.com/v0/b/" + bucket.name + "/o/" + encodeURIComponent(path) + "?alt=media&token=" + token;
-    return { ok: true, url, caption, prompt, aspect_ratio: aspect };
+    return {
+      ok: true,
+      url,
+      caption,
+      prompt,
+      aspect_ratio: isEdit ? (explicitAspect || "auto") : aspect,
+      ...(isEdit ? { editedFrom: sourceUrls.length } : {}),
+    };
   } catch (err) {
     return { ok: false, error: "Could not store the generated image: " + (err instanceof Error ? err.message : String(err)) };
   }
+}
+
+// ---------- Tool #14: search_web (xAI live web search via /v1/responses) ----------
+async function toolSearchWeb(args, ctx) {
+  const query = String(args.query || "").trim().slice(0, 1000);
+  if (!query) return { ok: false, error: "search_web needs a query." };
+  if (!ctx?.apiKey) return { ok: false, error: "Web search is not configured." };
+  const focus = String(args.focus || "").trim().slice(0, 600);
+  const userPrompt = focus ? `${query}\n\nFocus on: ${focus}` : query;
+
+  let res;
+  try {
+    res = await fetch(RESPONSES_URL, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + ctx.apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: WEB_SEARCH_MODEL,
+        input: [
+          {
+            role: "system",
+            content: "You are a thorough, accurate research assistant. Search the live web and return concise, up-to-date facts, figures, dates (including year), and technical details directly answering the query.",
+          },
+          { role: "user", content: userPrompt },
+        ],
+        tools: [{ type: "web_search" }],
+      }),
+      signal: AbortSignal.timeout(65_000),
+    });
+  } catch (err) {
+    return { ok: false, error: "Web search request failed: " + (err instanceof Error ? err.message : String(err)) };
+  }
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => "")).slice(0, 300);
+    return { ok: false, error: ("Web search failed (" + res.status + "). " + detail).trim() };
+  }
+  const data = await res.json().catch(() => null);
+  const { summary, sources } = parseWebSearchResponse(data);
+  if (!summary) return { ok: false, error: "Web search returned no findings." };
+  return { ok: true, query, summary, sources };
 }
 
 async function executeTool(name, rawArgs, docState, trace, ctx = {}) {
@@ -928,8 +1028,18 @@ async function executeTool(name, rawArgs, docState, trace, ctx = {}) {
     }
     if (name === "generate_image") {
       const out = await toolGenerateImage(args, ctx);
-      addTrace(out.ok ? "Generated image" + (args.caption ? ' ("' + String(args.caption).slice(0, 40) + '")' : "") : "Image generation failed");
+      const cap = args.caption ? ' ("' + String(args.caption).slice(0, 40) + '")' : "";
+      if (out.ok) {
+        addTrace(out.editedFrom ? `Edited image from ${out.editedFrom} reference${out.editedFrom === 1 ? "" : "s"}${cap}` : `Generated image${cap}`);
+      } else {
+        addTrace("Image generation failed");
+      }
       return out;
+    }
+    if (name === "search_web") {
+      const q = String(args.query || "").trim().slice(0, 60);
+      addTrace(`Searched the web${q ? `: "${q}"` : ""}`);
+      return await toolSearchWeb(args, ctx);
     }
     if (name === "search_inventory") {
       addTrace(`Checked Inventory (${args.view || "xpressInventory"})`);
@@ -969,7 +1079,19 @@ export const recapAgent = onCall(
     const rawHistory = Array.isArray(request.data?.messages)
       ? request.data.messages
           .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-          .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }))
+          .map((m) => {
+            const atts = m.role === "user" && Array.isArray(m.attachments)
+              ? m.attachments
+                  .filter((a) => a && typeof a === "object" && isSafeHttpsUrl(a.storageUrl))
+                  .slice(0, 5)
+                  .map((a) => ({
+                    name: String(a.name || "image").slice(0, 120),
+                    mimeType: String(a.mimeType || "").slice(0, 80),
+                    storageUrl: a.storageUrl.trim(),
+                  }))
+              : [];
+            return { role: m.role, content: m.content.slice(0, 6000), ...(atts.length ? { attachments: atts } : {}) };
+          })
       : [];
     const existingSummary = typeof request.data?.memorySummary === "string" ? request.data.memorySummary.slice(0, 2500) : "";
 
@@ -985,17 +1107,13 @@ export const recapAgent = onCall(
 
     const references = sanitizeReferences(request.data?.references);
     const referencedContext = formatReferencedContext(references, docState.blocks);
+    const referencedImages = collectReferencedImageUrls(references, docState.blocks, 4);
     const userText = [prompt || (references.length ? "Please look at the referenced part of the document." : "Please review the attached file(s)."), referencedContext, ...textBlocks].filter(Boolean).join("\n\n");
-    const userMsgContent = imageUrls.length
-      ? [
-          { type: "text", text: userText },
-          ...imageUrls.map((img) => ({ type: "image_url", image_url: { url: img.url } })),
-        ]
-      : userText;
+    const userMsgContent = buildUserMultimodalContent(userText, [...imageUrls, ...referencedImages], 6);
 
     const llmMessages = [
       { role: "system", content: buildSystemPrompt(docState, memorySummary, templateDoc) },
-      ...trimmedMessages,
+      ...buildHistoryLlmMessages(trimmedMessages, 4),
       { role: "user", content: userMsgContent },
     ];
 

@@ -5,6 +5,8 @@ import { extractText, getDocumentProxy } from "unpdf";
 
 export const MODEL = "grok-4.3";
 export const CHAT_URL = "https://api.x.ai/v1/chat/completions";
+export const RESPONSES_URL = "https://api.x.ai/v1/responses";
+export const WEB_SEARCH_MODEL = "grok-4-fast";
 export const MAX_TOOL_ROUNDS = 8;
 export const COMPACT_MSG_THRESHOLD = 14;
 export const COMPACT_CHAR_THRESHOLD = 28_000;
@@ -832,8 +834,205 @@ export function formatReferencedContext(references, blocks = []) {
     const type = (cur && cur.type) || r.blockType || "unknown";
     const label = r.blockLabel || (cur && cur.heading) || type;
     let line = `${i + 1}. blockId "${r.blockId}" — type: ${type}, label: "${label}", ${where}`;
+    if (cur && cur.type === "image" && isSafeHttpsUrl(cur.src)) line += `, imageSrc: "${cur.src}"`;
     if (r.quotedText) line += `, highlighted text: "${r.quotedText}"`;
     lines.push(line);
   });
   return lines.join("\n");
+}
+
+/**
+ * Validates that a string is a safe public https:// URL (blocks localhost/private IP ranges).
+ */
+export function isSafeHttpsUrl(raw) {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2000 || !/^https:\/\//i.test(trimmed)) return false;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== "https:") return false;
+    const h = u.hostname.toLowerCase();
+    if (!h || h === "localhost" || h === "::1" || h === "[::1]" || h.endsWith(".local") || h.endsWith(".internal")) return false;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sanitizes an array (or single string) of source image URLs for image-to-image editing/combining.
+ */
+export function sanitizeSourceImageUrls(raw, max = 4) {
+  const list = Array.isArray(raw) ? raw : (typeof raw === "string" ? [raw] : []);
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (!isSafeHttpsUrl(item)) continue;
+    const url = item.trim();
+    if (seen.has(url)) continue;
+    seen.add(url);
+    out.push(url);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * Extracts safe https:// image URLs from referenced document blocks of type "image".
+ */
+export function collectReferencedImageUrls(references, blocks = [], max = 4) {
+  if (!Array.isArray(references) || !references.length) return [];
+  const list = Array.isArray(blocks) ? blocks : [];
+  const out = [];
+  const seen = new Set();
+  for (const r of references) {
+    if (!r || !r.blockId || r.blockId === "header") continue;
+    const cur = list.find((b) => b && b.id === r.blockId);
+    if (!cur || cur.type !== "image" || !isSafeHttpsUrl(cur.src)) continue;
+    const url = cur.src.trim();
+    if (seen.has(url)) continue;
+    seen.add(url);
+    out.push({
+      blockId: cur.id,
+      label: r.blockLabel || cur.heading || cur.caption || "Referenced image",
+      url,
+    });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * Builds a multimodal user message content array with detail: "high" for Grok vision,
+ * deduplicating image URLs and capping at maxImages.
+ */
+export function buildUserMultimodalContent(userText, imageUrls = [], maxImages = 6) {
+  const unique = [];
+  const seen = new Set();
+  for (const img of Array.isArray(imageUrls) ? imageUrls : []) {
+    const url = typeof img === "string" ? img.trim() : String(img?.url || "").trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    unique.push(url);
+    if (unique.length >= maxImages) break;
+  }
+  if (!unique.length) return userText;
+  return [
+    { type: "text", text: userText },
+    ...unique.map((url) => ({ type: "image_url", image_url: { url, detail: "high" } })),
+  ];
+}
+
+/**
+ * Converts sanitized chat history messages into LLM messages, preserving previously uploaded
+ * image URLs in text notes and attaching up to maxHistoryImages recent images as multimodal
+ * vision parts so follow-up turns ("fix that image I just shared") can see and edit them.
+ */
+export function buildHistoryLlmMessages(history = [], maxHistoryImages = 4) {
+  const list = Array.isArray(history) ? history : [];
+  const visionSlots = new Map();
+  const seenVision = new Set();
+  let remaining = Math.max(0, maxHistoryImages);
+  for (let i = list.length - 1; i >= 0 && remaining > 0; i--) {
+    const m = list[i];
+    if (!m || m.role !== "user" || !Array.isArray(m.attachments)) continue;
+    const urls = [];
+    for (const a of m.attachments) {
+      if (remaining <= 0) break;
+      if (!a || !isSafeHttpsUrl(a.storageUrl)) continue;
+      const mime = String(a.mimeType || "").toLowerCase();
+      const name = String(a.name || "").toLowerCase();
+      if (!mime.startsWith("image/") && !/\.(png|jpe?g|webp|gif)$/.test(name)) continue;
+      const url = a.storageUrl.trim();
+      if (seenVision.has(url)) continue;
+      seenVision.add(url);
+      urls.push(url);
+      remaining--;
+    }
+    if (urls.length) visionSlots.set(i, urls);
+  }
+
+  return list.map((m, i) => {
+    const baseText = String(m.content || "");
+    const atts = m.role === "user" && Array.isArray(m.attachments) ? m.attachments : [];
+    const notes = [];
+    for (const a of atts) {
+      if (!a || !isSafeHttpsUrl(a.storageUrl)) continue;
+      const mime = String(a.mimeType || "").toLowerCase();
+      const name = String(a.name || "image").slice(0, 120);
+      if (mime.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(name)) {
+        notes.push(`[Previously attached image: ${name} — REAL URL: ${a.storageUrl.trim()}]`);
+      }
+    }
+    const text = notes.length ? [baseText, ...notes].filter(Boolean).join("\n\n") : baseText;
+    const imgs = visionSlots.get(i);
+    if (imgs && imgs.length) {
+      return { role: m.role, content: buildUserMultimodalContent(text, imgs, imgs.length) };
+    }
+    return { role: m.role, content: text };
+  });
+}
+
+function cleanSourceTitle(rawTitle, url) {
+  const t = String(rawTitle || "").replace(/\s+/g, " ").trim();
+  if (t && !/^\d+$/.test(t)) return t.slice(0, 160);
+  try {
+    const u = new URL(url);
+    return u.hostname.replace(/^www\./i, "");
+  } catch {
+    return url.slice(0, 80);
+  }
+}
+
+/**
+ * Parses an xAI /v1/responses web_search payload into { summary, sources: [{ title, url }] }.
+ */
+export function parseWebSearchResponse(data, maxSummaryChars = 8000, maxSources = 10) {
+  const output = Array.isArray(data?.output) ? data.output : [];
+  const textParts = [];
+  const sources = [];
+  const seenUrls = new Set();
+
+  const pushSource = (url, title) => {
+    if (sources.length >= maxSources || typeof url !== "string") return;
+    const u = url.trim();
+    if (!/^https?:\/\//i.test(u) || seenUrls.has(u)) return;
+    seenUrls.add(u);
+    sources.push({ title: cleanSourceTitle(title, u), url: u });
+  };
+
+  for (const item of output) {
+    if (!item || item.type !== "message" || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (!part || part.type !== "output_text") continue;
+      if (typeof part.text === "string" && part.text.trim()) {
+        textParts.push(part.text.trim());
+      }
+      if (Array.isArray(part.annotations)) {
+        for (const ann of part.annotations) {
+          if (ann && ann.type === "url_citation" && ann.url) {
+            pushSource(ann.url, ann.title);
+          }
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(data?.citations)) {
+    for (const c of data.citations) {
+      if (typeof c === "string") pushSource(c, "");
+      else if (c && typeof c === "object" && c.url) pushSource(c.url, c.title);
+    }
+  }
+
+  const rawSummary = textParts.join("\n\n");
+  const summary = rawSummary
+    .replace(/\[\[\d+\]\]\(https?:\/\/[^)\s]+\)/g, "")
+    .replace(/[ \t]+([.,;:!?])/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim()
+    .slice(0, maxSummaryChars);
+
+  return { summary, sources };
 }

@@ -18,6 +18,12 @@ import {
   summarizeWellProducts,
   summarizeWellReports,
   summarizeWellTickets,
+  buildHistoryLlmMessages,
+  buildUserMultimodalContent,
+  collectReferencedImageUrls,
+  isSafeHttpsUrl,
+  parseWebSearchResponse,
+  sanitizeSourceImageUrls,
 } from "../recap.js";
 
 test("formatRigLabel formats <Short Drilling Co> <Rig #>", () => {
@@ -210,4 +216,102 @@ test("formatReferencedContext lists block ids, positions and highlighted text", 
   assert.ok(out.includes("the document header"));
   assert.ok(out.includes("no longer in the document"));
   assert.equal(formatReferencedContext([], blocks), "");
+});
+
+test("isSafeHttpsUrl & sanitizeSourceImageUrls allow safe https URLs and reject unsafe ones", () => {
+  assert.equal(isSafeHttpsUrl("https://firebasestorage.googleapis.com/v0/b/x/o/img.png?alt=media&token=abc"), true);
+  assert.equal(isSafeHttpsUrl("http://example.com/a.png"), false);
+  assert.equal(isSafeHttpsUrl("https://localhost/a.png"), false);
+  assert.equal(isSafeHttpsUrl("https://127.0.0.1/a.png"), false);
+  assert.equal(isSafeHttpsUrl("https://192.168.1.5/a.png"), false);
+  assert.equal(isSafeHttpsUrl("https://10.0.0.1/a.png"), false);
+  assert.equal(isSafeHttpsUrl("data:image/png;base64,abc"), false);
+
+  const cleaned = sanitizeSourceImageUrls([
+    "https://firebasestorage.googleapis.com/a.png",
+    "https://firebasestorage.googleapis.com/a.png",
+    "http://insecure.example.com/b.png",
+    "https://firebasestorage.googleapis.com/b.png",
+    "https://firebasestorage.googleapis.com/c.png",
+    "https://firebasestorage.googleapis.com/d.png",
+    "https://firebasestorage.googleapis.com/e.png",
+  ]);
+  assert.equal(cleaned.length, 4);
+  assert.equal(cleaned[0], "https://firebasestorage.googleapis.com/a.png");
+  assert.equal(cleaned[3], "https://firebasestorage.googleapis.com/d.png");
+});
+
+test("collectReferencedImageUrls & formatReferencedContext include imageSrc for referenced image blocks", () => {
+  const imgUrl = "https://firebasestorage.googleapis.com/v0/b/uniq/o/cover.jpg?alt=media&token=123";
+  const blocks = [
+    { id: "img1", type: "image", heading: "Rig Photo", src: imgUrl },
+    { id: "t1", type: "table", heading: "Costs" },
+  ];
+  const refs = sanitizeReferences([
+    { blockId: "img1", blockType: "image", blockLabel: "Rig Photo" },
+    { blockId: "t1", blockType: "table", blockLabel: "Costs" },
+  ]);
+  const imgs = collectReferencedImageUrls(refs, blocks);
+  assert.equal(imgs.length, 1);
+  assert.equal(imgs[0].url, imgUrl);
+  const ctx = formatReferencedContext(refs, blocks);
+  assert.ok(ctx.includes(`imageSrc: "${imgUrl}"`));
+});
+
+test("buildUserMultimodalContent attaches detail:high image_url parts and deduplicates", () => {
+  assert.equal(buildUserMultimodalContent("Hello", []), "Hello");
+  const out = buildUserMultimodalContent("Fix this", [
+    { url: "https://firebasestorage.googleapis.com/a.png" },
+    { url: "https://firebasestorage.googleapis.com/a.png" },
+    { url: "data:image/png;base64,AAA" },
+  ]);
+  assert.ok(Array.isArray(out));
+  assert.equal(out.length, 3);
+  assert.deepEqual(out[0], { type: "text", text: "Fix this" });
+  assert.deepEqual(out[1], { type: "image_url", image_url: { url: "https://firebasestorage.googleapis.com/a.png", detail: "high" } });
+  assert.deepEqual(out[2], { type: "image_url", image_url: { url: "data:image/png;base64,AAA", detail: "high" } });
+});
+
+test("buildHistoryLlmMessages preserves image URLs in text and attaches recent vision parts", () => {
+  const mk = (n) => ({
+    role: "user",
+    content: `Turn ${n}`,
+    attachments: [{ name: `p${n}.png`, mimeType: "image/png", storageUrl: `https://firebasestorage.googleapis.com/p${n}.png` }],
+  });
+  const history = [mk(1), { role: "assistant", content: "ok" }, mk(2), mk(3)];
+  const msgs = buildHistoryLlmMessages(history, 2);
+  assert.equal(typeof msgs[0].content, "string");
+  assert.ok(msgs[0].content.includes("https://firebasestorage.googleapis.com/p1.png"));
+  assert.ok(Array.isArray(msgs[2].content));
+  assert.equal(msgs[2].content[1].image_url.url, "https://firebasestorage.googleapis.com/p2.png");
+  assert.equal(msgs[2].content[1].image_url.detail, "high");
+  assert.ok(Array.isArray(msgs[3].content));
+  assert.equal(msgs[3].content[1].image_url.url, "https://firebasestorage.googleapis.com/p3.png");
+});
+
+test("parseWebSearchResponse extracts clean summary and deduplicated sources", () => {
+  const payload = {
+    output: [
+      { type: "web_search_call", id: "ws_1" },
+      {
+        type: "message",
+        content: [
+          {
+            type: "output_text",
+            text: "WTI crude is trading at $80.90/bbl today.[[1]](https://www.oilpriceapi.com/live/wti) Analysts note steady demand.[[2]](https://example.org/oil)",
+            annotations: [
+              { type: "url_citation", url: "https://www.oilpriceapi.com/live/wti", title: "1" },
+              { type: "url_citation", url: "https://example.org/oil", title: "Energy Market Brief" },
+              { type: "url_citation", url: "https://example.org/oil", title: "Duplicate" },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const { summary, sources } = parseWebSearchResponse(payload);
+  assert.equal(summary, "WTI crude is trading at $80.90/bbl today. Analysts note steady demand.");
+  assert.equal(sources.length, 2);
+  assert.deepEqual(sources[0], { title: "oilpriceapi.com", url: "https://www.oilpriceapi.com/live/wti" });
+  assert.deepEqual(sources[1], { title: "Energy Market Brief", url: "https://example.org/oil" });
 });

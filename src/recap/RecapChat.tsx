@@ -6,7 +6,7 @@ import RecapMarkdown from "./RecapMarkdown";
 import { formatBytes, formatDateTimeWithYear, type PendingAttachment, type RecapMessage } from "./types";
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
-const MAX_IMG_DIM = 1400;
+const MAX_IMG_DIM = 1600;
 const COMPRESS_IMG_BYTES = 1.2 * 1024 * 1024;
 
 function inferMimeFromName(name: string, rawMime: string): string {
@@ -68,7 +68,7 @@ function readImageBase64(file: File, mime: string): Promise<{ base64: string; mi
         return;
       }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
       const idx = dataUrl.indexOf(",");
       resolve({ base64: idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl, mimeType: "image/jpeg" });
     };
