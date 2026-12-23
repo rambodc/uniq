@@ -317,7 +317,8 @@ function normalizeBlockBody(b) {
     // No linked well and no centre → keep 0/0 so the block shows its blank state instead of a sample Alberta location.
     const centerLat = toNum(b.centerLat, target?.lat ?? offsetWells[0]?.lat ?? 0);
     const centerLng = toNum(b.centerLng, target?.lng ?? offsetWells[0]?.lng ?? 0);
-    const zoom = Math.max(5, Math.min(15, Math.round(toNum(b.zoom, 11))));
+    // Fractional zooms are kept (the map auto-fits tightly and users can zoom by halves).
+    const zoom = Math.max(3, Math.min(18, Math.round(toNum(b.zoom, 11) * 1000) / 1000));
     const mapStyle = b.mapStyle === "satellite" ? "satellite" : "terrain";
     return {
       id,
@@ -443,6 +444,22 @@ export function normalizeBlock(b) {
     if (out.src && !/^(https:\/\/|data:image\/)/i.test(out.src)) out.src = "";
   } else {
     delete out.align;
+  }
+  if (out.type === "location_map") {
+    // Keep the user's own map framing and label placement when Grok edits the document.
+    if (b.viewCustom === true) out.viewCustom = true;
+    if (b.labelOffsets && typeof b.labelOffsets === "object" && !Array.isArray(b.labelOffsets)) {
+      const cleanOffsets = {};
+      for (const [k, v] of Object.entries(b.labelOffsets).slice(0, 20)) {
+        const dx = Number(v && v.dx), dy = Number(v && v.dy);
+        if (typeof k === "string" && k.length <= 120 && Number.isFinite(dx) && Number.isFinite(dy)) cleanOffsets[k] = { dx, dy };
+      }
+      if (Object.keys(cleanOffsets).length) out.labelOffsets = cleanOffsets;
+    }
+    if (Array.isArray(b.hiddenLabels)) {
+      const list = b.hiddenLabels.filter((k) => typeof k === "string" && k.length <= 120).slice(0, 20);
+      if (list.length) out.hiddenLabels = list;
+    }
   }
   return out;
 }
@@ -762,4 +779,61 @@ export function wellLatLng(root = {}, derived = (root && typeof root.derived ===
     lat: num(r.lat) ?? num(r.latitude) ?? num(r.surfaceLat) ?? num(d.lat) ?? null,
     lng: num(r.lng) ?? num(r.lon) ?? num(r.longitude) ?? num(r.surfaceLng) ?? num(d.lng) ?? num(d.lon) ?? null,
   };
+}
+
+/**
+ * Cleans the `references` array sent by the Recap editor (blocks / highlighted text the
+ * user pointed UniqBot at). Returns [] when omitted or malformed.
+ */
+export function sanitizeReferences(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const r of raw.slice(0, 20)) {
+    if (!r || typeof r !== "object") continue;
+    const blockId = typeof r.blockId === "string" ? r.blockId.trim().slice(0, 120) : "";
+    if (!blockId) continue;
+    const quotedText = typeof r.quotedText === "string" ? r.quotedText.replace(/\s+/g, " ").trim().slice(0, 400) : "";
+    const key = `${blockId}\u0000${quotedText}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      blockId,
+      blockType: typeof r.blockType === "string" ? r.blockType.trim().slice(0, 40) : "",
+      blockLabel: typeof r.blockLabel === "string" ? r.blockLabel.trim().slice(0, 160) : "",
+      ...(quotedText ? { quotedText } : {}),
+    });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+/**
+ * Builds the [REFERENCED IN DOCUMENT] context block placed alongside the user's message.
+ * Lists each referenced blockId, its type/label, its current position in docState.blocks,
+ * and any highlighted text. Returns "" when there are no references.
+ */
+export function formatReferencedContext(references, blocks = []) {
+  if (!Array.isArray(references) || !references.length) return "";
+  const list = Array.isArray(blocks) ? blocks : [];
+  const lines = [
+    "[REFERENCED IN DOCUMENT]",
+    "The user pointed at these exact parts of the PDF. Words like \"this\", \"it\", \"this one\", \"here\" in the user's message refer to them:",
+  ];
+  references.forEach((r, i) => {
+    let where;
+    if (r.blockId === "header") {
+      where = "the document header (use set_document_header)";
+    } else {
+      const idx = list.findIndex((b) => b && b.id === r.blockId);
+      where = idx >= 0 ? `position ${idx + 1} of ${list.length} (index ${idx})` : "no longer in the document (it may have been deleted or replaced)";
+    }
+    const cur = r.blockId === "header" ? null : list.find((b) => b && b.id === r.blockId);
+    const type = (cur && cur.type) || r.blockType || "unknown";
+    const label = r.blockLabel || (cur && cur.heading) || type;
+    let line = `${i + 1}. blockId "${r.blockId}" — type: ${type}, label: "${label}", ${where}`;
+    if (r.quotedText) line += `, highlighted text: "${r.quotedText}"`;
+    lines.push(line);
+  });
+  return lines.join("\n");
 }

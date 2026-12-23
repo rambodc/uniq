@@ -258,7 +258,7 @@ export default function RecapWellbore3D({
             {block.heading || "3D Wellbore View"}
           </div>
         </div>
-        <div className="rc-visual-empty">No well linked yet — ask Grok to plot a well or enter details</div>
+        <div className="rc-visual-empty">No well linked yet — ask UniqBot to plot a well or enter details</div>
       </div>
     );
   }

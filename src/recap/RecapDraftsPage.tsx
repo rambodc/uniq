@@ -84,7 +84,7 @@ export default function RecapDraftsPage() {
       <section className="rc-starter-panel" aria-label="Start a New Document">
         <div className="rc-starter-head">
           <h2>Start a New Document</h2>
-          <p>Pick a document type, then a template. Grok follows the template&rsquo;s instructions and example documents.</p>
+          <p>Pick a document type, then a template. UniqBot follows the template&rsquo;s instructions and example documents.</p>
         </div>
 
         <div className="rc-doctype-row">
@@ -139,7 +139,7 @@ export default function RecapDraftsPage() {
               <PenLine size={18} />
             </span>
             <strong>Blank Recap (No Template)</strong>
-            <p>Start from scratch with Grok.</p>
+            <p>Start from scratch with UniqBot.</p>
             <div className="rc-tpl-card-foot">
               <span />
               <span className="rc-tpl-cta">Start blank <ChevronRight size={13} aria-hidden="true" /></span>
@@ -232,7 +232,7 @@ export default function RecapDraftsPage() {
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="Delete this recap draft?"
-        body={`"${pendingDelete?.title || "Untitled Recap"}" and its Grok chat history will be permanently removed.`}
+        body={`"${pendingDelete?.title || "Untitled Recap"}" and its UniqBot chat history will be permanently removed.`}
         confirmLabel="Delete draft"
         busyLabel="Deleting…"
         tone="danger"

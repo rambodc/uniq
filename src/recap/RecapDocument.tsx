@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BarChart3, Image as ImageIcon, Bold, Box, ChevronDown, ChevronUp, Gauge, GitBranch, Italic, MapPin, Minus, Plus, Redo2, Replace, SeparatorHorizontal, Table2, Upload, Type, Undo2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BarChart3, Image as ImageIcon, Bold, Box, ChevronDown, ChevronUp, Gauge, GitBranch, Italic, MapPin, Minus, Plus, Redo2, Replace, SeparatorHorizontal, Sparkles, Table2, Upload, Type, Undo2, X } from "lucide-react";
 import RecapChart from "./RecapChart";
 import RecapLocationMap from "./RecapLocationMap";
 import RecapWellbore2D from "./RecapWellbore2D";
 import RecapWellbore3D from "./RecapWellbore3D";
 import { uploadRecapImage } from "./imageStore";
+import { blockLabel, cleanQuote, type RecapReference } from "./references";
+import { createPortal } from "react-dom";
 import {
   blockHeight,
   blockWidth,
-  estimatePageCount,
   imageAlign,
   isVisualBlock,
   RECAP_FONT_SCALES,
@@ -21,6 +22,16 @@ import {
   type RecapFontSize,
   type RecapImageAlign,
 } from "./types";
+import {
+  groupBlockRows,
+  paginateRows,
+  CONTENT_W,
+  PAGE_GAP,
+  PAGE_H,
+  PAGE_W,
+  PAD_TOP,
+  PAD_X,
+} from "./pagination";
 
 const newBlockId = () => `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
 
@@ -33,6 +44,7 @@ export default function RecapDocument({
   onChange,
   uid = "",
   draftId = "",
+  onReference,
 }: {
   docState: RecapDocState;
   canUndo: boolean;
@@ -43,12 +55,97 @@ export default function RecapDocument({
   /** Owner + draft, used to store uploaded photos in Firebase Storage. */
   uid?: string;
   draftId?: string;
+  /** Called when the user references a block or highlighted text for the UniqBot chat. */
+  onReference?: (ref: RecapReference) => void;
 }) {
   const [zoom, setZoom] = useState(100);
   const [insertOpen, setInsertOpen] = useState(false);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null);
   const [dropBlockId, setDropBlockId] = useState<string | null>(null);
+  const [selPop, setSelPop] = useState<{ x: number; y: number; below: boolean; ref: RecapReference } | null>(null);
+  const selPopRef = useRef<HTMLDivElement>(null);
+  const onReferenceRef = useRef(onReference);
+  const docStateRef = useRef(docState);
+  useEffect(() => {
+    onReferenceRef.current = onReference;
+    docStateRef.current = docState;
+  });
+
+  // Floating "Add to chat" pill for text highlighted inside a block or the document header.
+  useEffect(() => {
+    if (!onReference) return;
+    let raf = 0;
+    const compute = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return setSelPop(null);
+      const raw = sel.toString();
+      if (!raw.trim()) return setSelPop(null);
+      const range = sel.getRangeAt(0);
+      const node = range.commonAncestorContainer;
+      const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+      if (!el || !el.closest(".rc-pages-inner")) return setSelPop(null);
+      const blockEl = el.closest<HTMLElement>("[data-block-id]");
+      const headerEl = el.closest(".rc-pdf-header");
+      let ref: RecapReference | null = null;
+      if (blockEl?.dataset.blockId) {
+        const b = docStateRef.current.blocks.find((x) => x.id === blockEl.dataset.blockId);
+        if (b) ref = { blockId: b.id, blockType: b.type, blockLabel: blockLabel(b), quotedText: cleanQuote(raw) };
+      } else if (headerEl) {
+        ref = { blockId: "header", blockType: "header", blockLabel: "Document Header", quotedText: cleanQuote(raw) };
+      }
+      if (!ref) return setSelPop(null);
+      const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0);
+      const rect = rects[0] || range.getBoundingClientRect();
+      let below = rect.top < 48;
+      let y = below ? rect.bottom + 8 : rect.top - 8;
+      // Keep the pill clear of the block's floating hover toolbar.
+      const bar = (blockEl || headerEl)?.querySelector(".rc-block-actions")?.getBoundingClientRect();
+      if (!below && bar && bar.width > 0) {
+        const pillTop = y - 32;
+        const pillLeft = rect.left + rect.width / 2 - 55;
+        const pillRight = pillLeft + 110;
+        if (pillRight > bar.left - 4 && pillLeft < bar.right + 4 && y > bar.top - 2 && pillTop < bar.bottom + 2) y = bar.top - 6;
+      }
+      if (!below && y - 32 < 4) { below = true; y = rect.bottom + 8; }
+      setSelPop({ x: rect.left + rect.width / 2, y, below, ref });
+    };
+    const schedule = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(compute);
+    };
+    const onDown = (e: PointerEvent) => {
+      if (selPopRef.current?.contains(e.target as Node)) return;
+      setSelPop(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelPop(null);
+    };
+    document.addEventListener("selectionchange", schedule);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("selectionchange", schedule);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [onReference]);
+
+  const addSelectionToChat = () => {
+    if (!selPop || !onReferenceRef.current) return;
+    onReferenceRef.current(selPop.ref);
+    setSelPop(null);
+    window.getSelection()?.removeAllRanges();
+  };
+
+  const referenceBlock = (block: RecapBlock) => {
+    onReferenceRef.current?.({ blockId: block.id, blockType: block.type, blockLabel: blockLabel(block) });
+  };
   const [imageError, setImageError] = useState("");
   const docRef = useRef(docState);
   useEffect(() => {
@@ -56,7 +153,6 @@ export default function RecapDocument({
   }, [docState]);
   const [replacingBlockId, setReplacingBlockId] = useState<string | null>(null);
 
-  const pageCount = estimatePageCount(docState.blocks);
   const isEmpty = !docState.blocks.length && !docState.reportTitle && !docState.wellName;
 
   const updateBlock = (id: string, nextBlock: RecapBlock) => {
@@ -211,208 +307,11 @@ export default function RecapDocument({
     updateBlock(block.id, { ...block, ...patch } as RecapBlock);
   };
 
-  return (
-    <section className="rc-doc-pane" aria-label="Editable PDF document">
-      <div className="rc-doc-toolbar rc-no-print">
-        <div className="rc-tool-group">
-          <button type="button" className="rc-tool-btn" onClick={onUndo} disabled={!canUndo} title="Undo" aria-label="Undo">
-            <Undo2 size={14} />
-          </button>
-          <button type="button" className="rc-tool-btn" onClick={onRedo} disabled={!canRedo} title="Redo" aria-label="Redo">
-            <Redo2 size={14} />
-          </button>
-          <span className="rc-tool-sep" />
-          <button
-            type="button"
-            className="rc-tool-btn"
-            onMouseDown={(e) => { e.preventDefault(); execFormat("bold"); }}
-            title="Bold"
-            aria-label="Bold"
-          >
-            <Bold size={14} />
-          </button>
-          <button
-            type="button"
-            className="rc-tool-btn"
-            onMouseDown={(e) => { e.preventDefault(); execFormat("italic"); }}
-            title="Italic"
-            aria-label="Italic"
-          >
-            <Italic size={14} />
-          </button>
-          <span className="rc-tool-sep" />
-          <select
-            className="rc-tool-select"
-            value={docState.fontFamily || "sans"}
-            onChange={(e) => onChange({ ...docState, fontFamily: e.target.value as RecapFontFamily })}
-            title="Font"
-            aria-label="Font"
-          >
-            <option value="sans">Sans</option>
-            <option value="serif">Serif</option>
-            <option value="geometric">Geometric</option>
-            <option value="mono">Mono</option>
-          </select>
-          <select
-            className="rc-tool-select"
-            value={docState.fontSize || "small"}
-            onChange={(e) => onChange({ ...docState, fontSize: e.target.value as RecapFontSize })}
-            title="Font size"
-            aria-label="Font size"
-          >
-            <option value="small">Small</option>
-            <option value="normal">Normal</option>
-            <option value="large">Large</option>
-          </select>
-          <span className="rc-tool-sep" />
-          <button
-            type="button"
-            className={`rc-insert-toggle${insertOpen ? " is-open" : ""}`}
-            onClick={() => setInsertOpen((v) => !v)}
-            aria-expanded={insertOpen}
-          >
-            <Plus size={13} /> Insert Block {insertOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-          </button>
-        </div>
 
-        <div className="rc-tool-group">
-          <button
-            type="button"
-            className="rc-tool-btn"
-            onClick={() => setZoom((z) => Math.max(70, z - 10))}
-            title="Zoom out"
-            aria-label="Zoom out"
-          >
-            <Minus size={13} />
-          </button>
-          <button
-            type="button"
-            className="rc-zoom-readout"
-            onClick={() => setZoom(100)}
-            title="Reset zoom to 100%"
-          >
-            {zoom}%
-          </button>
-          <button
-            type="button"
-            className="rc-tool-btn"
-            onClick={() => setZoom((z) => Math.min(130, z + 10))}
-            title="Zoom in"
-            aria-label="Zoom in"
-          >
-            <Plus size={13} />
-          </button>
-          <span className="rc-tool-sep" />
-          <span className="rc-page-pill">
-            {pageCount} {pageCount === 1 ? "page" : "pages"}
-          </span>
-        </div>
-      </div>
-
-      {insertOpen && (
-        <div className="rc-insert-strip rc-no-print" role="toolbar" aria-label="Insert block">
-          <span className="rc-insert-label">INSERT BLOCK</span>
-          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("kpi")}><Gauge size={13} /> KPI Strip</button>
-          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("map")}><MapPin size={13} /> Location Map</button>
-          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("wb3d")}><Box size={13} /> 3D Wellbore</button>
-          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("wb2d")}><GitBranch size={13} /> 2D Schematic</button>
-          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("chart")}><BarChart3 size={13} /> Charts</button>
-          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("table")}><Table2 size={13} /> Table</button>
-          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("text")}><Type size={13} /> Text</button>
-          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("image")}><ImageIcon size={13} /> Photo</button>
-          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("page_break")}><SeparatorHorizontal size={13} /> Page Break</button>
-        </div>
-      )}
-
-      <input
-        ref={replaceInputRef}
-        type="file"
-        accept="image/*,.heic,.heif"
-        className="rc-sr-only"
-        onChange={onReplaceImageSelected}
-      />
-
-      {imageError && <div className="rc-doc-image-error rc-no-print">{imageError}</div>}
-
-      <div className="rc-canvas-scroll">
-        <div
-          className="rc-paper-scaler"
-          style={zoom !== 100 ? { transform: `scale(${zoom / 100})`, transformOrigin: "top center" } : undefined}
-        >
-          <article
-            className="rc-paper"
-            style={{
-              fontFamily: RECAP_FONT_STACKS[docState.fontFamily || "sans"],
-              "--rc-fs": RECAP_FONT_SCALES[docState.fontSize || "small"],
-            } as React.CSSProperties}
-          >
-            {/* Customer-facing PDF Header with real UniqEnergy logo */}
-            <header className="rc-pdf-header">
-              <div className="rc-pdf-brand">
-                <img src="/brand/uniqenergy-logo-dark-text.png" alt="UniqEnergy" className="rc-pdf-logo" />
-              </div>
-              <div className="rc-pdf-meta">
-                <div
-                  className="rc-pdf-report-title rc-editable"
-                  contentEditable
-                  suppressContentEditableWarning
-                  data-placeholder="Post-Well Drilling Fluid Recap"
-                  onBlur={(e) => onChange({ ...docState, reportTitle: e.currentTarget.textContent?.trim() || "" })}
-                >
-                  {docState.reportTitle}
-                </div>
-                <div
-                  className="rc-pdf-well-name rc-editable"
-                  contentEditable
-                  suppressContentEditableWarning
-                  data-placeholder="Well Name / UWI"
-                  onBlur={(e) => onChange({ ...docState, wellName: e.currentTarget.textContent?.trim() || "" })}
-                >
-                  {docState.wellName}
-                </div>
-                {(docState.subtitle || docState.dateRange) && (
-                  <div className="rc-pdf-subline">
-                    {docState.subtitle && (
-                      <span
-                        className="rc-editable"
-                        contentEditable
-                        suppressContentEditableWarning
-                        onBlur={(e) => onChange({ ...docState, subtitle: e.currentTarget.textContent?.trim() || "" })}
-                      >
-                        {docState.subtitle}
-                      </span>
-                    )}
-                    {docState.subtitle && docState.dateRange && <span className="rc-dot"> · </span>}
-                    {docState.dateRange && (
-                      <span
-                        className="rc-editable"
-                        contentEditable
-                        suppressContentEditableWarning
-                        onBlur={(e) => onChange({ ...docState, dateRange: e.currentTarget.textContent?.trim() || "" })}
-                      >
-                        {docState.dateRange}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            </header>
-
-            {isEmpty ? (
-              <div className="rc-blank-state rc-no-print">
-                <p className="rc-blank-title">Blank Letter Page</p>
-                <p className="rc-blank-copy">
-                  Ask Grok on the right to pull any UniqEnergy well, pricing, volumes, charts, or AER offsets onto this page — or start typing directly.
-                </p>
-                <button type="button" className="rc-blank-btn" onClick={addBlankTextBlock}>
-                  <Plus size={14} /> Start typing a section
-                </button>
-              </div>
-            ) : (
-              <div className="rc-blocks">
-                {docState.blocks.map((block, index) => (
+  const renderBlock = (block: RecapBlock, index: number) => (
                   <div
                     key={block.id}
+                    data-block-id={block.id}
                     className={`rc-block rc-block-${block.type} ${blockWidth(block) === "half" ? "is-half" : "is-full"}${isVisualBlock(block) ? ` rc-h-${blockHeight(block)}` : ""}`}
                   >
                     <div className="rc-block-actions rc-no-print" aria-label="Section actions">
@@ -497,6 +396,18 @@ export default function RecapDocument({
                       >
                         {blockWidth(block) === "half" ? <ArrowRight size={12} /> : <ArrowDown size={12} />}
                       </button>
+                      {onReference && block.type !== "page_break" && (
+                        <button
+                          type="button"
+                          className="rc-ai-ref-btn"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => referenceBlock(block)}
+                          title="Reference in UniqBot chat"
+                          aria-label="Reference in UniqBot chat"
+                        >
+                          <Sparkles size={12} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="is-del"
@@ -822,12 +733,404 @@ export default function RecapDocument({
                       </figure>
                     )}
                   </div>
-                ))}
-              </div>
-            )}
-          </article>
+  );
+
+  // ---------- True 8.5" x 11" pagination ----------
+  const rows = useMemo(() => groupBlockRows(docState.blocks), [docState.blocks]);
+  const blockById = useMemo(() => new Map(docState.blocks.map((b, i) => [b.id, { block: b, index: i }])), [docState.blocks]);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const blankRef = useRef<HTMLDivElement>(null);
+  const rowEls = useRef(new Map<string, HTMLDivElement>());
+  const [heights, setHeights] = useState<Record<string, number>>({});
+  const [headerHeight, setHeaderHeight] = useState(70);
+  const [blankHeight, setBlankHeight] = useState(0);
+  const [fitScale, setFitScale] = useState(1);
+
+  const measure = () => {
+    const next: Record<string, number> = {};
+    rowEls.current.forEach((el, key) => {
+      next[key] = el.offsetHeight;
+    });
+    setHeights((prev) => {
+      const keys = Object.keys(next);
+      const same = keys.length === Object.keys(prev).length && keys.every((k) => Math.abs((prev[k] ?? -1) - next[k]) < 0.5);
+      return same ? prev : next;
+    });
+    const hd = headerRef.current;
+    if (hd) {
+      const mb = parseFloat(getComputedStyle(hd).marginBottom) || 0;
+      const h = hd.offsetHeight + mb;
+      setHeaderHeight((prev) => (Math.abs(prev - h) < 0.5 ? prev : h));
+    }
+    const bl = blankRef.current;
+    const bh = bl ? bl.offsetHeight : 0;
+    setBlankHeight((prev) => (Math.abs(prev - bh) < 0.5 ? prev : bh));
+  };
+
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") {
+      const t = window.setTimeout(measure, 0);
+      return () => window.clearTimeout(t);
+    }
+    const ro = new ResizeObserver(() => measure());
+    rowEls.current.forEach((el) => ro.observe(el));
+    if (headerRef.current) ro.observe(headerRef.current);
+    if (blankRef.current) ro.observe(blankRef.current);
+    return () => ro.disconnect();
+  });
+
+  useEffect(() => {
+    const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
+    if (!fonts) return;
+    let alive = true;
+    void fonts.ready.then(() => { if (alive) measure(); });
+    return () => { alive = false; };
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const update = () => {
+      const cs = getComputedStyle(el);
+      const avail = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const fit = avail > 0 ? Math.min(1, avail / PAGE_W) : 1;
+      setFitScale((prev) => (Math.abs(prev - fit) < 0.002 ? prev : fit));
+    };
+    if (typeof ResizeObserver === "undefined") {
+      const t = window.setTimeout(update, 0);
+      return () => window.clearTimeout(t);
+    }
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const pages = useMemo(
+    () => paginateRows({ rows, heights, headerHeight, blankHeight: isEmpty ? blankHeight : 0 }),
+    [rows, heights, headerHeight, blankHeight, isEmpty],
+  );
+  const pageCount = pages.length;
+  const scale = fitScale * (zoom / 100);
+  const rowByKey = useMemo(() => new Map(rows.filter((r) => r.kind === "row").map((r) => [r.kind === "row" ? r.key : "", r])), [rows]);
+  const stackScreenH = pageCount * PAGE_H + (pageCount - 1) * PAGE_GAP;
+
+  return (
+    <section className="rc-doc-pane" aria-label="Editable PDF document">
+      <div className="rc-doc-toolbar rc-no-print">
+        <div className="rc-tool-group">
+          <button type="button" className="rc-tool-btn" onClick={onUndo} disabled={!canUndo} title="Undo" aria-label="Undo">
+            <Undo2 size={14} />
+          </button>
+          <button type="button" className="rc-tool-btn" onClick={onRedo} disabled={!canRedo} title="Redo" aria-label="Redo">
+            <Redo2 size={14} />
+          </button>
+          <span className="rc-tool-sep" />
+          <button
+            type="button"
+            className="rc-tool-btn"
+            onMouseDown={(e) => { e.preventDefault(); execFormat("bold"); }}
+            title="Bold"
+            aria-label="Bold"
+          >
+            <Bold size={14} />
+          </button>
+          <button
+            type="button"
+            className="rc-tool-btn"
+            onMouseDown={(e) => { e.preventDefault(); execFormat("italic"); }}
+            title="Italic"
+            aria-label="Italic"
+          >
+            <Italic size={14} />
+          </button>
+          <span className="rc-tool-sep" />
+          <select
+            className="rc-tool-select"
+            value={docState.fontFamily || "sans"}
+            onChange={(e) => onChange({ ...docState, fontFamily: e.target.value as RecapFontFamily })}
+            title="Font"
+            aria-label="Font"
+          >
+            <option value="sans">Sans</option>
+            <option value="serif">Serif</option>
+            <option value="geometric">Geometric</option>
+            <option value="mono">Mono</option>
+          </select>
+          <select
+            className="rc-tool-select"
+            value={docState.fontSize || "small"}
+            onChange={(e) => onChange({ ...docState, fontSize: e.target.value as RecapFontSize })}
+            title="Font size"
+            aria-label="Font size"
+          >
+            <option value="small">Small</option>
+            <option value="normal">Normal</option>
+            <option value="large">Large</option>
+          </select>
+          <span className="rc-tool-sep" />
+          <button
+            type="button"
+            className={`rc-insert-toggle${insertOpen ? " is-open" : ""}`}
+            onClick={() => setInsertOpen((v) => !v)}
+            aria-expanded={insertOpen}
+          >
+            <Plus size={13} /> Insert Block {insertOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+        </div>
+
+        <div className="rc-tool-group">
+          <button
+            type="button"
+            className="rc-tool-btn"
+            onClick={() => setZoom((z) => Math.max(70, z - 10))}
+            title="Zoom out"
+            aria-label="Zoom out"
+          >
+            <Minus size={13} />
+          </button>
+          <button
+            type="button"
+            className="rc-zoom-readout"
+            onClick={() => setZoom(100)}
+            title="Reset zoom to 100%"
+          >
+            {zoom}%
+          </button>
+          <button
+            type="button"
+            className="rc-tool-btn"
+            onClick={() => setZoom((z) => Math.min(130, z + 10))}
+            title="Zoom in"
+            aria-label="Zoom in"
+          >
+            <Plus size={13} />
+          </button>
+          <span className="rc-tool-sep" />
+          <span className="rc-page-pill">
+            {pageCount} {pageCount === 1 ? "page" : "pages"}
+          </span>
         </div>
       </div>
+
+      {insertOpen && (
+        <div className="rc-insert-strip rc-no-print" role="toolbar" aria-label="Insert block">
+          <span className="rc-insert-label">INSERT BLOCK</span>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("kpi")}><Gauge size={13} /> KPI Strip</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("map")}><MapPin size={13} /> Location Map</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("wb3d")}><Box size={13} /> 3D Wellbore</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("wb2d")}><GitBranch size={13} /> 2D Schematic</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("chart")}><BarChart3 size={13} /> Charts</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("table")}><Table2 size={13} /> Table</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("text")}><Type size={13} /> Text</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("image")}><ImageIcon size={13} /> Photo</button>
+          <button type="button" className="rc-insert-chip" onClick={() => insertStarter("page_break")}><SeparatorHorizontal size={13} /> Page Break</button>
+        </div>
+      )}
+
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*,.heic,.heif"
+        className="rc-sr-only"
+        onChange={onReplaceImageSelected}
+      />
+
+      {imageError && <div className="rc-doc-image-error rc-no-print">{imageError}</div>}
+
+      <div className="rc-canvas-scroll" ref={canvasRef}>
+        <div className="rc-pages-column" style={{ width: PAGE_W * scale }}>
+          <div className="rc-pages-outer" style={{ width: PAGE_W * scale, height: stackScreenH * scale }}>
+            <div
+              className="rc-pages-inner rc-paper"
+              style={{
+                width: PAGE_W,
+                height: stackScreenH,
+                transform: scale !== 1 ? `scale(${scale})` : undefined,
+                transformOrigin: "top left",
+                fontFamily: RECAP_FONT_STACKS[docState.fontFamily || "sans"],
+                "--rc-fs": RECAP_FONT_SCALES[docState.fontSize || "small"],
+                "--rc-stack-print-h": `${pageCount * PAGE_H}px`,
+              } as React.CSSProperties}
+            >
+              {pages.map((page, pi) => (
+                <section
+                  key={pi}
+                  className="rc-page-sheet"
+                  data-page={pi + 1}
+                  aria-label={`Page ${pi + 1} of ${pageCount}`}
+                  style={{
+                    "--rc-top-screen": `${pi * (PAGE_H + PAGE_GAP)}px`,
+                    "--rc-top-print": `${pi * PAGE_H}px`,
+                  } as React.CSSProperties}
+                >
+                  {pi === 0 && (
+                    <header className="rc-pdf-header" ref={headerRef}>
+                      <div className="rc-pdf-brand">
+                        <img src="/brand/uniqenergy-logo-dark-text.png" alt="UniqEnergy" className="rc-pdf-logo" />
+                      </div>
+                      <div className="rc-pdf-meta">
+                        <div
+                          className="rc-pdf-report-title rc-editable"
+                          contentEditable
+                          suppressContentEditableWarning
+                          data-placeholder="Post-Well Drilling Fluid Recap"
+                          onBlur={(e) => onChange({ ...docState, reportTitle: e.currentTarget.textContent?.trim() || "" })}
+                        >
+                          {docState.reportTitle}
+                        </div>
+                        <div
+                          className="rc-pdf-well-name rc-editable"
+                          contentEditable
+                          suppressContentEditableWarning
+                          data-placeholder="Well Name / UWI"
+                          onBlur={(e) => onChange({ ...docState, wellName: e.currentTarget.textContent?.trim() || "" })}
+                        >
+                          {docState.wellName}
+                        </div>
+                        {(docState.subtitle || docState.dateRange) && (
+                          <div className="rc-pdf-subline">
+                            {docState.subtitle && (
+                              <span
+                                className="rc-editable"
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(e) => onChange({ ...docState, subtitle: e.currentTarget.textContent?.trim() || "" })}
+                              >
+                                {docState.subtitle}
+                              </span>
+                            )}
+                            {docState.subtitle && docState.dateRange && <span className="rc-dot"> · </span>}
+                            {docState.dateRange && (
+                              <span
+                                className="rc-editable"
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(e) => onChange({ ...docState, dateRange: e.currentTarget.textContent?.trim() || "" })}
+                              >
+                                {docState.dateRange}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </header>
+                  )}
+
+                  {pi === 0 && isEmpty && (
+                    <div className="rc-blank-state rc-no-print" ref={blankRef}>
+                      <p className="rc-blank-title">Blank Letter Page</p>
+                      <p className="rc-blank-copy">
+                        Ask UniqBot on the right to pull any UniqEnergy well, pricing, volumes, charts, or AER offsets onto this page — or start typing directly.
+                      </p>
+                      <button type="button" className="rc-blank-btn" onClick={addBlankTextBlock}>
+                        <Plus size={14} /> Start typing a section
+                      </button>
+                    </div>
+                  )}
+
+                  <footer className="rc-page-footer" aria-hidden="true">
+                    <span className="rc-page-footer-left">
+                      UniqEnergy{` · ${docState.reportTitle || "Post-Well Drilling Fluid Recap"}`}
+                      {docState.wellName ? ` · ${docState.wellName}` : ""}
+                    </span>
+                    <span className="rc-page-footer-right">Page {pi + 1} of {pageCount}</span>
+                  </footer>
+                </section>
+              ))}
+
+              {pages.map((page, pi) =>
+                pi > 0 && page.startedByBreak ? (
+                  <div
+                    key={`brk_${page.startedByBreak}`}
+                    className="rc-manual-break rc-no-print"
+                    style={{ top: pi * (PAGE_H + PAGE_GAP) - PAGE_GAP / 2 }}
+                  >
+                    <span className="rc-manual-break-pill">
+                      <SeparatorHorizontal size={12} /> Manual page break
+                      <button
+                        type="button"
+                        className="rc-manual-break-remove"
+                        title="Remove this page break"
+                        aria-label="Remove manual page break"
+                        onClick={() => deleteBlock(page.startedByBreak as string)}
+                      >
+                        <X size={11} /> Remove
+                      </button>
+                    </span>
+                  </div>
+                ) : null,
+              )}
+
+              <div className="rc-page-rows">
+                {pages.map((page, pi) =>
+                  page.rows.map((placed) => {
+                    const row = rowByKey.get(placed.key);
+                    if (!row || row.kind !== "row") return null;
+                    const contentTop = PAD_TOP + (pi === 0 ? headerHeight + (isEmpty ? blankHeight : 0) : 0) + placed.top;
+                    return (
+                      <div
+                        key={placed.key}
+                        ref={(el) => {
+                          if (el) rowEls.current.set(placed.key, el);
+                          else rowEls.current.delete(placed.key);
+                        }}
+                        className={`rc-page-row${row.half ? " is-half-row" : ""}`}
+                        data-row-key={placed.key}
+                        style={{
+                          left: PAD_X,
+                          width: CONTENT_W,
+                          "--rc-top-screen": `${pi * (PAGE_H + PAGE_GAP) + contentTop}px`,
+                          "--rc-top-print": `${pi * PAGE_H + contentTop}px`,
+                          ...(placed.scale < 1 ? { transform: `scale(${placed.scale})`, transformOrigin: "top left" } : {}),
+                        } as React.CSSProperties}
+                      >
+                        {row.ids.map((id) => {
+                          const entry = blockById.get(id);
+                          return entry ? renderBlock(entry.block, entry.index) : null;
+                        })}
+                      </div>
+                    );
+                  }),
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="rc-insert-below rc-no-print" role="toolbar" aria-label="Insert block at end">
+            <span className="rc-insert-label">INSERT BLOCK</span>
+            <button type="button" className="rc-insert-chip" onClick={() => insertStarter("kpi")}><Gauge size={13} /> KPI Strip</button>
+            <button type="button" className="rc-insert-chip" onClick={() => insertStarter("map")}><MapPin size={13} /> Location Map</button>
+            <button type="button" className="rc-insert-chip" onClick={() => insertStarter("wb3d")}><Box size={13} /> 3D Wellbore</button>
+            <button type="button" className="rc-insert-chip" onClick={() => insertStarter("wb2d")}><GitBranch size={13} /> 2D Schematic</button>
+            <button type="button" className="rc-insert-chip" onClick={() => insertStarter("chart")}><BarChart3 size={13} /> Charts</button>
+            <button type="button" className="rc-insert-chip" onClick={() => insertStarter("table")}><Table2 size={13} /> Table</button>
+            <button type="button" className="rc-insert-chip" onClick={() => insertStarter("text")}><Type size={13} /> Text</button>
+            <button type="button" className="rc-insert-chip" onClick={() => insertStarter("image")}><ImageIcon size={13} /> Photo</button>
+            <button type="button" className="rc-insert-chip" onClick={() => insertStarter("page_break")}><SeparatorHorizontal size={13} /> Page Break</button>
+          </div>
+        </div>
+      </div>
+      {selPop &&
+        createPortal(
+          <div
+            ref={selPopRef}
+            className={`rc-add-to-chat rc-no-print${selPop.below ? " is-below" : ""}`}
+            style={{ left: selPop.x, top: selPop.y }}
+            role="toolbar"
+            aria-label="Add selection to UniqBot chat"
+          >
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={addSelectionToChat}
+            >
+              <Sparkles size={12} /> Add to chat
+            </button>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }

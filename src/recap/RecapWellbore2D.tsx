@@ -98,7 +98,7 @@ export default function RecapWellbore2D({
             {block.heading || "2D Directional & Casing Schematic"}
           </div>
         </div>
-        <div className="rc-visual-empty">No well linked yet — ask Grok to plot a well or enter details</div>
+        <div className="rc-visual-empty">No well linked yet — ask UniqBot to plot a well or enter details</div>
       </div>
     );
   }

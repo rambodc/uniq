@@ -13,6 +13,7 @@ import RecapDocument from "./RecapDocument";
 import { listDrafts, loadDraft, newDraftId, saveDraft } from "./draftsStore";
 import { base64ToBlob, blobToBase64, uploadRecapImage } from "./imageStore";
 import { loadTemplate } from "./templatesStore";
+import { addReference, type RecapReference } from "./references";
 import {
   createBlankDocState,
   type PendingAttachment,
@@ -33,6 +34,7 @@ type QueuedTurn = {
   msgId: string;
   prompt: string;
   attachments: PendingAttachment[];
+  references: RecapReference[];
 };
 
 const MAX_UNDO = 30;
@@ -67,6 +69,8 @@ export default function RecapEditorPage() {
   const [chatError, setChatError] = useState<string>("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [mobileTab, setMobileTab] = useState<"doc" | "grok">("doc");
+  const [references, setReferences] = useState<RecapReference[]>([]);
+  const [chatFocusSignal, setChatFocusSignal] = useState(0);
 
   const saveTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef<boolean>(false);
@@ -301,7 +305,7 @@ export default function RecapEditorPage() {
     return out;
   };
 
-  const runAgentTurn = async (rawPrompt: string, rawAttachments: PendingAttachment[], historyForCall: RecapMessage[], userMsgIds: string[] = []) => {
+  const runAgentTurn = async (rawPrompt: string, rawAttachments: PendingAttachment[], historyForCall: RecapMessage[], userMsgIds: string[] = [], references: RecapReference[] = []) => {
       inFlightRef.current = true;
       setBusy(true);
       setChatError("");
@@ -334,6 +338,8 @@ export default function RecapEditorPage() {
         const res = await callAgent({
           prompt,
           docState: currentDoc,
+          draftId: draftIdRef.current,
+          ...(references.length ? { references } : {}),
           templateId: templateRef.current.id || undefined,
           messages: historyForCall.map((m) => ({ role: m.role, content: m.content })),
           memorySummary: currentMem,
@@ -391,7 +397,7 @@ export default function RecapEditorPage() {
           templateRef.current
         );
       } catch (err) {
-        setChatError(err instanceof Error ? err.message : "Grok could not complete that request.");
+        setChatError(err instanceof Error ? err.message : "UniqBot could not complete that request.");
       } finally {
         // Drain any follow-up messages queued while Grok was working
         if (queueRef.current.length > 0) {
@@ -404,8 +410,9 @@ export default function RecapEditorPage() {
 
           const combinedPrompt = drained.map((q) => q.prompt).filter(Boolean).join("\n\n");
           const combinedAtts = drained.flatMap((q) => q.attachments).slice(0, 5);
+          const combinedRefs = drained.reduce<RecapReference[]>((acc, q) => q.references.reduce(addReference, acc), []);
           const historyBeforeDrained = clearedMsgs.filter((m) => !drainedIds.has(m.id));
-          void runAgentTurn(combinedPrompt, combinedAtts, historyBeforeDrained, drained.map((q) => q.msgId));
+          void runAgentTurn(combinedPrompt, combinedAtts, historyBeforeDrained, drained.map((q) => q.msgId), combinedRefs);
         } else {
           inFlightRef.current = false;
           setBusy(false);
@@ -413,15 +420,17 @@ export default function RecapEditorPage() {
       }
     };
 
-  const handleSend = (prompt: string, attachments: PendingAttachment[]) => {
+  const handleSend = (prompt: string, attachments: PendingAttachment[], refs: RecapReference[] = []) => {
     setChatError("");
+    setReferences([]);
     const msgId = `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}_u`;
     const isQueued = inFlightRef.current;
 
     const userMsg: RecapMessage = {
       id: msgId,
       role: "user",
-      content: prompt || `Attached ${attachments.map((a) => a.name).join(", ")}`,
+      content: prompt || (attachments.length ? `Attached ${attachments.map((a) => a.name).join(", ")}` : "Please look at the referenced part of the document."),
+      ...(refs.length ? { references: refs } : {}),
       at: new Date().toISOString(),
       ...(isQueued ? { queued: true } : {}),
       attachments: attachments.map((a) => ({ name: a.name, mimeType: a.mimeType, size: a.size })),
@@ -433,12 +442,18 @@ export default function RecapEditorPage() {
     messagesRef.current = nextMessages;
 
     if (isQueued) {
-      queueRef.current.push({ msgId, prompt, attachments });
+      queueRef.current.push({ msgId, prompt, attachments, references: refs });
       setQueuedCount(queueRef.current.length);
       return;
     }
 
-    void runAgentTurn(prompt, attachments, historyBefore, [msgId]);
+    void runAgentTurn(prompt, attachments, historyBefore, [msgId], refs);
+  };
+
+  const handleReference = (ref: RecapReference) => {
+    setReferences((prev) => addReference(prev, ref));
+    if (window.matchMedia("(max-width: 960px)").matches) setMobileTab("grok");
+    setChatFocusSignal((n) => n + 1);
   };
 
   const handlePrintPdf = () => {
@@ -523,7 +538,7 @@ export default function RecapEditorPage() {
           className={mobileTab === "grok" ? "is-active" : ""}
           onClick={() => setMobileTab("grok")}
         >
-          <Sparkles size={14} /> Grok Chat
+          <Sparkles size={14} /> UniqBot Chat
         </button>
       </div>
 
@@ -542,6 +557,7 @@ export default function RecapEditorPage() {
             onChange={handleDocChange}
             uid={uid}
             draftId={draftId}
+            onReference={handleReference}
           />
           <RecapChat
             messages={messages}
@@ -549,6 +565,9 @@ export default function RecapEditorPage() {
             queuedCount={queuedCount}
             error={chatError}
             onSend={handleSend}
+            references={references}
+            onRemoveReference={(i) => setReferences((prev) => prev.filter((_, idx) => idx !== i))}
+            focusSignal={chatFocusSignal}
           />
         </main>
       )}

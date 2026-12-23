@@ -4,6 +4,8 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { applicationDefault } from "firebase-admin/app";
+import { getStorage } from "firebase-admin/storage";
+import { randomUUID } from "node:crypto";
 import { callable, db, requireMiniApp, requireSuperAdmin } from "./core.js";
 import { readIndexBundle } from "./wells-bundles.js";
 import {
@@ -14,6 +16,7 @@ import {
   expandOneDocWell,
   extractPdfWithMeta,
   extractXlsxText,
+  formatReferencedContext,
   formatDateWithYear,
   formatRigLabel,
   guardReadOnlySql,
@@ -26,6 +29,7 @@ import {
   summarizeWellProducts,
   summarizeWellReports,
   summarizeWellTickets,
+  sanitizeReferences,
 } from "./recap.js";
 
 const XAI_API_KEY = defineSecret("XAI_API_KEY");
@@ -586,6 +590,22 @@ const TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "generate_image",
+      description: "Generate a new image (cover photo, rig or field scene, conceptual illustration, visual) with xAI image generation and store it in this draft's Recap Storage. Returns { ok, url, caption, prompt }. Then place the returned url on the page as an image block with append_blocks (or update_block), using src = the returned url. Do NOT use this for data charts or maps with exact numbers or coordinates; use chart / location_map blocks for those.",
+      parameters: {
+        type: "object",
+        required: ["prompt"],
+        properties: {
+          prompt: { type: "string", description: "Detailed visual description of the image to generate." },
+          aspect_ratio: { type: "string", enum: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2"], description: "Optional aspect ratio. Default 16:9 for wide page visuals." },
+          caption: { type: "string", description: "Optional short caption for the image on the page." },
+        },
+      },
+    },
+  },
 ];
 
 function buildTemplatePromptBlock(tpl) {
@@ -619,7 +639,7 @@ function buildSystemPrompt(docState, memorySummary, templateDoc = null) {
   }));
 
   return [
-    "You are Grok, the intelligent drilling-fluids Recap agent for UniqEnergy staff.",
+    "You are UniqBot, the intelligent drilling-fluids Recap agent for UniqEnergy staff.",
     "You have direct on-demand tools to search UniqEnergy's wells database (Firestore), Well Planner, Warehouse Inventory, and Alberta Energy Regulator (AER/Petrinex) BigQuery datasets, AND tools to build and edit the live PDF document on the left side of the screen.",
     "",
     "CORE WORKFLOW:",
@@ -637,6 +657,9 @@ function buildSystemPrompt(docState, memorySummary, templateDoc = null) {
     "  * image: a photo on the page (src = photo URL, optional caption/heading).",
     "  * page_break: inserts a clean manual PDF page break between major sections.",
     "- BLOCK LAYOUT: every block except page_break accepts width 'full' (default) or 'half' (two consecutive half blocks sit side by side). Visual blocks (image, chart, location_map, wellbore_3d, wellbore_2d) accept height 'sm', 'md' (default) or 'lg'. Image blocks accept align 'left', 'center' (default) or 'right'. Set these when the user asks to resize, pair side by side, or align.",
+    "- GENERATE IMAGE: When the user asks to create, generate, or make a new visual or photo (e.g. a cover photo, rig scene, field visual, or conceptual illustration), call generate_image with a detailed prompt (and optional aspect_ratio and caption). Then insert the returned url into the document with append_blocks (or update_block) as an image block: { type: 'image', src: <returned url>, caption, width/height/align as appropriate }. Only use the url returned by generate_image; never invent an image URL. If generate_image returns ok: false, tell the user briefly.",
+    "- For data charts or maps with exact numbers or coordinates, keep using structured chart / location_map blocks rather than generate_image.",
+    "- REFERENCED IN DOCUMENT: When the user's message is followed by a [REFERENCED IN DOCUMENT] block, the user pointed at those exact blocks or highlighted snippets in the PDF. If they say \"this\", \"it\", \"this one\", \"here\", \"move this to the top\", \"move it down\", \"move this below the table\", \"change this value\", \"rewrite this\", \"switch this to a bar chart\", \"delete this\", \"remove this\", etc., you MUST target exactly those referenced blockId(s) with reorder_blocks, update_block, delete_blocks (or set_document_header for blockId \"header\"). Never guess or ask which block they mean. When highlighted text is given, change only that text/value inside the referenced block and keep the rest of the block unchanged. For moves, use the listed current positions to compute the new order.",
     "- PHOTOS: When the user asks to put an attached photo/image onto the PDF page, ALWAYS use the exact REAL URL provided in `[Attached image: ...]` for the image block's `src` field. NEVER invent or guess an image URL.",
     "",
     "STRICT CUSTOMER-FACING PDF RULES (NEVER VIOLATE IN ANY PDF BLOCK):",
@@ -678,10 +701,10 @@ async function callGrokApi(apiKey, messages, tools) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(`Grok API error (${res.status}): ${String(data?.error?.message || JSON.stringify(data)).slice(0, 300)}`);
+    throw new Error(`UniqBot API error (${res.status}): ${String(data?.error?.message || JSON.stringify(data)).slice(0, 300)}`);
   }
   const choice = data?.choices?.[0];
-  if (!choice?.message) throw new Error("Grok returned an empty response.");
+  if (!choice?.message) throw new Error("UniqBot returned an empty response.");
   return choice.message;
 }
 
@@ -794,7 +817,81 @@ async function parseAttachments(attachments) {
   return { textBlocks, imageUrls };
 }
 
-async function executeTool(name, rawArgs, docState, trace) {
+
+// ---------- Tool #13: generate_image (xAI image generation -> draft Storage) ----------
+const IMAGE_MODEL = "grok-imagine-image";
+const IMAGE_ASPECTS = new Set(["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2"]);
+const RECAP_BUCKET = "uniqenergy-de71c.firebasestorage.app";
+
+function safePathPart(v, fallback) {
+  const s = String(v || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
+  return s || fallback;
+}
+
+async function toolGenerateImage(args, ctx) {
+  const prompt = String(args.prompt || "").trim().slice(0, 4000);
+  if (!prompt) return { ok: false, error: "generate_image needs a prompt." };
+  if (!ctx?.apiKey) return { ok: false, error: "Image generation is not configured." };
+  const aspect = IMAGE_ASPECTS.has(String(args.aspect_ratio || "")) ? String(args.aspect_ratio) : "16:9";
+  const caption = String(args.caption || "").trim().slice(0, 300);
+
+  let res;
+  try {
+    res = await fetch("https://api.x.ai/v1/images/generations", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + ctx.apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: IMAGE_MODEL, prompt, aspect_ratio: aspect, response_format: "b64_json", n: 1 }),
+    });
+  } catch (err) {
+    return { ok: false, error: "Image generation request failed: " + (err instanceof Error ? err.message : String(err)) };
+  }
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => "")).slice(0, 300);
+    return { ok: false, error: ("Image generation failed (" + res.status + "). " + detail).trim() };
+  }
+  const data = await res.json().catch(() => null);
+  const item = Array.isArray(data?.data) ? data.data[0] : null;
+  let bytes = null;
+  let mime = String(item?.mime_type || "").toLowerCase();
+  if (item?.b64_json) {
+    bytes = Buffer.from(item.b64_json, "base64");
+  } else if (item?.url) {
+    const img = await fetch(item.url).catch(() => null);
+    if (img?.ok) {
+      bytes = Buffer.from(await img.arrayBuffer());
+      mime = mime || String(img.headers.get("content-type") || "").toLowerCase();
+    }
+  }
+  if (!bytes || !bytes.length) return { ok: false, error: "Image generation returned no image." };
+  if (bytes.length > 15 * 1024 * 1024) return { ok: false, error: "Generated image is too large to store." };
+  const isPng = bytes[0] === 0x89 && bytes[1] === 0x50;
+  const ext = isPng ? "png" : "jpg";
+  const contentType = isPng ? "image/png" : mime === "image/webp" ? "image/webp" : "image/jpeg";
+
+  const uid = safePathPart(ctx.uid, "");
+  if (!uid) return { ok: false, error: "Could not determine the signed-in user for storing the image." };
+  const draftId = safePathPart(ctx.draftId, "unsaved");
+  const id = Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+  const path = "recapApp/users/" + uid + "/drafts/" + draftId + "/images/" + id + "_generated." + ext;
+  try {
+    const token = randomUUID();
+    const bucket = getStorage().bucket(RECAP_BUCKET);
+    await bucket.file(path).save(bytes, {
+      resumable: false,
+      contentType,
+      metadata: {
+        cacheControl: "public,max-age=31536000",
+        metadata: { firebaseStorageDownloadTokens: token, generatedBy: "recap-generate_image" },
+      },
+    });
+    const url = "https://firebasestorage.googleapis.com/v0/b/" + bucket.name + "/o/" + encodeURIComponent(path) + "?alt=media&token=" + token;
+    return { ok: true, url, caption, prompt, aspect_ratio: aspect };
+  } catch (err) {
+    return { ok: false, error: "Could not store the generated image: " + (err instanceof Error ? err.message : String(err)) };
+  }
+}
+
+async function executeTool(name, rawArgs, docState, trace, ctx = {}) {
   let args = {};
   try {
     args = typeof rawArgs === "string" ? JSON.parse(rawArgs || "{}") : (rawArgs || {});
@@ -829,6 +926,11 @@ async function executeTool(name, rawArgs, docState, trace) {
       addTrace(`Converted ${results.filter((r) => r.ok).length} of ${results.length} LSD/UWI location(s) to lat/long`);
       return { results };
     }
+    if (name === "generate_image") {
+      const out = await toolGenerateImage(args, ctx);
+      addTrace(out.ok ? "Generated image" + (args.caption ? ' ("' + String(args.caption).slice(0, 40) + '")' : "") : "Image generation failed");
+      return out;
+    }
     if (name === "search_inventory") {
       addTrace(`Checked Inventory (${args.view || "xpressInventory"})`);
       return await toolSearchInventory(args);
@@ -859,7 +961,7 @@ export const recapAgent = onCall(
 
     const prompt = String(request.data?.prompt || "").trim();
     const attachments = Array.isArray(request.data?.attachments) ? request.data.attachments : [];
-    if (!prompt && !attachments.length) {
+    if (!prompt && !attachments.length && !sanitizeReferences(request.data?.references).length) {
       throw new HttpsError("invalid-argument", "Enter a message or attach a file.");
     }
 
@@ -881,7 +983,9 @@ export const recapAgent = onCall(
     const { memorySummary, trimmedMessages, compacted } = await compactSessionIfNeeded(apiKey, rawHistory, existingSummary);
     const { textBlocks, imageUrls } = await parseAttachments(attachments);
 
-    const userText = [prompt || "Please review the attached file(s).", ...textBlocks].join("\n\n");
+    const references = sanitizeReferences(request.data?.references);
+    const referencedContext = formatReferencedContext(references, docState.blocks);
+    const userText = [prompt || (references.length ? "Please look at the referenced part of the document." : "Please review the attached file(s)."), referencedContext, ...textBlocks].filter(Boolean).join("\n\n");
     const userMsgContent = imageUrls.length
       ? [
           { type: "text", text: userText },
@@ -896,6 +1000,11 @@ export const recapAgent = onCall(
     ];
 
     const toolTrace = [];
+    const toolCtx = {
+      apiKey,
+      uid: request.auth?.uid || "",
+      draftId: typeof request.data?.draftId === "string" ? request.data.draftId : "",
+    };
     let finalReply = "";
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -910,7 +1019,7 @@ export const recapAgent = onCall(
 
       const toolResults = await Promise.all(
         calls.map(async (tc) => {
-          const out = await executeTool(tc.function?.name, tc.function?.arguments, docState, toolTrace);
+          const out = await executeTool(tc.function?.name, tc.function?.arguments, docState, toolTrace, toolCtx);
           return {
             role: "tool",
             tool_call_id: tc.id,

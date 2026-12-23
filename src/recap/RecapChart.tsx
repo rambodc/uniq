@@ -176,7 +176,7 @@ export default function RecapChart({
       </div>
 
       {!hasData ? (
-        <div className="rc-visual-empty rc-chart-empty">No data yet — edit values below or ask Grok to populate from a well</div>
+        <div className="rc-visual-empty rc-chart-empty">No data yet — edit values below or ask UniqBot to populate from a well</div>
       ) : isPie ? (() => {
         const vals = labels.map((_, li) => {
           const v = series[0]?.values[li];

@@ -87,6 +87,12 @@ export type RecapBlock =
       targetWell?: LocationMapWell;
       offsetWells: LocationMapWell[];
       caption?: string;
+      /** True once the user panned/zoomed the map by hand; otherwise the map auto-fits tightly around the wells. */
+      viewCustom?: boolean;
+      /** Manually dragged label positions: label centre offset from its well dot, in map logical px (width 640). */
+      labelOffsets?: Record<string, { dx: number; dy: number }>;
+      /** Keys of well labels hidden by the user (their dots stay visible). */
+      hiddenLabels?: string[];
     } & RecapBlockLayout
   | {
       id: string;
@@ -149,6 +155,8 @@ export type RecapMessage = {
   queued?: boolean;
   attachments?: { name: string; mimeType: string; size?: number; pageCount?: number; storageUrl?: string }[];
   toolTrace?: ToolTraceItem[];
+  /** Blocks / highlighted text the user referenced from the document with this message. */
+  references?: import("./references").RecapReference[];
 };
 
 export type RecapDocType = "recap";
