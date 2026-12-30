@@ -31,6 +31,8 @@ import {
 import { browseByNeedLead, linkedParts, marketPageByPath, marketPages, marketPaths, type MarketPage } from "./marketPages";
 import { findPublicProduct, publicProductPaths, publicProducts, type PublicProduct } from "./products";
 import { applySeo, faqsFor, seoByPath, type SeoFaq } from "./seo";
+import LurexPage, { LurexHomeFeature } from "./LurexPage";
+import { LUREX_PATH } from "./lurex";
 import { mapDirectionsUrl, mapEmbedUrl, servicePoints } from "./servicePoints";
 const TechnologyJourney = lazy(() => import("./scenes/TechnologyJourney"));
 const HomeWellScene = lazy(() => import("./scenes/HomeWellScene"));
@@ -370,6 +372,7 @@ function Home({ navigate }: { navigate: (path: string) => void }) {
   return (
     <main id="main">
       <Hero />
+      <LurexHomeFeature navigate={navigate} />
       <section
         className="home-features section-wide"
         aria-label="Core capabilities"
@@ -560,7 +563,13 @@ function SystemsPage({ navigate }: { navigate: (path: string) => void }) {
   return (
     <main id="main" className="standalone-page systems-page">
       <Breadcrumbs path="/drilling-fluid-systems" navigate={navigate} />
-      <section className="systems-hero">
+      <section className="product-catalogue product-catalogue-top section-wide" aria-labelledby="product-catalogue-title">
+        <Reveal className="product-catalogue-heading"><span className="eyebrow">Product catalogue</span><h1 id="product-catalogue-title">Chemistry with a<br/><em>clear purpose.</em></h1></Reveal>
+        <div className="system-products">
+          <ProductCards products={publicProducts} navigate={navigate} />
+        </div>
+      </section>
+      <section className="systems-hero systems-hero-moved">
         <div className="systems-backdrop">
           <img src={page.image} alt={page.alt} fetchPriority="high" decoding="async" />
         </div>
@@ -569,7 +578,13 @@ function SystemsPage({ navigate }: { navigate: (path: string) => void }) {
           initial={{ opacity: 0, x: -24 }}
           animate={{ opacity: 1, x: 0 }}
         >
-          <PageHeading page={page} />
+          <span className="eyebrow">{page.eyebrow}</span>
+          <h2>
+            {page.title}
+            <br />
+            <em>{page.accent}</em>
+          </h2>
+          <p>{page.summary}</p>
         </motion.div>
       </section>
       <section className="systems-intro section-wide">
@@ -589,12 +604,6 @@ function SystemsPage({ navigate }: { navigate: (path: string) => void }) {
         </Reveal>
       </section>
       <Faqs items={seoByPath.get("/drilling-fluid-systems")?.faqs} />
-      <section className="product-catalogue section-wide" aria-labelledby="product-catalogue-title">
-        <Reveal className="product-catalogue-heading"><span className="eyebrow">Product catalogue</span><h2 id="product-catalogue-title">Chemistry with a<br/><em>clear purpose.</em></h2></Reveal>
-        <div className="system-products">
-          <ProductCards products={publicProducts} navigate={navigate} />
-        </div>
-      </section>
     </main>
   );
 }
@@ -938,6 +947,7 @@ function PublicRoute({
   path: string;
   navigate: (path: string) => void;
 }) {
+  if (path === LUREX_PATH) return <LurexPage navigate={navigate} breadcrumbs={<Breadcrumbs path={path} navigate={navigate} />} />;
   const product = findPublicProduct(path);
   if (product) return <ProductPage product={product} navigate={navigate} />;
   const market = marketPageByPath.get(path);

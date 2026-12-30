@@ -1,6 +1,7 @@
 import { publicProducts } from "./products.ts";
 import routeData from "./seo-routes.json" with { type: "json" };
 import { servicePoints } from "./servicePoints.ts";
+import { LUREX_PATH, lurexFaqs } from "./lurex.ts";
 import { buildStructuredData, type SeoFaq, type SeoRouteInput } from "./structuredData.ts";
 
 export const SITE = {
@@ -21,6 +22,7 @@ export const seoRoutes = routeData as SeoRoute[];
 export const seoByPath = new Map(seoRoutes.map((route) => [route.path, route]));
 export function faqsFor(route?: SeoRoute): SeoFaq[] | undefined {
   if (!route) return undefined;
+  if (route.path === LUREX_PATH) return lurexFaqs;
   if (route.faqs?.length) return route.faqs;
   if (route.pageType !== "Product") return undefined;
   return [

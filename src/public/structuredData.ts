@@ -1,6 +1,7 @@
 import { marketPageByPath } from "./marketPages.ts";
 import type { PublicProduct } from "./products.ts";
 import { postalCodeOf, regionOf, type ServicePoint } from "./servicePoints.ts";
+import { LUREX_PALLET, LUREX_PATH, LUREX_VIDEO, lurexSpecs } from "./lurex.ts";
 
 export type SeoFaq = { question: string; answer: string };
 export type SeoRouteInput = {
@@ -111,6 +112,33 @@ export function buildStructuredData({
       brand: { "@type": "Brand", name: site.name },
       manufacturer: { "@id": organization["@id"] },
       url,
+    });
+  }
+  if (product && route.path === LUREX_PATH) {
+    const node = graph[graph.length - 1];
+    node.name = "Lurex";
+    node.alternateName = "Lurex anti-accretion additive";
+    node.brand = { "@type": "Brand", name: "UniqEnergy" };
+    node.manufacturer = { "@type": "Organization", "@id": organization["@id"], name: "UniqEnergy" };
+    node.image = [absolute(site.origin, LUREX_PALLET.src), absolute(site.origin, LUREX_VIDEO.poster)];
+    node.material = "Hydrophobically modified polymer, built on a natural polymer";
+    node.additionalProperty = lurexSpecs.map(([name, value]) => ({ "@type": "PropertyValue", name, value }));
+    const videoId = `${url}/#video`;
+    node.subjectOf = { "@id": videoId };
+    page.video = { "@id": videoId };
+    graph.push({
+      "@type": "VideoObject",
+      "@id": videoId,
+      name: LUREX_VIDEO.name,
+      description: LUREX_VIDEO.description,
+      thumbnailUrl: [absolute(site.origin, LUREX_VIDEO.poster)],
+      contentUrl: absolute(site.origin, LUREX_VIDEO.src),
+      uploadDate: LUREX_VIDEO.uploadDate,
+      duration: LUREX_VIDEO.duration,
+      width: LUREX_VIDEO.width,
+      height: LUREX_VIDEO.height,
+      inLanguage: site.language,
+      publisher: { "@id": organization["@id"] },
     });
   }
   if (route.path === "/drilling-fluid-systems") {

@@ -22,6 +22,26 @@ export type PublicProduct = {
 
 export const publicProducts: readonly PublicProduct[] = [
   {
+    slug: "lurex",
+    path: "/drilling-fluid-systems/lurex",
+    name: "Lurex",
+    category: "Anti-accretion additive for bitumen control",
+    eyebrow: "Bitumen control for heavy oil",
+    teaser:
+      "A hydrophobically modified polymer for bitumen control in horizontal heavy oil and oil sands wells, keeping drill pipe, BHA and surface equipment clean.",
+    description:
+      "Lurex bonds to itself, forming a mesh that traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean. It minimizes washout and protects wellbore stability, boosts low-end rheology, and runs smoothly with standard polymer systems.",
+    benefits: [
+      "Traps bitumen on contact",
+      "Keeps drill pipe, BHA and surface equipment clean",
+      "Minimizes washout and protects wellbore stability",
+      "Boosts low-end rheology (3 and 6 RPM readings)",
+    ],
+    packaging: "Available in 22.68 kg bags",
+    image: "/images/inventory/pallets/sack-lightgreen.webp",
+    alt: "Pallet of light green Lurex anti-accretion additive bags for bitumen control",
+  },
+  {
     slug: "elixir",
     path: "/drilling-fluid-systems/elixir",
     name: "Elixir",
