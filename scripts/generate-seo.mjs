@@ -20,6 +20,7 @@ import {
   systemsSummary,
   technologyLead,
 } from "../src/public/pageCopy.ts";
+import { LUREX_PALLET, LUREX_PATH, LUREX_VIDEO, lurexBenefits, lurexComparison, lurexRegions, lurexSpecs, lurexSteps } from "../src/public/lurex.ts";
 
 const routes = seoRoutes;
 const shell = await readFile("dist/index.html", "utf8");
@@ -78,6 +79,15 @@ function productBody(route) {
   return `<p><a href="/drilling-fluid-systems">Fluid Systems</a></p><p>${escape(product.intro ?? product.teaser)}</p><h2>${escape(detail)}</h2><p>${escape(product.description)}</p><ul>${benefits}</ul><p>${escape(product.packaging)}</p><h2>Explore related drilling-fluid products</h2><ul>${relatedLinks}</ul>`;
 }
 
+
+function lurexBody() {
+  const benefits = lurexBenefits.map((benefit) => `<li><strong>${escape(benefit.title)}.</strong> ${escape(benefit.text)}</li>`).join("");
+  const steps = lurexSteps.map((step) => `<li><strong>${escape(step.title)}.</strong> ${escape(step.text)}</li>`).join("");
+  const compare = lurexComparison.map((item) => `<li><strong>${escape(item.title)}:</strong> ${escape(item.text)}</li>`).join("");
+  const specs = lurexSpecs.map(([label, value]) => `<tr><th scope="row">${escape(label)}</th><td>${escape(value)}</td></tr>`).join("");
+  return `<p><a href="/drilling-fluid-systems">Fluid Systems</a></p><p>Lurex is an anti-accretion additive: a hydrophobically modified polymer for bitumen control in horizontal heavy oil and oil sands wells. It bonds to itself, forming a mesh that traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean.</p><p><a href="/contact-us">Speak to a representative</a></p><figure><video controls playsinline preload="metadata" poster="${LUREX_VIDEO.poster}" width="${LUREX_VIDEO.width}" height="${LUREX_VIDEO.height}" aria-label="${escape(LUREX_VIDEO.name)}"><source src="${LUREX_VIDEO.src}" type="video/mp4"><track kind="captions" src="${LUREX_VIDEO.captions}" srclang="en" label="English"></video><figcaption>${escape(LUREX_VIDEO.description)}</figcaption></figure><h2>Why Lurex for bitumen control</h2><ul>${benefits}</ul><h2>How Lurex works</h2><p>Lurex is a hydrophobically modified polymer. Instead of dissolving bitumen, it bonds to itself and forms a mesh that traps bitumen, which helps minimize washout and protect wellbore stability.</p><ol>${steps}</ol><h2>Lurex compared with encapsulants</h2><ul>${compare}</ul><h2>Lurex product specifications</h2><img src="${LUREX_PALLET.src}" alt="${escape(LUREX_PALLET.alt)}" width="800" height="800"><table><tbody>${specs}</tbody></table><h2>Bitumen control for Western Canadian heavy oil</h2><p>From our Calgary office, UniqEnergy supports horizontal heavy oil and oil sands drilling across Alberta and Saskatchewan, including the Athabasca, Cold Lake and Lloydminster heavy oil areas.</p><ul>${lurexRegions.map((region) => `<li>${escape(region)}</li>`).join("")}</ul><p><a href="/drilling-fluid-systems">Explore all drilling fluid systems</a></p><p>Built on a natural polymer, Lurex breaks down cleanly, with no risk of formation damage. <a href="/contact-us">Speak to a representative</a></p>`;
+}
+
 const linked = (text) => linkedParts(text).map((part) => (part.to ? `<a href="${part.to}">${escape(part.text)}</a>` : escape(part.text))).join("");
 const productBySlug = (slug) => publicProducts.find((item) => item.slug === slug);
 
@@ -97,12 +107,12 @@ function article(route) {
   let extra = "";
   if (route.path === "/") {
     const facts = capabilityFacts.map(([value, label]) => `<li><strong>${escape(value)}</strong> ${escape(label)}</li>`).join("");
-    extra = `<p>${escape(homeLead)}</p><ul>${facts}</ul><p><a href="/drilling-fluid-systems">${escape(exploreSystemsLabel)}</a></p><p><a href="/about-us">${escape(aboutSummary)}</a></p><p><a href="/locations">${escape(locationsSummary)}</a></p>`;
+    extra = `<p>${escape(homeLead)}</p><h2>Featured product: <a href="${LUREX_PATH}">Lurex</a></h2><p>Lurex is an anti-accretion additive: a hydrophobically modified polymer that bonds to itself, forming a mesh that traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean. <a href="${LUREX_PATH}">Explore Lurex</a>, the anti-accretion additive for bitumen control in horizontal heavy oil and oil sands wells.</p><ul>${facts}</ul><p><a href="/drilling-fluid-systems">${escape(exploreSystemsLabel)}</a></p><p><a href="/about-us">${escape(aboutSummary)}</a></p><p><a href="/locations">${escape(locationsSummary)}</a></p>`;
   } else if (route.path === "/about-us") {
     const pillars = aboutPillars.map((pillar) => `<section><h2>${escape(pillar.title)}</h2><p>${escape(pillar.copy)}${pillar.number === "05" ? ` See <a href="/locations">${escape(locationsLinkLabel)}</a>.` : ""}</p></section>`).join("");
     extra = `<p>${escape(aboutSummary)}</p>${pillars}`;
   } else if (route.path === "/drilling-fluid-systems") {
-    extra = `<p>${escape(systemsSummary)}</p><h2>Specialty chemistry, shaped around the well.</h2>${systemsParagraphs.map((paragraph) => `<p>${escape(paragraph)}</p>`).join("")}<h2>Chemistry with a clear purpose.</h2>${catalogueList()}<p>${escape(browseByNeedLead)} ${marketPages.map((page) => `<a href="${page.path}">${escape(page.footerLabel)}</a>`).join(", ")}.</p>`;
+    extra = `${catalogueList()}<h2>Performance in every blend.</h2><p>${escape(systemsSummary)}</p><h2>Specialty chemistry, shaped around the well.</h2>${systemsParagraphs.map((paragraph) => `<p>${escape(paragraph)}</p>`).join("")}<p>${escape(browseByNeedLead)} ${marketPages.map((page) => `<a href="${page.path}">${escape(page.footerLabel)}</a>`).join(", ")}.</p>`;
   } else if (route.path === "/locations") {
     extra = `<p>${escape(locationsIntro)}</p>${servicePointList()}`;
   } else if (route.path === "/technology") {
@@ -113,6 +123,8 @@ function article(route) {
     extra = `<p>${escape(contactLead)}</p><p><a href="tel:${SITE.telephone}">(587) 774-2131</a></p><p><a href="mailto:${SITE.email}">${escape(SITE.email)}</a></p><address>${escape(SITE.address.streetAddress)}, ${escape(SITE.address.addressLocality)}, ${escape(SITE.address.addressRegion)} ${escape(SITE.address.postalCode)}</address>`;
   } else if (marketPageByPath.has(route.path)) {
     extra = marketBody(marketPageByPath.get(route.path));
+  } else if (route.path === LUREX_PATH) {
+    extra = lurexBody();
   } else if (route.pageType === "Product") {
     extra = productBody(route);
   }

@@ -84,7 +84,7 @@ export const aboutPillars = [
 export const visibleH1ByPath = {
   "/": plainHeading(headings.home),
   "/about-us": plainHeading(headings.about),
-  "/drilling-fluid-systems": plainHeading(headings.systems),
+  "/drilling-fluid-systems": "Chemistry with a clear purpose.",
   "/technology": plainHeading(headings.technology),
   "/health-safety": plainHeading(headings.safety),
   "/locations": plainHeading(headings.locations),
