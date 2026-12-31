@@ -104,17 +104,14 @@
 /* Home video overlay */
 button.lurex-home-poster{width:100%;padding:0;background:none;color:inherit;text-align:left;cursor:pointer}
 button.lurex-home-poster:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
-.lurex-lightbox{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:32px;background:rgba(1,10,17,.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);overscroll-behavior:contain;animation:lurex-lightbox-in .18s ease-out}
-.lurex-lightbox-dialog{width:min(1120px,100%,calc((100dvh - 150px) * 16 / 9));max-height:100%;overflow:auto;border:1px solid rgba(176,230,150,.28);border-radius:22px;background:#041722;box-shadow:0 35px 120px rgba(0,0,0,.65)}
-.lurex-lightbox-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 12px 12px 20px;border-bottom:1px solid var(--line)}
-.lurex-lightbox-top h2{margin:0;font-size:20px;line-height:1.2;letter-spacing:-.02em;color:#f4fbff}
-.lurex-lightbox-top h2 span{margin-left:8px;font-size:14px;font-weight:400;letter-spacing:0;color:var(--muted)}
-.lurex-lightbox-actions{display:flex;align-items:center;gap:8px;flex:none}
-.lurex-lightbox-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;height:44px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.07);color:#fff;font-size:14px;font-weight:600;cursor:pointer}
-.lurex-lightbox-button:hover{background:rgba(255,255,255,.15);border-color:rgba(176,230,150,.55)}
-.lurex-lightbox-button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.lurex-lightbox-expand{padding:0 16px}
-.lurex-lightbox-dialog video{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#000}
+.lurex-lightbox{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:52px 32px;background:rgba(1,10,17,.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);overscroll-behavior:contain;animation:lurex-lightbox-in .18s ease-out}
+.lurex-lightbox-dialog{position:relative;width:min(1100px,100%,calc((100dvh - 104px) * 16 / 9));margin:0;padding:0;border:0;background:transparent}
+.lurex-lightbox-close{position:absolute;right:0;bottom:calc(100% + 10px);display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;margin:0;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.16);color:rgba(255,255,255,.88);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.lurex-lightbox-close:after{content:"";position:absolute;inset:-4px;border-radius:50%}
+.lurex-lightbox-close:hover{background:rgba(255,255,255,.26);color:#fff}
+.lurex-lightbox-close:focus{outline:none}
+.lurex-lightbox-close:focus-visible{outline:2px solid rgba(255,255,255,.75);outline-offset:2px}
+.lurex-lightbox-dialog video{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;margin:0;padding:0;border:0;background:#000}
 @keyframes lurex-lightbox-in{from{opacity:0}to{opacity:1}}
 
 @media(max-width:640px){
@@ -125,14 +122,12 @@ button.lurex-home-poster:focus-visible{outline:3px solid var(--teal);outline-off
  .lurex-page .lurex-faqs,.systems-faqs .seo-faqs{width:calc(100% - 28px);padding-top:28px;padding-bottom:28px}
  .lurex-page .lurex-faqs summary,.systems-faqs .seo-faqs summary{font-size:14px}
  .lurex-page .lurex-cta{padding-bottom:44px}
- .lurex-lightbox{padding:max(12px,env(safe-area-inset-top)) 0 max(12px,env(safe-area-inset-bottom))}
- .lurex-lightbox-dialog{width:100%;border-left:0;border-right:0;border-radius:0}
- .lurex-lightbox-top{padding:10px 12px;flex-wrap:wrap}
- .lurex-lightbox-top h2{font-size:18px}
- .lurex-lightbox-top h2 span{display:none}
+ .lurex-lightbox{padding:52px 0}
+ .lurex-lightbox-dialog{width:100%}
+ .lurex-lightbox-close{right:calc(12px + env(safe-area-inset-right))}
 }
 @media(max-height:480px) and (orientation:landscape){
- .lurex-lightbox{padding:8px}
- .lurex-lightbox-dialog{width:min(100%,calc((100dvh - 76px) * 16 / 9));min-width:min(100%,480px)}
- .lurex-lightbox-top{padding-top:5px;padding-bottom:5px}
+ .lurex-lightbox{padding:0}
+ .lurex-lightbox-dialog{width:min(100%,calc(100dvh * 16 / 9))}
+ .lurex-lightbox-close{top:calc(10px + env(safe-area-inset-top));bottom:auto;right:calc(10px + env(safe-area-inset-right));z-index:1;background:rgba(0,0,0,.48)}
 }

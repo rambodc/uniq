@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { Maximize, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   LUREX_PALLET,
   LUREX_VIDEO,
@@ -182,8 +182,6 @@ export default function LurexPage({ navigate, breadcrumbs }: { navigate: Nav; br
   );
 }
 
-type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
-
 function LurexVideoDialog({ onClose, videoRef }: { onClose: () => void; videoRef: RefObject<HTMLVideoElement | null> }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -243,31 +241,12 @@ function LurexVideoDialog({ onClose, videoRef }: { onClose: () => void; videoRef
     };
   }, [onClose, videoRef]);
 
-  const fullscreen = () => {
-    const video = videoRef.current as FullscreenVideo | null;
-    if (!video) return;
-    if (video.requestFullscreen) {
-      void video.requestFullscreen().catch(() => video.webkitEnterFullscreen?.());
-    } else {
-      video.webkitEnterFullscreen?.();
-    }
-  };
-
   return createPortal(
     <div className="lurex-lightbox">
-      <div ref={dialogRef} className="lurex-lightbox-dialog" role="dialog" aria-modal="true" aria-labelledby="lurex-lightbox-title">
-        <div className="lurex-lightbox-top">
-          <h2 id="lurex-lightbox-title">Lurex <span>bitumen control</span></h2>
-          <div className="lurex-lightbox-actions">
-            <button type="button" className="lurex-lightbox-button lurex-lightbox-expand" onClick={fullscreen} aria-label="Watch Lurex video in fullscreen">
-              <Maximize size={19} aria-hidden="true" />
-              <span>Fullscreen</span>
-            </button>
-            <button ref={closeRef} type="button" className="lurex-lightbox-button" onClick={onClose} aria-label="Close video">
-              <X size={23} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+      <div ref={dialogRef} className="lurex-lightbox-dialog" role="dialog" aria-modal="true" aria-label="Lurex video">
+        <button ref={closeRef} type="button" className="lurex-lightbox-close" onClick={onClose} aria-label="Close video">
+          <X size={18} strokeWidth={2} aria-hidden="true" />
+        </button>
         <video
           ref={videoRef}
           src={LUREX_VIDEO.src}
