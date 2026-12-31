@@ -27,7 +27,7 @@ Routes in `src/public/PublicSite.tsx`:
 | `/` | Home |
 | `/about-us` | About UniqEnergy |
 | `/drilling-fluid-systems` and product pages | Drilling fluid systems and specialty additives. The UniPAC pages carry search wording through `headingSuffix`, `intro`, and `detailHeading` in `products.ts`. |
-| `/drilling-fluid-systems/lurex` | Lurex anti-accretion additive page: hero with the light-green pallet, the Lurex video (720p MP4 in `public/videos/`, English captions), benefits, how it works, encapsulant comparison, specifications, FAQ and a "Speak to a representative" link to `/contact-us`. Copy lives in `src/public/lurex.ts`. It is the first product on Fluid Systems, which now lists products first and moves the banner, chemical portfolio and FAQ below them. The home page shows a Lurex featured-product block under the hero. |
+| `/drilling-fluid-systems/lurex` | Lurex anti-accretion additive page: the Lurex video at the top (720p MP4 in `public/videos/`, English captions), hero with the light-green pallet, benefits, how it works, encapsulant comparison, specifications, compact FAQ and a "Speak to a representative" link to `/contact-us`. Copy lives in `src/public/lurex.ts`. It is the first product on Fluid Systems, which lists products first, followed by category links and a compact FAQ. The home page shows a Lurex featured-product block under the hero; its video opens in an overlay player. The public top navigation starts with Home. |
 | `/technology` | Technology |
 | `/health-safety` | Health and safety |
 | `/locations` | Locations |

@@ -52,16 +52,10 @@ export const lurexComparison = [
   { title: "Lurex", text: "Lurex is compatible with standard polymers and stripping polymers and runs smoothly with standard polymer systems, with no low pH required." },
 ] as const;
 
-export const lurexRegions = ["Athabasca oil sands", "Cold Lake", "Lloydminster", "Alberta", "Saskatchewan"];
-
 export const lurexFaqs = [
-  { question: "What is Lurex?", answer: "Lurex is an anti-accretion additive: a hydrophobically modified polymer for bitumen control in horizontal heavy oil and oil sands wells." },
-  { question: "How does Lurex control bitumen accretion?", answer: "Lurex bonds to itself, forming a mesh that traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean." },
-  { question: "Does Lurex help prevent bitumen sticking or balling on drill pipe and BHA?", answer: "Yes. By trapping bitumen on contact, Lurex keeps drill pipe, BHA and surface equipment clean and helps prevent bitumen accretion and sticking." },
-  { question: "Is Lurex compatible with standard drilling fluid polymers?", answer: "Yes. Lurex is compatible with standard polymers and stripping polymers and runs smoothly with standard polymer systems. No low pH required." },
-  { question: "How is Lurex different from encapsulants?", answer: "Cationic encapsulants clash with anionic polymers, and anionic encapsulants need high, costly concentrations. Lurex is compatible with standard polymers and stripping polymers." },
+  { question: "How does Lurex control bitumen accretion?", answer: "Lurex is an anti-accretion additive that forms a mesh and traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean." },
+  { question: "Where is Lurex used in heavy oil and oil sands drilling?", answer: "Lurex is used for horizontal drilling in heavy oil and oil sands wells, including in Alberta and Saskatchewan." },
+  { question: "Is Lurex compatible with standard drilling fluid polymers?", answer: "Yes. It works with standard polymers and stripping polymers, and no low pH is required." },
+  { question: "What is the typical dosage of Lurex?", answer: "The typical dosage is 1–2 kg/m³. Lurex is supplied as a water-soluble powder in 22.68 kg bags." },
   { question: "Does Lurex cause formation damage?", answer: "Built on a natural polymer, Lurex breaks down cleanly, with no risk of formation damage." },
-  { question: "What is the typical dosage of Lurex?", answer: "The typical dosage is 1–2 kg/m³." },
-  { question: "How is Lurex supplied?", answer: "Lurex is an off-white, water-soluble powder supplied in 22.68 kg bags. Its specific gravity is 1.0 ± 0.02." },
-  { question: "Where is Lurex used?", answer: "Lurex is used for bitumen control in horizontal heavy oil and oil sands wells, including heavy oil drilling in Alberta and Saskatchewan and oil sands areas such as Athabasca, Cold Lake and Lloydminster." },
 ];

@@ -18,13 +18,6 @@ export const aboutSummary = "A Calgary drilling fluids company combining respons
 
 export const systemsSummary = "Water-based and oil-based drilling mud systems, with the specialty drilling chemicals used to adjust them.";
 
-export const systemsParagraphs = [
-  "Drilling mud is the drilling fluid circulated through the well to carry cuttings and support the wellbore. UniqEnergy develops and supplies water-based and oil-based drilling mud systems for the formation conditions, well geometry, operating priorities, and economics of each program. The portfolio supports rheology, filtration, lubricity, lost-circulation control, microbial control, suspension, and hole cleaning.",
-  "Product selection is supported by practical laboratory thinking and responsive field expertise. A qualified drilling-fluids engineer should review current well data before any product or treatment is used in the field.",
-] as const;
-
-export const catalogueLead = "Specialty drilling chemicals and additives in this catalogue include";
-
 export const exploreSystemsLabel = "Explore drilling mud systems and drilling chemicals";
 
 export const locationsLinkLabel = "Alberta and Western Canada service points";
@@ -84,7 +77,7 @@ export const aboutPillars = [
 export const visibleH1ByPath = {
   "/": plainHeading(headings.home),
   "/about-us": plainHeading(headings.about),
-  "/drilling-fluid-systems": "Chemistry with a clear purpose.",
+  "/drilling-fluid-systems": "Drilling Fluid Systems",
   "/technology": plainHeading(headings.technology),
   "/health-safety": plainHeading(headings.safety),
   "/locations": plainHeading(headings.locations),

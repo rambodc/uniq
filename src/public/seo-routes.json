@@ -36,7 +36,7 @@
     "path": "/drilling-fluid-systems",
     "title": "Drilling Mud Systems and Drilling Chemicals | UniqEnergy",
     "description": "Water-based and oil-based drilling mud systems, plus specialty drilling chemicals for rheology, filtration, lubricity, lost circulation, seepage, and microbial control.",
-    "h1": "Chemistry with a clear purpose.",
+    "h1": "Drilling Fluid Systems",
     "pageType": "CollectionPage",
     "image": "/images/systems-3d.png",
     "breadcrumbs": [
@@ -48,15 +48,15 @@
     "faqs": [
       {
         "question": "What is drilling mud?",
-        "answer": "Drilling mud is the drilling fluid circulated through the well to carry cuttings and support the wellbore. UniqEnergy’s drilling mud systems are the water-based and oil-based programs on this page, adjusted with the specialty drilling chemicals in the catalogue. A qualified drilling-fluids engineer should confirm the program against current well data before field use."
+        "answer": "Drilling mud is the fluid circulated through the well to carry cuttings and support the wellbore."
       },
       {
         "question": "How is a drilling fluid system selected?",
-        "answer": "Fluid selection depends on well geometry, formations, temperature, pressure, operational objectives and project economics. A qualified drilling-fluids engineer should review current well data before field use."
+        "answer": "Fluid selection depends on well geometry, formations, temperature, pressure, operational objectives and project economics."
       },
       {
         "question": "Does UniqEnergy support customized fluid programs?",
-        "answer": "Yes. UniqEnergy combines specialty chemistry, blending capability and technical experience to develop fluid programs around the needs of each wellbore."
+        "answer": "Yes. UniqEnergy combines specialty chemistry, blending capability and technical experience to develop fluid programs for each wellbore."
       }
     ]
   },
