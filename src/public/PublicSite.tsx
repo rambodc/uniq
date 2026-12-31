@@ -16,7 +16,6 @@ import {
   aboutPillars,
   aboutSummary,
   capabilityFacts,
-  catalogueLead,
   contactLead,
   exploreSystemsLabel,
   headings,
@@ -25,10 +24,9 @@ import {
   locationsLinkLabel,
   locationsSummary,
   safetySummary,
-  systemsParagraphs,
   systemsSummary,
 } from "./pageCopy";
-import { browseByNeedLead, linkedParts, marketPageByPath, marketPages, marketPaths, type MarketPage } from "./marketPages";
+import { linkedParts, marketPageByPath, marketPages, marketPaths, type MarketPage } from "./marketPages";
 import { findPublicProduct, publicProductPaths, publicProducts, type PublicProduct } from "./products";
 import { applySeo, faqsFor, seoByPath, type SeoFaq } from "./seo";
 import LurexPage, { LurexHomeFeature } from "./LurexPage";
@@ -251,7 +249,7 @@ function Header({
     setOpen(false);
     navigate(target);
   };
-  const primary = publicPages;
+  const primary = [{ path: "/", nav: "Home" }, ...publicPages];
   return (
     <header className="site-header">
       <a className="brand-button" href="/" aria-label="UniqEnergy home" onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); go("/"); }}>
@@ -307,12 +305,14 @@ function Header({
               </button>
             </div>
             <nav aria-label="Mobile navigation">
-              <motion.a href="/" onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); go("/"); }}>
+              <motion.a href="/" className={path === "/" ? "active" : ""} aria-current={path === "/" ? "page" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); go("/"); }}>
                 <span>01</span>Home<b>↗</b>
               </motion.a>
               {publicPages.map((item, index) => (
                 <motion.a
                   key={item.path}
+                  className={(path === item.path || (item.path === "/drilling-fluid-systems" && (publicProductPaths.has(path) || (marketPaths.has(path) && path !== "/us")))) ? "active" : ""}
+                  aria-current={(path === item.path || (item.path === "/drilling-fluid-systems" && (publicProductPaths.has(path) || (marketPaths.has(path) && path !== "/us")))) ? "page" : undefined}
                   href={item.path}
                   onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); go(item.path); }}
                   initial={{ opacity: 0, y: 14 }}
@@ -510,7 +510,7 @@ function AboutPage({ navigate }: { navigate: (path: string) => void }) {
 function ProductCards({ products, navigate }: { products: readonly PublicProduct[]; navigate: (path: string) => void }) {
   return <>{products.map((product, index) => <Reveal className="system-product-card" key={product.slug}>
     <RouteLink to={product.path} navigate={navigate}>
-      <div className="system-product-visual"><span>{String(index + 1).padStart(2, "0")}</span><img src={product.image} alt={product.alt} loading="lazy" decoding="async"/></div>
+      <div className={"system-product-visual" + (product.slug === "lurex" ? " system-product-visual-lurex" : "")}><span>{String(index + 1).padStart(2, "0")}</span><img src={product.image} alt={product.alt} loading="lazy" decoding="async"/></div>
       <div className="system-product-copy"><small>{product.category}</small><h3>{product.name}</h3><p>{product.teaser}</p><strong>Explore {product.name}<b aria-hidden="true">↗</b></strong></div>
     </RouteLink>
   </Reveal>)}</>;
@@ -559,51 +559,19 @@ function MarketPageView({ page, navigate }: { page: MarketPage; navigate: (path:
 }
 
 function SystemsPage({ navigate }: { navigate: (path: string) => void }) {
-  const page = publicPages[1];
   return (
     <main id="main" className="standalone-page systems-page">
       <Breadcrumbs path="/drilling-fluid-systems" navigate={navigate} />
       <section className="product-catalogue product-catalogue-top section-wide" aria-labelledby="product-catalogue-title">
-        <Reveal className="product-catalogue-heading"><span className="eyebrow">Product catalogue</span><h1 id="product-catalogue-title">Chemistry with a<br/><em>clear purpose.</em></h1></Reveal>
+        <h1 id="product-catalogue-title" className="systems-page-title">Drilling Fluid Systems</h1>
         <div className="system-products">
           <ProductCards products={publicProducts} navigate={navigate} />
         </div>
       </section>
-      <section className="systems-hero systems-hero-moved">
-        <div className="systems-backdrop">
-          <img src={page.image} alt={page.alt} fetchPriority="high" decoding="async" />
-        </div>
-        <motion.div
-          className="standalone-copy"
-          initial={{ opacity: 0, x: -24 }}
-          animate={{ opacity: 1, x: 0 }}
-        >
-          <span className="eyebrow">{page.eyebrow}</span>
-          <h2>
-            {page.title}
-            <br />
-            <em>{page.accent}</em>
-          </h2>
-          <p>{page.summary}</p>
-        </motion.div>
-      </section>
-      <section className="systems-intro section-wide">
-        <Reveal><span className="page-label">Chemical portfolio</span><h2>Specialty chemistry,<br/><em>shaped around the well.</em></h2></Reveal>
-        <Reveal>
-          {systemsParagraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-          <p>
-            {catalogueLead}{" "}
-            {publicProducts.map((product, index) => <span key={product.slug}>{index > 0 ? "; " : ""}<RouteLink to={product.path} navigate={navigate}>{product.name}</RouteLink> ({product.category.toLowerCase()})</span>)}
-            .
-          </p>
-          <p>
-            {browseByNeedLead}{" "}
-            {marketPages.map((page, index) => <span key={page.path}>{index > 0 ? ", " : ""}<RouteLink to={page.path} navigate={navigate}>{page.footerLabel}</RouteLink></span>)}
-            .
-          </p>
-        </Reveal>
-      </section>
-      <Faqs items={seoByPath.get("/drilling-fluid-systems")?.faqs} />
+      <nav className="systems-category-links section-wide" aria-label="Browse drilling fluids by need">
+        {marketPages.map((market) => <RouteLink key={market.path} to={market.path} navigate={navigate}>{market.footerLabel}</RouteLink>)}
+      </nav>
+      <div className="systems-faqs"><Faqs items={seoByPath.get("/drilling-fluid-systems")?.faqs} /></div>
     </main>
   );
 }

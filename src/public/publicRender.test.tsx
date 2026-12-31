@@ -29,13 +29,14 @@ describe("public pages render the same facts the static HTML publishes", () => {
 
   it("explains drilling mud and links each drilling chemical from the systems page", () => {
     const html = renderAt("/drilling-fluid-systems");
-    expect(html).toContain("Drilling mud is the drilling fluid");
-    expect(html).toContain("Specialty drilling chemicals and additives");
+    expect(html).toContain("Drilling mud is the fluid circulated through the well");
     expect(html).toContain("What is drilling mud?");
+    expect(html).not.toContain("Chemistry with a");
+    expect(html).not.toContain("Product catalogue");
     expect(html).toContain("/drilling-fluid-systems/unistop");
     expect(html).toContain("lost-circulation material");
     expect(html).toContain("/drilling-fluid-systems/solublok");
-    expect(html).toContain("oil-absorbing seepage-loss material");
+    expect(html).toContain("Oil-absorbing seepage-loss material");
   });
 
   it("renders the US supply and category pages with links to the product pages", () => {

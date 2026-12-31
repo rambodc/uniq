@@ -73,7 +73,7 @@ test("Fluid Systems exposes a scalable, indexable product catalogue", async () =
   for (const packaging of ["Available in 19 L pails", "Available in 1000 L totes", "Available in 22.7 kg bags", "Available in 22.68 kg bags", "Available in 25 kg bags", "Available in 11.3 kg bags"]) assert.match(products, new RegExp(packaging));
   assert.match(products, /name: "UniCide-G15"[\s\S]*?packaging: "Available in 19 L pails"[\s\S]*?image: "\/images\/products\/unicide-g15-pallet\.webp"/);
   assert.doesNotMatch(products, /unicide-g15-tote/);
-  assert.match(source, /publicProducts\.map/);
+  assert.ok(source.includes("<ProductCards products={publicProducts} navigate={navigate} />"));
   assert.match(source, /findPublicProduct\(path\)/);
   assert.match(source, /ProductPage/);
   assert.doesNotMatch(products + source.slice(source.indexOf("function SystemsPage"), source.indexOf("function TechnologyPage")), /LUREX|Uniquem/);

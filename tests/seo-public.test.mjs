@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { homeLead, locationsIntro, systemsParagraphs, visibleH1ByPath } from "../src/public/pageCopy.ts";
+import { homeLead, locationsIntro, visibleH1ByPath } from "../src/public/pageCopy.ts";
 import { marketPages } from "../src/public/marketPages.ts";
 import { publicProducts } from "../src/public/products.ts";
 import { servicePoints } from "../src/public/servicePoints.ts";
@@ -49,8 +49,9 @@ test("locations HTML publishes every verified service point without treating it 
 test("drilling mud and drilling chemicals stay on the systems catalogue", async () => {
   const html = await read("dist/drilling-fluid-systems/index.html");
   assert.match(html, /Drilling Mud Systems and Drilling Chemicals/);
-  for (const paragraph of systemsParagraphs) assert.match(html, new RegExp(paragraph.slice(0, 48).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  assert.match(html, new RegExp(catalogueLeadSafe(html)));
+  assert.doesNotMatch(html, /Chemistry with a clear purpose|Performance in every blend|Specialty chemistry, shaped around the well/);
+  assert.match(html, /<h1>Drilling Fluid Systems<\/h1>/);
+  assert.ok(html.includes("What is drilling mud?"));
   for (const product of publicProducts) {
     assert.match(html, new RegExp(`<a href="${product.path}">${product.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</a>`));
     assert.match(html, new RegExp(product.category.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
@@ -69,10 +70,6 @@ test("drilling mud and drilling chemicals stay on the systems catalogue", async 
   const crumbs = jsonLd(await read("dist/drilling-fluid-systems/unistop/index.html"))["@graph"].find((node) => node["@type"] === "BreadcrumbList");
   assert.deepEqual(crumbs.itemListElement.map((item) => item.name), ["Home", "Fluid Systems", "UniSTOP"]);
 });
-
-function catalogueLeadSafe() {
-  return "Specialty drilling chemicals and additives in this catalogue include".replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 test("app routes are rewritten to a noindex shell that still boots the SPA", async () => {
   const html = await read("dist/private.html");

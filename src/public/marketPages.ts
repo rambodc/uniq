@@ -153,7 +153,6 @@ export const lubricantsPage: MarketPage = {
   catalogue: { eyebrow: "Lubricant and water-based products", lead: "Lubricity and the rest of", rest: "the water-based program.", slugs: ["elixir", "fusion", "unipac-lvd", "zan-hd"] },
 };
 
-export const browseByNeedLead = "Browse by need:";
 
 export const marketPages: readonly MarketPage[] = [usSupplyPage, lostCirculationPage, lubricantsPage];
 export const marketPageByPath = new Map(marketPages.map((page) => [page.path, page]));
