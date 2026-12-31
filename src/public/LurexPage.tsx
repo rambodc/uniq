@@ -275,7 +275,7 @@ function LurexVideoDialog({ onClose, videoRef }: { onClose: () => void; videoRef
           controls
           playsInline
           muted={false}
-          preload="auto"
+          preload="metadata"
           poster={LUREX_VIDEO.poster}
           width={LUREX_VIDEO.width}
           height={LUREX_VIDEO.height}
