@@ -74,7 +74,7 @@ const publicPages: PublicPage[] = [
       "Explore UniqEnergy drilling fluid systems engineered for demanding field conditions and project economics.",
     summary: systemsSummary,
     detail:
-      "Our portfolio includes LUREX anti-accretion technology and the temperature-stable, clay-free Uniq-RM oil-based system, supported by customized program development.",
+      "Our portfolio includes Lurex anti-accretion technology and the temperature-stable, clay-free Uniq-RM oil-based system, supported by customized program development.",
     image: "/images/systems-3d.png",
     alt: "Engineered drilling fluid flowing through a precision wellbore structure",
   },
@@ -89,7 +89,7 @@ const publicPages: PublicPage[] = [
     summary:
       "From the field to the office—and back to the wellbore—better information supports better fluid decisions.",
     detail:
-      "LUREX is designed to capture oil and bitumen, separating it from water-based drilling fluid and helping prevent shaker screen blinding. UniqEnergy holds 21 patents granted and pending.",
+      "Lurex is an anti-accretion additive that prevents accretion of bitumen on metal surfaces. UniqEnergy holds 21 patents granted and pending.",
     image: "/images/technology-3d.png",
     alt: "Advanced laboratory vessels analyzing a luminous drilling fluid sample",
   },
@@ -460,7 +460,7 @@ function AboutPage({ navigate }: { navigate: (path: string) => void }) {
   const aboutMedia = {
     "01": { image: "/images/field-engineers.jpg", alt: "Two field engineers reviewing operating information beside drilling equipment", proofs: ["Direct technical access", "Rapid field response", "Coordinated mobilization"] },
     "02": { image: "/images/about-field-connected.webp", alt: "Field engineer using a rugged mobile device at a Western Canadian drilling rig", proofs: ["Mobile field reporting", "Current operational visibility", "Field, office, and client alignment"], workflow: true },
-    "03": { image: "/images/about-lab-connected.webp", alt: "Laboratory specialist evaluating a drilling fluid sample beside technical equipment", proofs: ["50+ custom products", "LUREX and Uniq-RM", "21 patents granted or pending"] },
+    "03": { image: "/images/about-lab-connected.webp", alt: "Laboratory specialist evaluating a drilling fluid sample beside technical equipment", proofs: ["50+ custom products", "Lurex and Uniq-RM", "21 patents granted or pending"] },
     "04": { image: "/images/about-team-connected.webp", alt: "Field and office specialists reviewing current operational information together", proofs: ["Experienced field engineers", "Continuous technical learning", "Proactive problem solving"] },
     "05": { image: "/images/western-canada.jpg", alt: "Western Canadian drilling operation set against the Rocky Mountains", proofs: ["45,000 ft² Calgary facility", "50,000 L daily blend capacity", "Western Canadian warehouse access"] },
   } as const;

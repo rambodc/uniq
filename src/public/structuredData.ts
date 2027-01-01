@@ -1,7 +1,7 @@
 import { marketPageByPath } from "./marketPages.ts";
 import type { PublicProduct } from "./products.ts";
 import { postalCodeOf, regionOf, type ServicePoint } from "./servicePoints.ts";
-import { LUREX_PALLET, LUREX_PATH, LUREX_VIDEO, lurexSpecs } from "./lurex.ts";
+import { LUREX_PALLET, LUREX_PATH, LUREX_VIDEO } from "./lurex.ts";
 
 export type SeoFaq = { question: string; answer: string };
 export type SeoRouteInput = {
@@ -122,7 +122,6 @@ export function buildStructuredData({
     node.manufacturer = { "@type": "Organization", "@id": organization["@id"], name: "UniqEnergy" };
     node.image = [absolute(site.origin, LUREX_PALLET.src), absolute(site.origin, LUREX_VIDEO.poster)];
     node.material = "Hydrophobically modified polymer, built on a natural polymer";
-    node.additionalProperty = lurexSpecs.map(([name, value]) => ({ "@type": "PropertyValue", name, value }));
     const videoId = `${url}/#video`;
     node.subjectOf = { "@id": videoId };
     page.video = { "@id": videoId };

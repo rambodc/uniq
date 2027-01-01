@@ -17,7 +17,7 @@ import {
   safetySummary,
   technologyLead,
 } from "../src/public/pageCopy.ts";
-import { LUREX_PALLET, LUREX_PATH, LUREX_VIDEO, lurexBenefits, lurexComparison, lurexSpecs, lurexSteps } from "../src/public/lurex.ts";
+import { LUREX_PALLET, LUREX_PATH, LUREX_VIDEO, lurexBenefits, lurexComparison, lurexSteps } from "../src/public/lurex.ts";
 
 const routes = seoRoutes;
 const shell = await readFile("dist/index.html", "utf8");
@@ -81,8 +81,7 @@ function lurexBody() {
   const benefits = lurexBenefits.map((benefit) => `<li><strong>${escape(benefit.title)}.</strong> ${escape(benefit.text)}</li>`).join("");
   const steps = lurexSteps.map((step) => `<li><strong>${escape(step.title)}.</strong> ${escape(step.text)}</li>`).join("");
   const compare = lurexComparison.map((item) => `<li><strong>${escape(item.title)}:</strong> ${escape(item.text)}</li>`).join("");
-  const specs = lurexSpecs.map(([label, value]) => `<tr><th scope="row">${escape(label)}</th><td>${escape(value)}</td></tr>`).join("");
-  return `<figure><video controls playsinline preload="metadata" poster="${LUREX_VIDEO.poster}" width="${LUREX_VIDEO.width}" height="${LUREX_VIDEO.height}" aria-label="${escape(LUREX_VIDEO.name)}"><source src="${LUREX_VIDEO.src}" type="video/mp4"><track kind="captions" src="${LUREX_VIDEO.captions}" srclang="en" label="English"></video></figure><p><a href="/drilling-fluid-systems">Fluid Systems</a></p><p>Lurex is an anti-accretion additive: a hydrophobically modified polymer for bitumen control in horizontal heavy oil and oil sands wells. It bonds to itself, forming a mesh that traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean.</p><p><a href="/contact-us">Speak to a representative</a></p><h2>Why Lurex for bitumen control</h2><ul>${benefits}</ul><h2>How Lurex works</h2><p>Lurex is a hydrophobically modified polymer. Instead of dissolving bitumen, it bonds to itself and forms a mesh that traps bitumen, which helps minimize washout and protect wellbore stability.</p><ol>${steps}</ol><h2>Lurex compared with encapsulants</h2><ul>${compare}</ul><h2>Lurex product specifications</h2><img src="${LUREX_PALLET.src}" alt="${escape(LUREX_PALLET.alt)}" width="800" height="800"><table><tbody>${specs}</tbody></table><p><a href="/contact-us">Speak to a representative</a></p>`;
+  return `<figure><video controls playsinline preload="metadata" poster="${LUREX_VIDEO.poster}" width="${LUREX_VIDEO.width}" height="${LUREX_VIDEO.height}" aria-label="${escape(LUREX_VIDEO.name)}"><source src="${LUREX_VIDEO.src}" type="video/mp4"><track kind="captions" src="${LUREX_VIDEO.captions}" srclang="en" label="English"></video></figure><p><a href="/drilling-fluid-systems">Fluid Systems</a></p><p>Lurex is an anti-accretion additive: a hydrophobically modified polymer for bitumen control in horizontal heavy oil and oil sands wells. It bonds to itself, forming a mesh that traps bitumen, keeping the drill string and metal surfaces clean.</p><p><a href="/contact-us">Speak to a representative</a></p><h2>Why Lurex for bitumen control</h2><ul>${benefits}</ul><h2>How Lurex works</h2><p>Lurex is a hydrophobically modified polymer. Instead of dissolving bitumen, it bonds to itself and forms a mesh that traps bitumen, which helps minimize washout.</p><ol>${steps}</ol><h2>Lurex compared with encapsulants</h2><ul>${compare}</ul><img src="${LUREX_PALLET.src}" alt="${escape(LUREX_PALLET.alt)}" width="800" height="800"><p><a href="/contact-us">Speak to a representative</a></p>`;
 }
 
 const linked = (text) => linkedParts(text).map((part) => (part.to ? `<a href="${part.to}">${escape(part.text)}</a>` : escape(part.text))).join("");
@@ -104,7 +103,7 @@ function article(route) {
   let extra = "";
   if (route.path === "/") {
     const facts = capabilityFacts.map(([value, label]) => `<li><strong>${escape(value)}</strong> ${escape(label)}</li>`).join("");
-    extra = `<p>${escape(homeLead)}</p><h2>Featured product: <a href="${LUREX_PATH}">Lurex</a></h2><p>Lurex is an anti-accretion additive: a hydrophobically modified polymer that bonds to itself, forming a mesh that traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean. <a href="${LUREX_PATH}">Explore Lurex</a>, the anti-accretion additive for bitumen control in horizontal heavy oil and oil sands wells.</p><ul>${facts}</ul><p><a href="/drilling-fluid-systems">${escape(exploreSystemsLabel)}</a></p><p><a href="/about-us">${escape(aboutSummary)}</a></p><p><a href="/locations">${escape(locationsSummary)}</a></p>`;
+    extra = `<p>${escape(homeLead)}</p><h2>Featured product: <a href="${LUREX_PATH}">Lurex</a></h2><p>Lurex is an anti-accretion additive: a hydrophobically modified polymer that bonds to itself, forming a mesh that traps bitumen, keeping the drill string and metal surfaces clean. <a href="${LUREX_PATH}">Explore Lurex</a>, the anti-accretion additive for bitumen control in horizontal heavy oil and oil sands wells.</p><ul>${facts}</ul><p><a href="/drilling-fluid-systems">${escape(exploreSystemsLabel)}</a></p><p><a href="/about-us">${escape(aboutSummary)}</a></p><p><a href="/locations">${escape(locationsSummary)}</a></p>`;
   } else if (route.path === "/about-us") {
     const pillars = aboutPillars.map((pillar) => `<section><h2>${escape(pillar.title)}</h2><p>${escape(pillar.copy)}${pillar.number === "05" ? ` See <a href="/locations">${escape(locationsLinkLabel)}</a>.` : ""}</p></section>`).join("");
     extra = `<p>${escape(aboutSummary)}</p>${pillars}`;

@@ -8,7 +8,6 @@ import {
   lurexBenefits,
   lurexComparison,
   lurexFaqs,
-  lurexSpecs,
   lurexSteps,
 } from "./lurex";
 import "./lurex.css";
@@ -85,15 +84,13 @@ export default function LurexPage({ navigate, breadcrumbs }: { navigate: Nav; br
           <span className="page-label">Anti-accretion additive · Bitumen control</span>
           <h1>Lurex <span>anti-accretion additive for bitumen control in heavy oil and oil sands drilling</span></h1>
           <p>
-            Lurex is an anti-accretion additive: a hydrophobically modified polymer for bitumen control in horizontal heavy oil and oil sands wells. It bonds to itself, forming a mesh that traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean.
+            Lurex is an anti-accretion additive: a hydrophobically modified polymer for bitumen control in horizontal heavy oil and oil sands wells. It bonds to itself, forming a mesh that traps bitumen, keeping the drill string and metal surfaces clean.
           </p>
           <div className="lurex-hero-actions">
             <SpeakButton navigate={navigate} />
           </div>
           <ul className="lurex-chips" aria-label="Lurex highlights">
-            <li>Typical dosage 1–2 kg/m³</li>
             <li>No low pH required</li>
-            <li>22.68 kg bags</li>
           </ul>
         </motion.div>
         <motion.div className="lurex-hero-visual" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.7 }}>
@@ -121,8 +118,8 @@ export default function LurexPage({ navigate, breadcrumbs }: { navigate: Nav; br
       <section className="lurex-how section-wide" aria-labelledby="lurex-how-title">
         <div className="lurex-section-heading">
           <span className="eyebrow">How it works</span>
-          <h2 id="lurex-how-title">A mesh that traps bitumen <em>on contact.</em></h2>
-          <p>Lurex is a hydrophobically modified polymer. Instead of dissolving bitumen, it bonds to itself and forms a mesh that traps bitumen, which helps minimize washout and protect wellbore stability.</p>
+          <h2 id="lurex-how-title">A mesh that <em>traps bitumen.</em></h2>
+          <p>Lurex is a hydrophobically modified polymer. Instead of dissolving bitumen, it bonds to itself and forms a mesh that traps bitumen, which helps minimize washout.</p>
         </div>
         <ol className="lurex-steps">
           {lurexSteps.map((step, index) => (
@@ -147,26 +144,6 @@ export default function LurexPage({ navigate, breadcrumbs }: { navigate: Nav; br
               <p>{item.text}</p>
             </article>
           ))}
-        </div>
-      </section>
-
-      <section className="lurex-specs section-wide" aria-labelledby="lurex-specs-title">
-        <div className="lurex-specs-visual">
-          <div className="product-orbit" aria-hidden="true" />
-          <img src={LUREX_PALLET.src} alt="Pallet of light green bags of Lurex off-white, water-soluble anti-accretion powder" width={800} height={800} loading="lazy" decoding="async" />
-        </div>
-        <div className="lurex-specs-copy">
-          <span className="eyebrow">Product specifications</span>
-          <h2 id="lurex-specs-title">Lurex <em>at a glance.</em></h2>
-          <p>Lurex is supplied as an off-white, water-soluble powder in 22.68 kg bags on pallets, ready for the mud system on horizontal heavy oil and oil sands wells.</p>
-          <table className="lurex-spec-table">
-            <caption>Lurex product specifications</caption>
-            <tbody>
-              {lurexSpecs.map(([label, value]) => (
-                <tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </section>
 
@@ -301,7 +278,7 @@ export function LurexHomeFeature({ navigate }: { navigate: Nav }) {
         <div className="lurex-home-copy">
           <span className="eyebrow">Featured product · Lurex</span>
           <h2 id="lurex-home-title">Bitumen control for <em>heavy oil and oil sands wells.</em></h2>
-          <p>Lurex is an anti-accretion additive: a hydrophobically modified polymer that bonds to itself, forming a mesh that traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean.</p>
+          <p>Lurex is an anti-accretion additive: a hydrophobically modified polymer that bonds to itself, forming a mesh that traps bitumen, keeping the drill string and metal surfaces clean.</p>
           <Link to="/drilling-fluid-systems/lurex" navigate={navigate} className="text-link">Explore Lurex <b>↗</b></Link>
         </div>
       </div>
