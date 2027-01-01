@@ -28,16 +28,16 @@ export const publicProducts: readonly PublicProduct[] = [
     category: "Anti-accretion additive for bitumen control",
     eyebrow: "Bitumen control for heavy oil",
     teaser:
-      "A hydrophobically modified polymer for bitumen control in horizontal heavy oil and oil sands wells, keeping drill pipe, BHA and surface equipment clean.",
+      "A hydrophobically modified polymer for bitumen control in horizontal heavy oil and oil sands wells, keeping the drill string and metal surfaces clean.",
     description:
-      "Lurex bonds to itself, forming a mesh that traps bitumen on contact, keeping drill pipe, BHA and surface equipment clean. It minimizes washout and protects wellbore stability, boosts low-end rheology, and runs smoothly with standard polymer systems.",
+      "Lurex bonds to itself, forming a mesh that traps bitumen, keeping the drill string and metal surfaces clean. It minimizes washout, supplements 3 and 6 RPM values (low-end rheology provided by Zan HD), and is compatible with standard polymer systems.",
     benefits: [
-      "Traps bitumen on contact",
-      "Keeps drill pipe, BHA and surface equipment clean",
-      "Minimizes washout and protects wellbore stability",
-      "Boosts low-end rheology (3 and 6 RPM readings)",
+      "Traps bitumen",
+      "Keeps the drill string and metal surfaces clean",
+      "Minimizes washout",
+      "Supplements 3 and 6 RPM values (low-end rheology provided by Zan HD)",
     ],
-    packaging: "Available in 22.68 kg bags",
+    packaging: "",
     image: "/images/inventory/pallets/sack-lightgreen.webp",
     alt: "Pallet of light green Lurex anti-accretion additive bags for bitumen control",
   },
